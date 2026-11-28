@@ -1,0 +1,160 @@
+.app {
+  --shell-border: #49545e;
+  --shell-text: #e0e5e8;
+  --shell-muted: #a9b5be;
+  --nav-blue: #0664ff;
+  min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  background: #171c22;
+}
+
+.app::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  /* The native Figma export already contains the background group's opacity. */
+  background: url('./assets/shell/brushed-glass.png') center / 100% 100% no-repeat;
+}
+
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--sidebar);
+  z-index: 3;
+  color: var(--shell-text);
+  background: url('./assets/shell/sidebar-glass.png') center / 100% 100% no-repeat border-box;
+  border-right: 1px solid var(--shell-border);
+}
+
+.sidebar::after {
+  content: "";
+  position: absolute;
+  top: 78px;
+  inset-inline: 18px 17px;
+  height: 1px;
+  background: var(--shell-border);
+  pointer-events: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin: 17px 10px 0 19px;
+  gap: 8px;
+  font: 700 23px/28px var(--font-family);
+  white-space: nowrap;
+}
+
+.brand img {
+  display: block;
+  flex: none;
+  margin-top: -2px;
+}
+
+.brand strong {
+  position: relative;
+  top: -1px;
+  font-weight: inherit;
+}
+
+.main-nav {
+  padding: 39px 14px 20px 15px;
+  display: grid;
+  gap: 10px;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 14px;
+  padding: 0 5px 0 10px;
+  border-radius: 7px;
+  font: 500 14px/17px var(--font-family);
+  white-space: nowrap;
+}
+
+.nav-item img {
+  display: block;
+  flex: none;
+}
+
+.nav-item:any-link:hover { background: #26313c; }
+
+.nav-item[aria-current] {
+  /* Project the Figma handles and the 0%, 58%, 100% paint stops onto the 174 × 44 row. */
+  background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
+  box-shadow: inset 0 0 0 1px var(--nav-blue), 0 0 10px rgb(57 160 255 / 24%);
+}
+
+.nav-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 11px;
+  width: 3px;
+  height: 23px;
+  border-radius: 1.5px;
+  background: var(--nav-blue);
+}
+
+.workspace { margin-left: var(--sidebar); }
+
+.topbar {
+  display: grid;
+  grid-template-columns: 96px auto;
+  align-items: start;
+  justify-items: start;
+  height: 56px;
+  padding: 18px 33px 0;
+  color: var(--shell-text);
+  background: url('./assets/shell/topbar-glass.png') center / 100% 100% no-repeat border-box;
+  border-bottom: 1px solid var(--shell-border);
+  font: 500 14px/21px var(--font-family);
+}
+
+.case-id {
+  margin-top: 2px;
+  color: var(--shell-muted);
+  font: 400 12px/17px var(--font-family);
+  white-space: pre;
+}
+
+@media (max-width: 1280px) {
+  .brand { margin-left: 13px; }
+  .main-nav { padding-inline: 10px; }
+  .nav-item { gap: 8px; }
+  .nav-item span { min-width: 0; white-space: normal; }
+  .topbar { padding-inline: 22px; }
+}
+
+@media (max-width: 1120px) {
+  .brand { justify-content: center; margin-inline: 0; }
+  .brand strong, .nav-item span { display: none; }
+  .nav-item { justify-content: center; padding-inline: 0; }
+  .sidebar::after { inset-inline: 8px; }
+}
+
+@media (max-height: 400px) {
+  .sidebar { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
+}
+
+@media (width < 420px), (max-width: 640px) and (hover: none), (max-width: 640px) and (pointer: coarse) {
+  :root { --sidebar: 0px }
+  .sidebar { position: static; width: 100%; border-right: none; overflow-y: visible; }
+  .sidebar::after { content: none; }
+  .brand { height: 50px; margin: 0; padding: 0 15px; justify-content: flex-start; gap: 7px; font-size: 19px; }
+  .brand img { width: 29px; height: 29px; margin: 0; }
+  .brand strong, .nav-item span { display: inline; }
+  .main-nav { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; gap: 4px; padding: 6px 8px; }
+  .nav-item { flex: 1 0 auto; min-width: 49px; flex-direction: column; gap: 2px; padding: 4px; font-size: 10px; }
+  .nav-item span { white-space: nowrap; }
+  .nav-item:focus-visible { outline-offset: -2px; }
+  .nav-item img { width: 15px; height: 15px; }
+  .nav-item[aria-current]::before { content: none; }
+  .topbar { height: 39px; padding: 8px 14px 0; grid-template-columns: 80px auto; font-size: 12px; }
+}

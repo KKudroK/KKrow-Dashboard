@@ -29,7 +29,7 @@ export function Metrics({ items }) {
     <div className="metric" key={label}><span>{label}</span><strong className={color}>{value}</strong></div>)}</div>;
 }
 export function Facts({items}) {
-  return <dl className="facts">{items.map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+  return <dl className="facts">{items.map(([label, value, key = label]) => <div key={key}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export function Empty({children}) {
   return <div className="empty"><SearchX size={23}/><p>{children}</p></div>;
