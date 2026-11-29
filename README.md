@@ -8,17 +8,32 @@ Kubernetes 메모리 포렌식 결과를 탐색하는 React와 TypeScript 기반
 
 ## 빠른 시작
 
-Windows에서 소스 빌드에는 Node.js 22.12 이상, pnpm, Rust가 필요합니다. Node.js 또는 Cargo가 PATH에 없으면 Start-Dashboard.ps1은 저장소 밖에 이미 빌드된 GUI와 Dashboard 실행 파일을 사용합니다.
+### 예시 화면 둘러보기
 
-    cd N:\GUI\kkudrok_GUI
-    pnpm install --frozen-lockfile
-    .\Start-Dashboard.ps1 -CaseDir 'N:\GUI\output\case-01\analysis' -CaseId case-01
+Node.js 22.12 이상과 pnpm을 설치한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다.
 
-브라우저에서 http://127.0.0.1:8765/를 엽니다. CaseDir은 analysis.db와 CLI가 만든 동반 근거가 함께 있는 결과 폴더입니다. 별도 Worker가 만든 평판 DB는 IocDb 옵션으로 지정합니다. 기본 위치는 결과 폴더의 ioc.db입니다.
+~~~powershell
+pnpm install --frozen-lockfile
+pnpm dev
+~~~
 
-    .\Start-Dashboard.ps1 -CaseDir 'N:\GUI\output\case-01\analysis' -CaseId case-01 -Port 8766 -ClusterCidr '10.42.0.0/16','10.43.0.0/16'
+Vite가 출력한 주소에 ?demo=1을 붙이면 예시 사건을 둘러볼 수 있습니다. [기본 데모 주소](http://127.0.0.1:5173/?demo=1)
 
-개발 중에는 백엔드를 기본 포트에서 실행한 상태로 pnpm dev를 사용하면 Vite가 조회 요청을 전달합니다. 데모 화면은 주소에 ?demo=1을 붙여 열 수 있습니다.
+### 실제 분석 결과 열기
+
+Windows에서 소스로 실행하려면 Git, Node.js 22.12 이상, pnpm, Rust 1.89 이상과 MSVC C++ 빌드 도구가 필요합니다. Cargo가 첫 빌드 때 rrudrok-storage를 고정된 Git 커밋에서 자동으로 가져오므로 GUI 저장소만 클론하면 됩니다. 현재 rrudrok 저장소는 비공개이므로 해당 저장소를 읽을 수 있는 GitHub 계정으로 Git을 인증해야 합니다. [rrudrok 저장소](https://github.com/KKudroK/rrudrok)
+
+GUI 저장소의 최상위 폴더에서 실행합니다. CaseDir에는 러드럭 CLI가 만든 analysis.db와 동반 근거가 함께 들어 있는 결과 폴더를 지정합니다.
+
+~~~powershell
+pnpm install --frozen-lockfile
+$caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
+.\Start-Dashboard.ps1 -CaseDir $caseDir
+~~~
+
+서버가 기본 화면 데이터를 준비하고 주소를 출력하면 브라우저에서 엽니다. 기본 포트는 8765입니다. -CaseId로 화면에 표시할 사건 이름을, -Port로 포트 번호를, -ClusterCidr로 클러스터의 주소 범위를 지정할 수 있습니다. [기본 대시보드 주소](http://127.0.0.1:8765/)
+
+프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm dev를 사용하면 Vite가 조회 요청을 전달합니다.
 
 ## 화면별 사용법
 
@@ -51,43 +66,46 @@ Windows에서 소스 빌드에는 Node.js 22.12 이상, pnpm, Rust가 필요합�
 
 v9처럼 지표 후보를 저장하지 않은 결과는 Indicators에서 가용 상태를 안내합니다.
 
-## 로컬 폴더와 개별 빌드
-
-| 경로 | 내용 |
-| --- | --- |
-| N:\GUI\kkudrok_GUI | GUI 저장소와 실행 스크립트 |
-| N:\GUI\kkudrok_GUI-build\dist | React 정적 파일 |
-| N:\GUI\kkudrok_GUI-build\rust | Cargo 빌드 캐시와 실행 파일 |
-| N:\GUI\output | 러드럭 분석 결과와 사건별 IoC DB |
-| N:\최종도구 | KernelDump, PodDump, 러드럭 CLI |
+## 개별 빌드
 
 GUI 저장소에서 다음 명령으로 각 구성 요소를 개별 빌드할 수 있습니다.
 
-    pnpm build
-    cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
-    cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml
+~~~powershell
+pnpm build
+cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
+cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml
+~~~
 
-두 Rust 패키지는 하나의 Cargo.lock을 사용합니다. 별도 위치에 체크아웃할 경우 backend/Cargo.toml의 rrudrok-storage 경로를 로컬 러드럭의 crates/rrudrok-storage에 맞춥니다.
+빌드하면 GUI 저장소에 인접한 kkudrok_GUI-build 폴더 아래 dist에 정적 파일이, rust/debug에 실행 파일이 생성됩니다. 두 Rust 패키지는 backend/Cargo.lock을 공유합니다. 이미 빌드된 파일을 사용하려면 Dashboard 실행 파일에 결과 폴더와 정적 파일 폴더를 전달합니다.
 
-이미 빌드한 Dashboard를 바로 실행할 때는 결과 폴더, 정적 파일 폴더, 포트를 전달합니다.
-
-    & 'N:\GUI\kkudrok_GUI-build\rust\debug\rrudrok-dashboard.exe' --case-dir 'N:\GUI\output\case-01\analysis' --gui-dir 'N:\GUI\kkudrok_GUI-build\dist' --case-id case-01 --port 8766
+~~~powershell
+$caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
+& ..\kkudrok_GUI-build\rust\debug\rrudrok-dashboard.exe --case-dir $caseDir --gui-dir ..\kkudrok_GUI-build\dist --port 8766
+~~~
 
 ## VirusTotal IoC Worker
 
-별도 PowerShell에서 Dashboard API와 같은 CaseDir과 CaseId를 전달합니다. Dashboard API에서 IocDb를 지정했다면 Worker에도 같은 값을 전달합니다.
+GUI 저장소의 최상위 폴더에서 별도 PowerShell을 열고 Dashboard API와 같은 결과 폴더를 지정합니다. 별도 평판 DB를 사용한다면 두 실행 스크립트에 동일한 -IocDb 경로를 전달합니다. 기본 위치는 결과 폴더의 ioc.db입니다. -CaseId를 사용 중이면 Worker에도 같은 값을 전달합니다.
 
-    .\Start-IocWorker.ps1 -CaseDir 'N:\GUI\output\case-01\analysis' -CaseId case-01 -Prepare
+~~~powershell
+$caseDir = Read-Host 'Dashboard에서 사용한 분석 결과 폴더 경로'
+.\Start-IocWorker.ps1 -CaseDir $caseDir -Prepare
+~~~
 
 Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합니다. 실제 조회를 시작하려면 Prepare를 Watch로 바꿉니다. [VirusTotal 계정에서 발급받은 API 키](https://www.virustotal.com/gui/my-apikey)를 PowerShell의 가려진 입력에 넣습니다.
 
-    .\Start-IocWorker.ps1 -CaseDir 'N:\GUI\output\case-01\analysis' -CaseId case-01 -Watch
+~~~powershell
+.\Start-IocWorker.ps1 -CaseDir $caseDir -Watch
+~~~
 
 이미 프로세스 환경의 VIRUSTOTAL_API_KEY 또는 VIRUSTOTAL_API_KEY_FILE이 설정되어 있으면 Worker가 이를 사용합니다. 키 파일은 UTF-8 텍스트입니다. Dashboard API에는 키 설정이 필요하지 않습니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
 
 사건 폴더를 매번 지정하지 않으려면 결과 상위 폴더를 감시합니다. Worker는 완료된 분석 결과를 발견하면 지표를 선별하고 사건별 ioc.db에 VirusTotal 조회 결과를 저장합니다. API 키 입력은 감시 프로세스를 시작할 때 한 번만 필요하며 모든 사건이 같은 요청 한도를 사용합니다. Dashboard API는 보여줄 사건의 CaseDir을 계속 지정합니다.
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'N:\GUI\kkudrok_GUI\Start-IocWorker.ps1' -ResultsRoot 'N:\GUI\output' -Watch
+~~~powershell
+$resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 경로'
+.\Start-IocWorker.ps1 -ResultsRoot $resultsRoot -Watch
+~~~
 
 외부 조회 없이 발견 대상만 준비하려면 Watch 대신 Prepare를 사용합니다. 새 분석 결과를 자동 처리하려면 Watch 프로세스를 실행해 둡니다.
 
@@ -115,4 +133,4 @@ Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합�
 
 ## API 계약
 
-GET 경로와 응답 필드는 백엔드와 Dashboard API 설계 문서에 정리했습니다. 별도 IoC Worker와 VirusTotal 조회 계약은 IoC 조회 API 설계 문서를 참고하세요.
+GET 경로와 응답 필드는 Dashboard API 설계에, 별도 IoC Worker와 VirusTotal 연동은 IoC 조회 API 설계에 정리했습니다. [Dashboard API 설계](docs/BACKEND_DASHBOARD_API_설계.md) / [IoC 조회 API 설계](docs/IOC_API_설계.md)

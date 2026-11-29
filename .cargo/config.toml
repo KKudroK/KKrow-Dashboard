@@ -1,2 +1,5 @@
 [build]
 target-dir = "../kkudrok_GUI-build/rust"
+
+[net]
+git-fetch-with-cli = true

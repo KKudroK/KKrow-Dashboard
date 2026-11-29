@@ -1307,6 +1307,7 @@ dependencies = [
 [[package]]
 name = "rrudrok-core"
 version = "1.0.1"
+source = "git+https://github.com/KKudroK/rrudrok.git?rev=a910bec2af91b4ef59aa0051cc77f8fb65d76f18#a910bec2af91b4ef59aa0051cc77f8fb65d76f18"
 dependencies = [
  "anyhow",
  "cpp_demangle",
@@ -1375,6 +1376,7 @@ dependencies = [
 [[package]]
 name = "rrudrok-kernel"
 version = "1.0.1"
+source = "git+https://github.com/KKudroK/rrudrok.git?rev=a910bec2af91b4ef59aa0051cc77f8fb65d76f18#a910bec2af91b4ef59aa0051cc77f8fb65d76f18"
 dependencies = [
  "anyhow",
  "hex",
@@ -1389,6 +1391,7 @@ dependencies = [
 [[package]]
 name = "rrudrok-runtime"
 version = "1.0.1"
+source = "git+https://github.com/KKudroK/rrudrok.git?rev=a910bec2af91b4ef59aa0051cc77f8fb65d76f18#a910bec2af91b4ef59aa0051cc77f8fb65d76f18"
 dependencies = [
  "anyhow",
  "cpp_demangle",
@@ -1407,6 +1410,7 @@ dependencies = [
 [[package]]
 name = "rrudrok-storage"
 version = "1.0.1"
+source = "git+https://github.com/KKudroK/rrudrok.git?rev=a910bec2af91b4ef59aa0051cc77f8fb65d76f18#a910bec2af91b4ef59aa0051cc77f8fb65d76f18"
 dependencies = [
  "anyhow",
  "chrono",

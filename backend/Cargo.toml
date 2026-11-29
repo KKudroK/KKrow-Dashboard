@@ -16,7 +16,7 @@ clap = { version = "4.5", features = ["derive"] }
 hex = "0.4"
 ipnet = "2.11"
 rrudrok-ioc-candidates = { path = "ioc-candidates" }
-rrudrok-storage = { path = "../../../최종도구/rrudrok/crates/rrudrok-storage" }
+rrudrok-storage = { git = "https://github.com/KKudroK/rrudrok.git", rev = "a910bec2af91b4ef59aa0051cc77f8fb65d76f18" }
 rusqlite = "0.32"
 serde_json = "1.0"
 sha2 = "0.10"

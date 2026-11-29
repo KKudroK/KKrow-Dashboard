@@ -115,7 +115,7 @@ Pod 항목의 ID는 node_id와 pod_uid를 결합한다. 컨테이너는 containe
 | 정확한 함수 상세 조회 구현 완료 | code_unit_detail은 노드, unit_id, target_id가 정확하게 일치하는 함수에서 저장된 표현을 조회한다. 표현 한 건의 읽기 상한은 2 MiB다. |
 | 실제 결과 화면 연동 완료 | 기본 화면은 GET API를 사용한다. URL에는 process_id, function_id, evidence_id, indicator_id를 저장한다. 기존 예시 화면은 ?demo=1에서 열 수 있다. |
 
-Dashboard API는 backend/dashboard-api에서 별도 빌드한다. backend/Cargo.toml에 N:\최종도구\rrudrok의 rrudrok-storage를 가리키는 공용 로컬 의존성 경로를 둔다.
+Dashboard API와 IoC Worker는 별도 패키지로 빌드한다. 두 패키지는 backend/Cargo.toml에서 커밋을 고정한 rrudrok-storage 의존성과 backend/Cargo.lock을 공유한다. Cargo는 rrudrok를 Git으로 가져오며, 첫 빌드에는 원본 저장소 읽기 권한이 필요하다.
 
 ## 실행과 구현 범위
 
