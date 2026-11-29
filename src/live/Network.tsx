@@ -1,9 +1,10 @@
 import React from 'react';
-import { BackLink, Empty, Facts, Metrics, PanelHead, Title, go, href } from '../ui';
-import { pageSize, usePage, useApi, QueryState, ResultList, RecordLink, shown, type ApiQuery } from './api';
+import { ArrowRight, ChevronRight, Database } from 'lucide-react';
+import { Empty, Facts, Metrics, PanelHead, Title, go, href, type Fact } from '../ui';
+import { usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type {
-  CaseSummary, NetworkEndpoint, NetworkEvidence, NetworkEvidencePage, NetworkKind,
-  NetworkPeer, NetworkScope, NetworkSummary, Page, RouteParams, UrlParams
+  CaseSummary, NetworkEvidence, NetworkEvidencePage, NetworkKind,
+  NetworkPeer, NetworkScope, NetworkSummary, Page, RouteParams, SocketDistribution, TcpQueue, TcpQueueBytes, TcpQueuePage, UrlParams
 } from './contracts';
 import '../Network.css';
 
@@ -11,8 +12,24 @@ const kinds: [NetworkKind, string][] = [
   ['socket', '소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['arp', 'ARP'],
   ['session', '세션'], ['control_socket', '제어 소켓'], ['pod_relation', 'Pod 관계']
 ];
+const socketCategories = [
+  ['socket', 'TCP 소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']
+] as const;
+type SocketCategory = typeof socketCategories[number][0];
+const socketColumns: Record<SocketCategory, readonly string[]> = {
+  socket: ['로컬 주소', '상대 주소', 'FD', '상태'],
+  timewait: ['로컬 주소', '상대 주소', '레코드'],
+  conntrack: ['원본 목적지', '응답 출발지', 'conntrack'],
+  external: ['로컬 주소', '상대 주소', '소켓']
+};
+const socketDetailTitles: Record<SocketCategory, string> = {
+  socket: 'Socket Detail', timewait: 'TIME_WAIT Detail', conntrack: 'Conntrack Detail', external: 'Candidate Detail'
+};
+const socketSources: Record<SocketCategory, string> = {
+  socket: 'kernel_sockets', timewait: 'kernel_timewait_sockets', conntrack: 'kernel_conntrack', external: 'kernel_sockets'
+};
 const scopes: [NetworkScope, string][] = [
-  ['loop', '루프백'], ['cluster', '클러스터'], ['external_candidate', '외부 후보'], ['unknown', '미확인']
+  ['cluster', '클러스터 내부'], ['external_candidate', '외부 후보'], ['loop', '루프백'], ['unknown', '미분류']
 ];
 const labels: Record<string, string> = {
   protocol: '프로토콜', socket_address: '소켓 주소', netns: '네트워크 네임스페이스', unix_path: 'Unix 경로',
@@ -26,10 +43,10 @@ const labels: Record<string, string> = {
   source_pod_uid: '출발 Pod UID', destination_pod_uid: '목적 Pod UID'
 };
 
-function endpoint(value?: NetworkEndpoint | string | null) {
-  if (typeof value === 'string') return value;
-  if (!value?.address) return '—';
-  if (value.port == null) return value.address;
+function endpoint(value: unknown) {
+  if (typeof value === 'string') return value || '—';
+  if (!value || typeof value !== 'object' || !('address' in value) || typeof value.address !== 'string' || !value.address) return '—';
+  if (!('port' in value) || typeof value.port !== 'number') return value.address;
   const address = value.address.includes(':') ? '[' + value.address + ']' : value.address;
   return address + ':' + value.port;
 }
@@ -41,100 +58,427 @@ function evidenceTitle(row: NetworkEvidence) {
     .find(value => typeof value === 'string' || typeof value === 'number')?.toString() || '저장된 통신 근거';
 }
 
-function Evidence({ query, back }: { query: ApiQuery<NetworkEvidence>; back: string }) {
-  return <section className="panel">
-    <PanelHead title="통신 근거 상세" end={<BackLink to={back}>목록으로</BackLink>}/>
-    <QueryState query={query}>{row => <div className="detail-body">
-      <h3>{evidenceTitle(row)}</h3>
-      <Facts items={[
-        ['유형', kinds.find(([key]) => key === row.kind)?.[1] || row.kind], ['노드', shown(row.node_name)],
-        ['원본 레코드', shown(row.source_record_id)], ['출발지', endpoint(row.local)],
-        ['상대', endpoint(row.peer)], ['상태', shown(row.state)],
-        ...Object.entries(row.details).filter(([, value]) => value != null).map(([key, value]): [string, React.ReactNode, string] =>
-          [labels[key] || key, typeof value === 'object' ?
-            <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : shown(value), key])
-      ]}/>
-      <div className="live-actions">
-        {row.owner_process_ids?.map((id, i) =>
-          <a key={id} className="btn" href={href('workload', { process_id: id })}>소유 프로세스 {i + 1}</a>)}
-        {row.related_indicator_ids?.map((id, i) =>
-          <a key={id} className="btn" href={href('indicators', { indicator_id: id })}>관련 지표 {i + 1}</a>)}
+const scopeTone: Record<NetworkScope, string> = {
+  cluster: 'blue', external_candidate: 'amber', loop: 'purple', unknown: 'gray'
+};
+
+type Link = (changes: RouteParams) => string;
+
+function ScopeBar({ counts, max }: { counts: Partial<Record<NetworkScope, number>>; max: number }) {
+  return <div className="bar network-bar" aria-hidden="true">{scopes.map(([scope]) => {
+    const count = counts[scope] || 0;
+    return count > 0 && <i key={scope} className={scopeTone[scope]} style={{ width: 100 * count / Math.max(max, 1) + '%' }}/>;
+  })}</div>;
+}
+
+function NodeFilter({ nodes, value, onChange }: {
+  nodes: CaseSummary['nodes']; value?: string; onChange: (node: string) => void;
+}) {
+  return <label className="live-filter">노드
+    <select value={value || ''} onChange={event => onChange(event.target.value)}>
+      <option value="">전체</option>
+      {nodes.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+    </select>
+  </label>;
+}
+
+function ScopeSummary({ query, scope, link, filter }: {
+  query: ApiQuery<NetworkSummary>; scope?: NetworkScope; link: Link; filter: React.ReactNode;
+}) {
+  return <section className="panel network-scope">
+    <QueryState query={query}>{data => <>
+      <div className="network-scope-heading">
+        <h2>통신 범위</h2>{filter}
+        <span className="network-scope-total"><b>{data.counts.socket}</b> 저장된 소켓</span>
       </div>
-    </div>}</QueryState>
+      <ScopeBar counts={data.socket_scopes || {}} max={data.counts.socket}/>
+      <div className="network-scopes">{scopes.map(([key, label]) => {
+        const count = data.socket_scopes?.[key];
+        return <a key={key} className={scopeTone[key]} aria-current={scope === key ? 'true' : undefined}
+          href={link({ scope: scope === key ? null : key, page: null })}>
+          <span><i className="dot" aria-hidden="true"/>{label}</span>
+          <small>{count == null ? '—' : count + ' / ' + (data.counts.socket ? (100 * count / data.counts.socket).toFixed(1) : '0.0') + '%'}</small>
+        </a>;
+      })}</div>
+    </>}</QueryState>
   </section>;
 }
 
-export default function Network({ params, activeCase }: { params: UrlParams; activeCase: CaseSummary }) {
+function PodDistribution({ query, link, params, scope }: {
+  query: ApiQuery<NetworkSummary>; link: Link; params: UrlParams; scope?: NetworkScope;
+}) {
+  const count = (row: SocketDistribution) => scope ? row.scopes[scope] : row.socket_count;
+  return <section className="panel">
+    <PanelHead title="Pod별 통신 분포" end={params.pod_uid && <a className="btn"
+      href={link({ pod_uid: null, page: null })}>Pod 전체</a>}/>
+    <QueryState query={query}>{data => {
+      const pods = (data.socket_pods || []).filter(row => count(row) > 0);
+      const max = Math.max(1, ...pods.map(count));
+      return <>
+        {!!pods.length && <div className="network-list-heading network-pod-columns">
+          <span>Pod / 네임스페이스</span><span>통신 범위</span><span>소켓</span>
+        </div>}
+        <div className="live-network-pods">{pods.map(row => {
+          const key = row.node + '/' + (row.pod_uid || '');
+          const content = <>
+            <span>{row.name || row.pod_uid || '소속 Pod 미확인'}<small>{row.namespace || row.node_name}</small></span>
+            <ScopeBar counts={scope ? { [scope]: count(row) } : row.scopes} max={max}/>
+            <span className="network-count">{count(row)}{row.pod_uid && <ChevronRight size={15} aria-hidden="true"/>}</span>
+          </>;
+          return row.pod_uid ? <a key={key} className="network-overview-row network-pod-columns"
+            aria-current={params.pod_uid === row.pod_uid && params.node === row.node ? 'true' : undefined}
+            href={link({ pod_uid: row.pod_uid, node: row.node, page: null })}>{content}</a>
+            : <div key={key} className="network-overview-row network-pod-columns live-network-unassigned">{content}</div>;
+        })}</div>
+        {!pods.length && <Empty>표시할 Pod별 소켓 분포가 없습니다.</Empty>}
+      </>;
+    }}</QueryState>
+  </section>;
+}
+
+function PeerList({ query, link, page }: { query: ApiQuery<Page<NetworkPeer>>; link: Link; page: number }) {
+  return <section className="panel">
+    <PanelHead title="주요 통신 상대"/>
+    <QueryState query={query}>{data => {
+      const max = data.items[0]?.socket_count || 1;
+      return <>
+        <div className="network-list-heading network-peer-columns"><span>상대 IP:포트</span><span/><span>소켓 수</span></div>
+        {data.items.map(peer => {
+          const address = endpoint({ address: peer.ip, port: peer.port });
+          return <a key={peer.peer_id} className="network-overview-row network-peer-columns"
+            href={link({ tab: 'evidence', view: null, kind: 'socket', peer_id: peer.peer_id, peer_address: address,
+              page: null, evidence_id: null })}>
+            <span className="network-address mono"><i className={'dot ' + scopeTone[peer.scope]} aria-hidden="true"/>{address}</span>
+            <ScopeBar counts={{ [peer.scope]: peer.socket_count }} max={max}/>
+            <span className="network-count">{peer.socket_count}<ChevronRight size={15} aria-hidden="true"/></span>
+          </a>;
+        })}
+        {!data.items.length && <Empty>조건에 맞는 통신 상대가 없습니다.</Empty>}
+        {data.total > data.limit && <div className="network-peer-pager">
+          <small>상대 {data.total}개</small><PageNav data={data} page={page} go={next => { location.hash = link({ page: next }); }}/>
+        </div>}
+      </>;
+    }}</QueryState>
+  </section>;
+}
+
+function sourceName(row: NetworkEvidence) {
+  if (row.source_record_id != null) return row.kind === 'socket' ? '#' + row.source_record_id : String(row.source_record_id);
+  return typeof row.details.socket_address === 'string' ? row.details.socket_address : evidenceTitle(row);
+}
+
+function owners(row: NetworkEvidence) {
+  return row.owner_pods?.map(pod => pod.name || pod.pod_uid).join(', ') || row.pod_uids?.join(', ') || '—';
+}
+
+function fds(row: NetworkEvidence) {
+  const descriptors = Array.isArray(row.details.descriptors) ? row.details.descriptors : [];
+  return descriptors.flatMap(record =>
+    record && typeof record === 'object' && typeof record.fd === 'number' ? [record.fd] : []
+  ).join(', ') || '—';
+}
+
+function socketOwnerLabel(row: NetworkEvidence) {
+  return row.owner_labels?.join(', ') || (Array.isArray(row.details.owner_pids) &&
+    row.details.owner_pids.map(pid => 'PID ' + pid).join(', ')) || '—';
+}
+
+function recordCells(row: NetworkEvidence, category?: SocketCategory) {
+  const local = endpoint(row.local), peer = endpoint(row.peer);
+  if (category === 'conntrack') return [endpoint(row.details.original_destination ?? row.peer), endpoint(row.details.reply_source), sourceName(row)];
+  if (category === 'timewait' || category === 'external') return [local, peer, sourceName(row)];
+  if (category === 'socket') return [local, peer, fds(row), shown(row.state)];
+  return [sourceName(row), local, evidenceTitle(row), row.peer_match === 'address_only' ? 'IP 일치' : row.state || row.node_name];
+}
+
+function PeerSockets({ query, params, link, page, caseId }: {
+  query: ApiQuery<NetworkEvidencePage>; params: UrlParams; link: Link; page: number; caseId: string;
+}) {
+  const first = query.data?.items[0];
+  const address = first?.peer ? endpoint(first.peer) : params.peer_address || '—';
+  return <>
+    <section className="panel network-peer-summary">
+      <div><small>상대 주소</small><p className="network-address mono">
+        <i className={'dot ' + scopeTone[first?.scope || 'unknown']} aria-hidden="true"/><span>{address}</span>
+      </p></div>
+      <div className="network-scope-total"><b>{query.data?.total ?? '—'}</b> 소켓</div>
+    </section>
+    <section className="panel network-linked">
+      <PanelHead title="연결 소켓" sub="저장된 커널 기록"/>
+      <QueryState query={query}>{data => <>
+        {data.items.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="상대별 소켓 표">
+          <table className="network-linked-table">
+            <thead><tr>{['소켓', '로컬 IP:포트', '소유 Pod', 'PID', 'FD', 'conntrack', 'NAT 변환 목적지'].map(label =>
+              <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{data.items.map(row => <tr key={row.evidence_id}>
+              <td className="mono"><a href={link({ view: 'evidence', kind: 'socket', evidence_id: row.evidence_id })}>{sourceName(row)}</a></td>
+              <td className="mono">{endpoint(row.local)}</td><td>{owners(row)}</td>
+              <td className="mono">{Array.isArray(row.details.owner_pids) ? row.details.owner_pids.join(', ') || '—' : '—'}</td>
+              <td className="mono">{fds(row)}</td><td>—</td><td>—</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <Empty>이 상대의 저장된 소켓이 없습니다.</Empty>}
+        {data.total > data.limit && <PageNav data={data} page={page} go={next => { location.hash = link({ page: next }); }}/>}
+      </>}</QueryState>
+      <footer className="network-source mono">{caseId}　/　analysis.db</footer>
+    </section>
+  </>;
+}
+
+function socketFacts(row: NetworkEvidence, category: SocketCategory): Fact[] {
+  if (category === 'conntrack') return [
+    ['원본 출발지', endpoint(row.details.original_source ?? row.local)],
+    ['원본 목적지', endpoint(row.details.original_destination ?? row.peer)],
+    ['응답 출발지', endpoint(row.details.reply_source)], ['응답 목적지', endpoint(row.details.reply_destination)],
+    ['상태 비트', shown(row.details.status_bits)]
+  ];
+  const addresses: Fact[] = [['로컬 주소', endpoint(row.local)], ['상대 주소', endpoint(row.peer)]];
+  if (category === 'timewait') return [...addresses, ['netns', shown(row.details.netns)], ['커널 주소', sourceName(row)]];
+  if (category === 'external') return [...addresses, ['소유 프로세스', socketOwnerLabel(row)], ['netns', shown(row.details.netns)]];
+  const fd = fds(row);
+  return [...addresses, ['파일 디스크립터', fd === '—' ? fd : 'FD ' + fd], ['소켓 주소', shown(row.details.socket_address)],
+    ['netns', shown(row.details.netns)], ['conntrack', shown(row.details.conntrack)]];
+}
+
+function EvidenceDetails({ query, selected, category: selectedCategory, link }: {
+  query: ApiQuery<NetworkEvidence>; selected?: NetworkEvidence; category?: SocketCategory; link: Link;
+}) {
+  const kind = query.data?.kind;
+  const category = kind ? socketCategories.find(([key]) => key === (kind === 'socket' && selectedCategory === 'external' ? 'external' : kind))?.[0] : selectedCategory;
+  return <section className="panel">
+    <PanelHead title={category ? socketDetailTitles[category] : '통신 근거 상세'}/>
+    {!selected && !query.data && !query.loading && !query.error && <Empty>표에서 기록을 선택하세요.</Empty>}
+    <QueryState query={query}>{row => {
+      const socket = row.kind === 'socket';
+      const protocol = typeof row.details.protocol === 'string' ? row.details.protocol.toUpperCase() : undefined;
+      const isTcp = socket && protocol === 'TCP';
+      const title = socket ? 'Socket ' + sourceName(row) : category === 'conntrack' ? 'Conntrack ' + sourceName(row) :
+        category === 'timewait' ? 'TIME_WAIT ' + sourceName(row) : evidenceTitle(row);
+      const owner = socket ? socketOwnerLabel(row) : '—';
+      const sub = owner !== '—' && category === 'socket' ? owner :
+        [row.node_name, category ? protocol : sourceName(row)].filter(Boolean).join(' / ');
+      const facts: Fact[] = category ? socketFacts(row, category) : [
+        ['유형', kinds.find(([key]) => key === row.kind)?.[1] || row.kind],
+        ['출발지', endpoint(row.local)], ['상대', endpoint(row.peer)], ['상태', shown(row.state)],
+        ...Object.entries(row.details).filter(([, value]) => value != null).map(([key, value]): [string, React.ReactNode, string] =>
+          [labels[key] || key, typeof value === 'object' ?
+            <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : shown(value), key])
+      ];
+      const hasLinks = Boolean(row.owner_process_ids?.length || row.related_indicator_ids?.length);
+      return <div className="network-detail">
+        <h3>{title}</h3>
+        <p className="mono">{sub}</p>
+        {selected?.peer_match === 'address_only' && <p>IP 일치 / 포트 없음</p>}
+        <Facts items={facts}/>
+        {hasLinks && <div className={category ? 'network-record-links' : 'network-detail-actions'}>
+          {row.owner_process_ids?.map((id, i) =>
+            <a key={id} className={category ? 'text-link' : 'btn'} href={href('workload', { process_id: id })}>소유 프로세스 {i + 1}</a>)}
+          {row.related_indicator_ids?.map((id, i) =>
+            <a key={id} className={category ? 'text-link' : 'btn'} href={href('indicators', { indicator_id: id })}>관련 지표 {i + 1}</a>)}
+        </div>}
+        {isTcp && category && <div className="network-detail-actions">
+          <a className="btn primary" href={link({ view: 'evidence', tab: 'queues', queue_socket: row.evidence_id, evidence_id: null })}>TCP 큐 보기</a>
+        </div>}
+      </div>;
+    }}</QueryState>
+  </section>;
+}
+
+const recordPageSize = 8;
+const queueMetrics = [
+  ['receive_unread_bytes', '수신 미열람', '미열람', 'blue'],
+  ['send_not_sent_bytes', '미송신', '미송신', 'purple'],
+  ['send_unacknowledged_bytes', 'ACK 미수신', '미확인', 'amber']
+] as const satisfies readonly (readonly [keyof TcpQueueBytes, string, string, string])[];
+
+function queueBytes(value?: number | null) {
+  return value == null ? '—' : value.toLocaleString('ko-KR') + ' B';
+}
+
+function TcpQueues({ query, params, link, page, caseId, filters }: {
+  query: ApiQuery<TcpQueuePage>; params: UrlParams; link: Link; page: number; caseId: string; filters: React.ReactNode;
+}) {
+  const data = query.data;
+  const selected = data?.items.find(row => row.evidence_id === params.evidence_id) || data?.items[0];
+  const max = Math.max(1, ...queueMetrics.map(([key]) => data?.queue_totals[key] ?? 0));
+  const socketLabel = (row: TcpQueue) => {
+    const fd = fds(row);
+    return sourceName(row) + (fd === '—' ? '' : ' / FD ' + fd);
+  };
+
+  return <div className="network-queue-view">
+    <Metrics items={[
+      [params.peer_id ? '피어 소켓' : 'TCP 소켓', data?.total || '—'],
+      ...queueMetrics.map(([key, label]) => [label, queueBytes(data?.queue_totals[key])] as const)
+    ]}/>
+    <div className="network-evidence-grid">
+      <section className="panel">
+        <PanelHead title="TCP Queues" sub={params.peer_address || '저장된 커널 기록'} end={filters}/>
+        <div className="network-records">
+          <div className="network-mini-bars network-queue-bars">
+            {queueMetrics.map(([key, label, , tone]) => <div key={key} className={tone}>
+              <div><span>{label}</span><b className="mono">{queueBytes(data?.queue_totals[key])}</b></div>
+              <div className="bar" aria-hidden="true"><i style={{ width: 100 * (data?.queue_totals[key] ?? 0) / max + '%' }}/></div>
+            </div>)}
+          </div>
+          <QueryState query={query}>{result => <>
+            <div className="table-wrap" role="region" aria-label="TCP 큐 기록" tabIndex={0}>
+              <table className="network-record-table network-queue-table">
+                <thead><tr>{['소켓 / FD', '로컬 포트', ...queueMetrics.map(([, , label]) => label)].map(label =>
+                  <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{result.items.map(row => {
+                  const active = selected?.evidence_id === row.evidence_id;
+                  return <tr key={row.evidence_id} className={active ? 'network-selected' : undefined}>
+                    <td><a href={link({ evidence_id: row.evidence_id })} aria-current={active ? 'true' : undefined}>{socketLabel(row)}</a></td>
+                    <td>{shown(typeof row.local === 'object' ? row.local?.port : undefined)}</td>
+                    {queueMetrics.map(([key]) => <td key={key}>{queueBytes(row.queue[key])}</td>)}
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            {!result.items.length && <Empty>데이터 없음</Empty>}
+          </>}</QueryState>
+        </div>
+        {data && data.total > data.limit && <div className="network-record-pager">
+          <PageNav data={data} page={page} go={next => go('network', { ...params, page: next, evidence_id: null })}/>
+        </div>}
+        <footer className="network-card-source mono"><Database size={16} aria-hidden="true"/>{caseId} / analysis.db</footer>
+      </section>
+      <section className="panel">
+        <PanelHead title="Queue Detail"/>
+        <div className="network-detail">
+          {selected ? <>
+            <h3>Socket {socketLabel(selected)}</h3>
+            <p className="mono">{endpoint(selected.local)} → {endpoint(selected.peer)}</p>
+            <Facts items={[
+              ['소유 프로세스', socketOwnerLabel(selected)],
+              ...queueMetrics.map(([key, label]) => [label, queueBytes(selected.queue[key])] as const),
+              ['회수 바이트', queueBytes(selected.queue.payload_recovered_bytes)],
+              ['페이로드', shown(selected.queue.payload_status)]
+            ]}/>
+          </> : data && <Empty>선택할 큐 기록이 없습니다.</Empty>}
+          <div className="network-detail-actions">
+            <a className="btn primary" href={link({ tab: 'evidence', view: 'evidence', kind: params.kind === 'external' ? 'external' : 'socket',
+              page: params.queue_socket ? params.page : null, queue_socket: null, evidence_id: selected?.evidence_id || params.queue_socket })}>소켓 보기</a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>;
+}
+
+function EvidenceRecords({ query, detail, params, link, kind, category, page, selected, caseId, filters }: {
+  query: ApiQuery<NetworkEvidencePage>; detail: ApiQuery<NetworkEvidence>; params: UrlParams; link: Link; kind: NetworkKind; category?: SocketCategory;
+  page: number; selected?: NetworkEvidence; caseId: string; filters: React.ReactNode;
+}) {
+  const columns = category ? socketColumns[category] : ['기록', '로컬/출발지', '상대/대상', '상태'];
+  return <div className={'network-evidence-grid' + (category ? ' network-socket-records' : '')}>
+    <section className="panel">
+      <PanelHead title={category ? 'Socket Records' : kinds.find(([key]) => key === kind)?.[1]}
+        sub={params.peer_address ? '상대 주소 / ' + params.peer_address : category && socketSources[category]} end={filters}/>
+      <div className="network-records">
+        {category && <nav className="network-categories" aria-label="소켓 근거 유형">
+          {socketCategories.map(([key, label]) => <a key={key} className="btn"
+            aria-current={category === key ? 'page' : undefined}
+            href={link({ kind: key, page: null, evidence_id: null })}>{label}</a>)}
+        </nav>}
+        <QueryState query={query}>{data => data.items.length ?
+          <div className="table-wrap" role="region" aria-label="저장된 통신 기록" tabIndex={0}>
+            <table className="network-record-table">
+              <thead><tr>{columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>{data.items.map(row => {
+                const [first, ...cells] = recordCells(row, category);
+                const active = selected?.evidence_id === row.evidence_id;
+                return <tr key={row.evidence_id} className={active ? 'network-selected' : undefined}>
+                  <td><a href={link({ evidence_id: row.evidence_id })} aria-current={active ? 'true' : undefined}>{first}</a></td>
+                  {cells.map((cell, index) => <td key={index}>{cell}</td>)}
+                </tr>;
+              })}</tbody>
+            </table>
+          </div> : <Empty>{data.features?.[kind]?.available === false ?
+            '이 분석 결과에 해당 종류의 근거가 저장되지 않았습니다.' : '조건에 맞는 기록이 없습니다.'}</Empty>}</QueryState>
+      </div>
+      {query.data && query.data.total > query.data.limit && <div className="network-record-pager">
+        <PageNav data={query.data} page={page} go={next => { location.hash = link({ page: next, evidence_id: null }); }}/>
+      </div>}
+      <footer className="network-card-source mono">{category && <Database size={16} aria-hidden="true"/>}{caseId} / analysis.db</footer>
+    </section>
+    <EvidenceDetails query={detail} selected={selected} category={category} link={link}/>
+  </div>;
+}
+
+export default function Network({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
-  const tab = params.tab === 'evidence' ? 'evidence' : 'peers';
-  const kind = params.kind || 'socket';
+  const queueView = params.tab === 'queues';
+  const evidenceView = queueView || params.view === 'evidence' || Boolean(params.evidence_id) || (params.tab === 'evidence' && !params.peer_id);
+  const peerView = Boolean(params.peer_id) && !evidenceView;
+  const overview = !evidenceView && !peerView;
+  const kind = kinds.find(([key]) => key === params.kind)?.[0] ||
+    kinds.find(([key]) => params.evidence_id?.startsWith(key + '_'))?.[0] || 'socket';
+  const category = socketCategories.find(([key]) => key === (kind === 'socket' && params.kind === 'external' ? 'external' : kind))?.[0];
+  const scope = scopes.find(([key]) => key === params.scope)?.[0];
   const filters = { node: params.node, pod_uid: params.pod_uid, process_id: params.process_id };
-  const pagination = { limit: pageSize, offset: (page - 1) * pageSize };
-  const link = (changes: RouteParams) => href('network', { ...params, ...changes });
-  const summary = useApi<NetworkSummary>('/network/summary', filters);
-  const peers = useApi<Page<NetworkPeer>>(tab === 'peers' ? '/network/peers' : null, {
-    ...filters, ...pagination, scope: params.scope
+  const link: Link = changes => href('network', { ...params, ...changes });
+  const statistics = link({ view: null, tab: null, peer_id: null, peer_address: null, evidence_id: null, queue_socket: null, page: null });
+  const evidenceLink = link({ view: 'evidence', tab: 'evidence', kind: 'socket', evidence_id: null, queue_socket: null, page: null });
+  const summary = useApi<NetworkSummary>(peerView || queueView ? null : '/network/summary', filters);
+  const peers = useApi<Page<NetworkPeer>>(overview ? '/network/peers' : null, {
+    ...filters, limit: 5, offset: (page - 1) * 5, scope
   });
-  const evidence = useApi<NetworkEvidencePage>(tab === 'evidence' ? '/network/evidence' : null, {
-    ...filters, ...pagination, kind, peer_id: params.peer_id
+  const recordFilters = { ...filters, limit: recordPageSize, offset: (page - 1) * recordPageSize, peer_id: params.peer_id,
+    scope: !peerView && category === 'external' ? 'external_candidate' : scope };
+  const queues = useApi<TcpQueuePage>(queueView ? '/network/tcp-queues' : null, {
+    ...recordFilters, socket_evidence_id: params.queue_socket, offset: params.queue_socket ? 0 : recordFilters.offset
   });
-  const detail = useApi<NetworkEvidence>(params.evidence_id && '/network/evidence/' + encodeURIComponent(params.evidence_id));
-  const kindsForView = params.peer_id ? kinds.filter(([key]) => key !== 'control_socket') : kinds;
+  const records = useApi<NetworkEvidencePage>(overview || queueView ? null : '/network/evidence', {
+    ...recordFilters, kind: peerView ? 'socket' : kind, protocol: !peerView && kind === 'socket' ? 'tcp' : undefined
+  });
+  const selected = params.evidence_id ? records.data?.items.find(row => row.evidence_id === params.evidence_id) : records.data?.items[0];
+  const recordId = params.evidence_id || selected?.evidence_id;
+  const detail = useApi<NetworkEvidence>(evidenceView && !queueView && recordId ? '/network/evidence/' + encodeURIComponent(recordId) : null);
+  if (useScreenPreparation(onPrepared, summary, peers, queues, records, detail)) return null;
+  const nodeFilter = <NodeFilter nodes={activeCase.nodes} value={params.node} onChange={node => go('network', {
+    ...params, node, pod_uid: null, process_id: null, page: null, evidence_id: null, queue_socket: null
+  })}/>;
+  const evidenceTabs: [NetworkKind | 'queues', string][] = [
+    ['socket', 'Sockets'], ['queues', 'TCP Queues'], ['arp', 'ARP'],
+    ['session', 'HTTP / TLS'], ['control_socket', 'Unix / CRI'], ['pod_relation', 'Pod Diff']
+  ];
+  const recordControls = <div className="live-actions live-network-filters">{nodeFilter}
+    {params.peer_id && <a className="btn" href={link({ view: null, tab: 'evidence', kind: 'socket', page: !queueView && kind === 'socket' ? params.page : null, evidence_id: null, queue_socket: null })}>연결 소켓</a>}
+    {scope && <a className="btn" href={link({ scope: null, page: null, evidence_id: null, queue_socket: null })}>통신 범위 해제</a>}
+    {params.pod_uid && <a className="btn" href={link({ pod_uid: null, page: null, evidence_id: null, queue_socket: null })}>Pod 필터 해제</a>}
+    {params.process_id && <a className="btn" href={link({ process_id: null, page: null, evidence_id: null, queue_socket: null })}>프로세스 필터 해제</a>}
+  </div>;
   return <div className="network-screen live-screen">
     <Title sub={params.process_id ? '선택한 프로세스의 통신 근거' : undefined}
-      end={params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}>Network</Title>
-    <QueryState query={summary}>{data => <Metrics items={kinds.slice(0, 5).map(([key, label], i) =>
-      [label, data.counts[key], ['blue', 'purple', 'amber'][i % 3]])}/>}</QueryState>
-    <div className="live-actions live-tabs">
-      <a className="btn" aria-current={tab === 'peers' ? 'page' : undefined}
-        href={link({ tab: 'peers', peer_id: null, peer_address: null, evidence_id: null, page: null })}>통신 상대</a>
-      <a className="btn" aria-current={tab === 'evidence' ? 'page' : undefined}
-        href={link({ tab: 'evidence', peer_id: null, peer_address: null, evidence_id: null, page: null })}>통신 근거</a>
-    </div>
-    <div className="ioc-grid">
-      <section className="panel">
-        <PanelHead title={tab === 'peers' ? '통신 상대' : '통신 근거'}
-          sub={params.peer_address ? '상대 주소 ' + params.peer_address : undefined}
-          end={<div className="live-actions">
-            <label className="live-filter">노드<select value={params.node || ''} onChange={e =>
-              go('network', { ...params, node: e.target.value, page: null, evidence_id: null })}>
-              <option value="">전체</option>{activeCase.nodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
-            </select></label>
-            {tab === 'peers' ?
-              <label className="live-filter">범위<select value={params.scope || ''} onChange={e =>
-                go('network', { ...params, scope: e.target.value, page: null, evidence_id: null })}>
-                <option value="">전체</option>{scopes.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select></label> :
-              <label className="live-filter">근거<select value={kind} onChange={e =>
-                go('network', { ...params, kind: e.target.value, page: null, evidence_id: null })}>
-                {kindsForView.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select></label>}
-          </div>}/>
-        {params.peer_id && <div className="pad-inline"><a className="btn"
-          href={link({ peer_id: null, peer_address: null, page: null, evidence_id: null })}>상대 주소 필터 해제</a></div>}
-        {tab === 'peers' ?
-          <QueryState query={peers}>{data => <ResultList data={data} page={page}
-            go={page => go('network', { ...params, page, evidence_id: null })}
-            empty="조건에 맞는 통신 상대가 없습니다."
-            render={row => {
-              const address = endpoint({ address: row.ip, port: row.port });
-              return <RecordLink key={row.peer_id} title={address} subtitle={scopes.find(([k]) => k === row.scope)?.[1]}
-                end={row.socket_count + '개'} to={link({ tab: 'evidence', kind: 'socket', peer_id: row.peer_id,
-                  peer_address: address, page: null, evidence_id: null })}/>;
-            }}/>}</QueryState> :
-          <QueryState query={evidence}>{data => <ResultList data={data} page={page}
-            go={page => go('network', { ...params, page, evidence_id: null })}
-            empty={data.features?.control_socket?.available === false ?
-              '이 분석 결과에서 제어 소켓 근거를 사용할 수 없습니다.' : '조건에 맞는 기록이 없습니다.'}
-            render={row => <RecordLink key={row.evidence_id} title={evidenceTitle(row)}
-              subtitle={row.peer_match === 'address_only' ? row.node_name + ' / IP 일치, 포트 없음' : row.node_name}
-              end={row.state || (typeof row.details.protocol === 'string' ? row.details.protocol : undefined)}
-              current={row.evidence_id === params.evidence_id} to={link({ evidence_id: row.evidence_id })}/>}/>}</QueryState>}
-      </section>
-      {params.evidence_id ? <Evidence query={detail} back={link({ evidence_id: null })}/> :
-        <section className="panel"><PanelHead title="통신 근거 상세"/>
-          <Empty>{tab === 'peers' ? 'IP와 포트가 표시된 통신 상대를 선택하세요.' : '기록을 선택하세요.'}</Empty>
-        </section>}
-    </div>
+      end={evidenceView ? <nav className="tabs network-tabs" aria-label="Evidence 분석 탭">
+        <a href={statistics}>Overview</a>
+        {evidenceTabs.filter(([key]) => !params.peer_id || key !== 'control_socket').map(([key, label]) => {
+          const active = key === 'queues' ? queueView : !queueView && (key === kind || (key === 'socket' && Boolean(category)));
+          return <a key={key} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}
+            href={link({ view: 'evidence', tab: key === 'queues' ? 'queues' : 'evidence',
+              kind: key === 'queues' ? null : key, page: null, evidence_id: null, queue_socket: null })}>{label}</a>;
+        })}
+      </nav> : <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
+        {peerView && <a className="btn" href={statistics}>통계로 돌아가기</a>}
+        {overview && params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}
+        <a className="btn" href={evidenceLink}>Evidence</a>
+      </div>}>Network</Title>
+    {overview ? <>
+      <ScopeSummary query={summary} scope={scope} link={link} filter={nodeFilter}/>
+      <div className="network-evidence-grid network-overview-grid live-network-overview">
+        <PodDistribution query={summary} params={params} scope={scope} link={link}/>
+        <PeerList query={peers} link={link} page={page}/>
+      </div>
+    </> : peerView ? <PeerSockets query={records} params={params} link={link} page={page} caseId={activeCase.case_id}/>
+      : queueView ? <TcpQueues query={queues} params={params} link={link} page={page} caseId={activeCase.case_id} filters={recordControls}/> : <>
+      <QueryState query={summary}>{data => <Metrics items={[
+        category ? ['TCP 소켓', data.tcp_socket_count ?? '—'] : ['소켓', data.counts.socket], ['TIME_WAIT', data.counts.timewait],
+        ['conntrack', data.counts.conntrack], ['ARP', data.counts.arp]
+      ]}/>}</QueryState>
+      <EvidenceRecords query={records} detail={detail} params={params} link={link}
+        kind={kind} category={category} page={page} selected={selected} caseId={activeCase.case_id} filters={recordControls}/>
+    </>}
   </div>;
 }

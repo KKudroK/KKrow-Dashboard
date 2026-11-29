@@ -36,17 +36,19 @@
 .explorer-summary, .explorer-root { margin-inline: 10px }
 .explorer-summary { display: flex; justify-content: space-between; padding-right: 12px; font-size: 12px; color: #b0bcc8 }
 .explorer-root { margin-top: 16px; font-size: 14px; font-weight: 600 }
-.explorer-items { display: grid; margin-top: 35px }
+.explorer-items { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 35px }
 .explorer-items a, .function-tabs a {
   display: flex;
   align-items: center;
   gap: 12px;
   height: 44px;
+  min-width: 0;
   font-size: 14px;
   white-space: nowrap;
 }
 .explorer-items a { position: relative; padding-inline: 15px; border-radius: 4px }
 .function-symbol { flex: 0 0 13px; color: #b58aff; font-style: italic; font-weight: 700; font-size: 18px; line-height: 1 }
+.function-name { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .explorer-items a:hover, .function-tabs a:hover { background: #293442 }
 .explorer-items a[aria-current] { background: #243a51; font-weight: 700 }
 .explorer-items a[aria-current]::before {
@@ -95,6 +97,13 @@
 .syntax-number { color: #f1b65b }
 .source-status { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 19px; align-items: center; padding-inline: 15px; background: var(--editor-chrome); border-top: 1px solid var(--editor-edge); color: #9dbbde; font-size: 12px }
 .function-tabs a:focus-visible, .recovered-source:focus-visible { outline-offset: -3px }
+.recovered-live .function-explorer { display: flex; flex-direction: column; min-height: 0; }
+.live-code-controls { padding: 12px 10px 0; }
+.live-code-controls .live-filter { display: grid; }
+.live-code-controls select { width: 100%; }
+.live-code-controls .pager { min-height: 34px; margin-top: 3px; padding: 2px 0; }
+.recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
+.recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
 @media (max-width: 1100px) {
   .recovered-editor { grid-template-columns: 192px minmax(0, 1fr) }
   .function-tabs a { flex-basis: 150px }

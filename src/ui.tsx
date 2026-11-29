@@ -1,4 +1,4 @@
-import React, { useEffect, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import React, { useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
 import type { RouteParams, UrlParams } from './live/contracts';
 
@@ -12,10 +12,10 @@ function subscribe(fn: () => void) {
 }
 export function useRoute(): { page: string; params: UrlParams } {
   const hash = useSyncExternalStore(subscribe, readHash);
-  const [page = 'workload', query = ''] = hash.replace(/^#\/?/, '').split('?');
-  const params = Object.fromEntries(new URLSearchParams(query));
-  useEffect(() => { window.scrollTo(0, 0); }, [page]);
-  return { page: page || 'workload', params };
+  return useMemo(() => {
+    const [page, query = ''] = hash.replace(/^#\/?/, '').split('?');
+    return { page: page || 'workload', params: Object.fromEntries(new URLSearchParams(query)) };
+  }, [hash]);
 }
 export function href(page: string, params: RouteParams = {}) {
   const search = new URLSearchParams();

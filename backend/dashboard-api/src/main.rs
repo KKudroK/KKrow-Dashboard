@@ -1,3 +1,4 @@
+mod bootstrap;
 mod config;
 mod ioc_reader;
 mod network;
@@ -19,7 +20,8 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await
         .context("Could not bind the local dashboard port")?;
+    let startup = bootstrap::prepare(&config);
     println!("Dashboard: http://{}", listener.local_addr()?);
-    axum::serve(listener, routes::router(Arc::new(config))).await?;
+    axum::serve(listener, routes::router(Arc::new(config), startup)).await?;
     Ok(())
 }

@@ -1,15 +1,16 @@
-import React from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Workload from './Workload';
 import Cfg from './Cfg';
 import Network from './Network';
 import Indicators, { useLookupQueue } from './Indicators';
 import IndicatorContext from './IndicatorContext';
+import { FunctionTabsProvider } from './RecoveredCode';
 import LiveWorkload from './live/Workload';
 import LiveCfg from './live/Cfg';
 import LiveNetwork from './live/Network';
 import LiveIndicators from './live/Indicators';
-import { QueryState, useApi } from './live/api';
+import { CaseApiCache, QueryState, useApi } from './live/api';
 import type { CaseSummary, UrlParams } from './live/contracts';
 import { href, useRoute } from './ui';
 import logo from './assets/shell/kkudrok.png';
@@ -27,6 +28,10 @@ const screens = [
   { id: 'network', name: 'Network', icon: networkIcon, view: Network, live: LiveNetwork },
   { id: 'indicators', name: 'Indicators', icon: indicatorsIcon, view: Indicators, live: LiveIndicators }
 ];
+
+type Screen = (typeof screens)[number];
+type LiveRoute = { key: string; screen: Screen; params: UrlParams };
+const defaultRoutes: LiveRoute[] = screens.map(screen => ({ key: href(screen.id), screen, params: {} }));
 
 function Sidebar({ current }: { current: string }) {
   return <aside className="sidebar">
@@ -50,10 +55,60 @@ function Sidebar({ current }: { current: string }) {
   </aside>;
 }
 
-function DemoView({ page, params, screen }: { page: string; params: UrlParams; screen: (typeof screens)[number] }) {
+function DemoView({ page, params, screen }: { page: string; params: UrlParams; screen: Screen }) {
   const queue = useLookupQueue();
   const View = (page === 'network' || page === 'files') && params.indicator ? IndicatorContext : screen.view;
   return <View params={params} queue={queue}/>;
+}
+
+function DashboardShell({ current, caseId, children }: { current: string; caseId: string; children: React.ReactNode }) {
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
+  return <div className="app">
+    <a className="skip" href="#main" onClick={event => {
+      event.preventDefault();
+      document.getElementById('main')?.focus();
+    }}>본문으로 이동</a>
+    <Sidebar current={current}/>
+    <div className="workspace">
+      <header className="topbar">
+        <span>Dashboard</span>
+        <span className="case-id"><span aria-hidden="true">/  </span>{caseId}</span>
+      </header>
+      <main id="main" tabIndex={-1}>{children}</main>
+    </div>
+  </div>;
+}
+
+function PrepareView({ route, activeCase, onReady }: { route: LiveRoute; activeCase: CaseSummary; onReady: (key: string) => void }) {
+  const onPrepared = useCallback(() => onReady(route.key), [onReady, route.key]);
+  const View = route.screen.live;
+  return <View params={route.params} activeCase={activeCase} onPrepared={onPrepared}/>;
+}
+
+function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params: UrlParams; activeCase: CaseSummary }) {
+  const requested = useMemo<LiveRoute>(() => ({ key: href(screen.id, params), screen, params }), [screen, params]);
+  const [preparedDefaults, setPreparedDefaults] = useState<ReadonlySet<string>>(() => new Set());
+  const [visible, setVisible] = useState<LiveRoute>();
+  const markDefault = useCallback((key: string) => {
+    setPreparedDefaults(ready => ready.has(key) ? ready : new Set(ready).add(key));
+  }, []);
+  const showRequested = useCallback(() => setVisible(requested), [requested]);
+  const defaultsReady = preparedDefaults.size === defaultRoutes.length;
+  const initialRouteReady = defaultsReady && !visible && preparedDefaults.has(requested.key);
+  useLayoutEffect(() => {
+    if (initialRouteReady) showRequested();
+  }, [initialRouteReady, showRequested]);
+
+  const View = visible?.screen.live;
+  return <>
+    {visible && View && <DashboardShell current={visible.screen.id} caseId={activeCase.case_id}>
+      <View params={visible.params} activeCase={activeCase}/>
+    </DashboardShell>}
+    {!defaultsReady && defaultRoutes.map(route =>
+      <PrepareView key={route.key} route={route} activeCase={activeCase} onReady={markDefault}/>)}
+    {defaultsReady && !initialRouteReady && visible?.key !== requested.key &&
+      <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested}/>}
+  </>;
 }
 
 function Dashboard() {
@@ -61,26 +116,19 @@ function Dashboard() {
   const demo = new URLSearchParams(location.search).get('demo') === '1';
   const active = useApi<CaseSummary>(demo ? null : '/case', {}, page === 'indicators' ? 5000 : 0);
   const screen = screens.find(screen => screen.id === page) || screens[0];
-  const View = screen.live;
-  const caseId = demo ? 'K-024 / 데모' : active.data?.case_id || '로컬 결과';
-
-  return <div className="app">
-    <a className="skip" href="#main" onClick={event => {
-      event.preventDefault();
-      document.getElementById('main')?.focus();
-    }}>본문으로 이동</a>
-    <Sidebar current={screen.id}/>
-    <div className="workspace">
-      <header className="topbar">
-        <span>Dashboard</span>
-        <span className="case-id"><span aria-hidden="true">/  </span>{caseId}</span>
-      </header>
-      <main id="main" tabIndex={-1}>{demo ? <DemoView page={page} params={params} screen={screen}/> :
-        <QueryState query={active}>{data => <View params={params} activeCase={data}/>}</QueryState>}
-      </main>
-    </div>
-  </div>;
+  if (demo) return <DashboardShell current={screen.id} caseId="K-024 / 데모">
+    <FunctionTabsProvider><DemoView page={page} params={params} screen={screen}/></FunctionTabsProvider>
+  </DashboardShell>;
+  if (active.error) return <DashboardShell current={screen.id} caseId="로컬 결과">
+    <QueryState query={active}>{() => null}</QueryState>
+  </DashboardShell>;
+  if (!active.data) return null;
+  const data = active.data;
+  return <CaseApiCache key={JSON.stringify([data.case_id, data.run_id])} activeCase={data}>
+    <FunctionTabsProvider><CaseDashboard screen={screen} params={params} activeCase={data}/></FunctionTabsProvider>
+  </CaseApiCache>;
 }
+
 const root = document.getElementById('root');
 if (!root) throw new Error('Dashboard root element is missing.');
 createRoot(root).render(<Dashboard/>);

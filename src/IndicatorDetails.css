@@ -48,7 +48,7 @@
 .ioc-report-content .btn { min-width: 180px; margin-top: 28px; }
 
 .ioc-finding-list { display: grid; gap: 14px; padding: 21px 19px; }
-.ioc-finding-list a {
+.ioc-finding-list :is(a, .live-finding-card) {
   display: grid;
   grid-template-columns: minmax(70px, 20%) minmax(0, 1fr) 16px;
   gap: 8px;
@@ -61,9 +61,9 @@
   font-size: 14px;
 }
 .ioc-finding-list a:hover { border-color: var(--blue); }
-.ioc-finding-list a strong, .ioc-finding-list a small { overflow-wrap: anywhere; }
-.ioc-finding-list a strong { font-weight: 600; }
-.ioc-finding-list a small { display: block; margin-top: 4px; }
+.ioc-finding-list strong, .ioc-finding-list small { overflow-wrap: anywhere; }
+.ioc-finding-list strong { font-weight: 600; }
+.ioc-finding-list small { display: block; margin-top: 4px; }
 .ioc-finding-list a svg { color: var(--muted); }
 .ioc-finding-id { align-self: start; margin-top: 5px; font-size: 12px; }
 .ioc-attributes { padding: 0 21px 18px; }

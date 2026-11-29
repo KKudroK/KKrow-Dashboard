@@ -5,19 +5,27 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use rrudrok_storage::{
-    reader::{CodeUnitView, ProcessView},
+    reader::{CodeUnitView, FdView, NetView, PodView, ProcessView},
     AnalysisReader, QueryFilter,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    cell::OnceCell,
+    collections::{BTreeMap, BTreeSet, HashMap},
+};
 
 pub struct Catalog<'a> {
     pub config: &'a Config,
     pub reader: AnalysisReader,
     pub run_id: String,
     nodes: HashMap<String, String>,
+    processes: OnceCell<Vec<ProcessView>>,
+    pods: OnceCell<Vec<PodView>>,
+    code: OnceCell<Vec<CodeUnitView>>,
+    network: OnceCell<NetView>,
+    descriptors: OnceCell<Vec<FdView>>,
 }
 
 impl<'a> Catalog<'a> {
@@ -40,6 +48,11 @@ impl<'a> Catalog<'a> {
             reader,
             run_id,
             nodes,
+            processes: OnceCell::new(),
+            pods: OnceCell::new(),
+            code: OnceCell::new(),
+            network: OnceCell::new(),
+            descriptors: OnceCell::new(),
         })
     }
 
@@ -54,6 +67,38 @@ impl<'a> Catalog<'a> {
     pub fn has_network_table(&self, name: &str) -> bool {
         self.reader.caps.has_table(name)
             || self.reader.sub_nodes.iter().any(|n| n.caps.has_table(name))
+    }
+
+    pub(crate) fn processes(&self) -> anyhow::Result<&[ProcessView]> {
+        Ok(self.read_once(&self.processes, || self.reader.processes(&all()))?)
+    }
+
+    pub(crate) fn pods(&self) -> anyhow::Result<&[PodView]> {
+        Ok(self.read_once(&self.pods, || self.reader.pods(&all()))?)
+    }
+
+    pub(crate) fn code_units(&self) -> anyhow::Result<&[CodeUnitView]> {
+        Ok(self.read_once(&self.code, || self.reader.code(&all()))?)
+    }
+
+    pub(crate) fn network_records(&self) -> anyhow::Result<&NetView> {
+        self.read_once(&self.network, || self.reader.net(&all()))
+    }
+
+    pub(crate) fn file_descriptors(&self) -> anyhow::Result<&[FdView]> {
+        Ok(self.read_once(&self.descriptors, || self.reader.fds(&all()))?)
+    }
+
+    fn read_once<'b, T>(
+        &self,
+        cache: &'b OnceCell<T>,
+        read: impl FnOnce() -> anyhow::Result<T>,
+    ) -> anyhow::Result<&'b T> {
+        if let Some(data) = cache.get() {
+            return Ok(data);
+        }
+        let data = read()?;
+        Ok(cache.get_or_init(|| data))
     }
 
     pub fn process_id(&self, p: &ProcessView) -> String {
@@ -122,10 +167,9 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         })
         .collect::<Vec<_>>();
     let containers = c
-        .reader
-        .processes(&all())?
-        .into_iter()
-        .filter_map(|p| p.container_id.map(|key| (p.node_name, key)))
+        .processes()?
+        .iter()
+        .filter_map(|p| p.container_id.as_deref().map(|key| (p.node_name.as_str(), key)))
         .collect::<std::collections::HashSet<_>>()
         .len();
     let reputation = match ioc_reader::worker_available(c) {
@@ -178,7 +222,7 @@ fn workload(
 
 pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let mut groups = BTreeMap::new();
-    for pod in c.reader.pods(&all())? {
+    for pod in c.pods()? {
         if c.matches_node(f, &pod.node_name)
             && f.pod_uid.as_ref().is_none_or(|uid| uid == &pod.pod_uid)
         {
@@ -191,10 +235,10 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             );
             group.row["pod_ip"] = json!(pod.pod_ip);
             group.row["state"] = json!(pod.state);
-            groups.insert((Some(pod.pod_uid), pod.node_name), group);
+            groups.insert((Some(pod.pod_uid.clone()), pod.node_name.clone()), group);
         }
     }
-    for p in c.reader.processes(&all())? {
+    for p in c.processes()? {
         if !c.matches_node(f, &p.node_name)
             || f.pod_uid
                 .as_ref()
@@ -213,7 +257,7 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                     p.pod_namespace.as_deref(),
                 )
             });
-        let row = c.process_row(&p);
+        let row = c.process_row(p);
         if let Some(cid) = &p.container_id {
             group.containers.entry(cid.clone()).or_default().push(row);
         } else {
@@ -242,9 +286,17 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 }
 
 pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let mut code_counts = HashMap::<String, (usize, usize)>::new();
+    if f.has_target == Some(true) {
+        for unit in c.code_units()? {
+            let target = code_target_id(unit);
+            let (units, graphs) = code_counts.entry(target).or_default();
+            *units += 1;
+            *graphs += usize::from(unit.representations.iter().any(|r| r.starts_with("control_flow:")));
+        }
+    }
     let rows = c
-        .reader
-        .processes(&all())?
+        .processes()?
         .iter()
         .filter(|p| {
             c.matches_node(f, &p.node_name)
@@ -254,16 +306,25 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                 && f.has_target
                     .is_none_or(|required| p.target_id.is_some() == required)
         })
-        .map(|p| c.process_row(p))
+        .map(|p| {
+            let mut row = c.process_row(p);
+            if f.has_target == Some(true) {
+                let (units, graphs) = p.target_id.as_ref().and_then(|key| code_counts.get(key))
+                    .copied().unwrap_or_default();
+                row["code_units"] = json!(units);
+                row["cfg_units"] = json!(graphs);
+            }
+            row
+        })
         .collect();
     Ok(f.page(rows))
 }
 
 pub fn find_process(c: &Catalog, process_id: &str) -> Result<ProcessView, ApiError> {
-    c.reader
-        .processes(&all())?
-        .into_iter()
+    c.processes()?
+        .iter()
         .find(|p| c.process_id(p) == process_id)
+        .cloned()
         .ok_or(ApiError::Missing)
 }
 
@@ -271,7 +332,14 @@ pub fn process(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult {
     Ok(c.process_row(&find_process(c, selected(id)?)?))
 }
 
-fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
+pub(crate) fn code_target_id(code: &CodeUnitView) -> String {
+    match &code.source_node_id {
+        Some(node) => format!("{node}:{}", code.target_id),
+        None => code.target_id.clone(),
+    }
+}
+
+pub(crate) fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
     id(
         "function",
         (
@@ -287,8 +355,7 @@ fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
 pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let target_id = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
     if !c
-        .reader
-        .processes(&all())?
+        .processes()?
         .iter()
         .any(|p| p.target_id.as_ref() == Some(target_id))
     {
@@ -307,14 +374,88 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     Ok(f.page(rows))
 }
 
+fn representation<'a>(detail: &'a Value, kind: &str) -> Option<&'a Value> {
+    let record = detail.get(kind)?;
+    Some(record.get("payload").unwrap_or(record))
+}
+
+fn code_address(value: &str) -> Option<u64> {
+    let hex = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
+    u64::from_str_radix(hex, 16).ok()
+}
+
+fn cfg_details(c: &Catalog, unit: &CodeUnitView, detail: &Value, cfg: &mut Value) -> anyhow::Result<()> {
+    let reader = &c.reader;
+    let source = unit.source_node_id.as_ref().and_then(|id| reader.sub_nodes.iter().find(|node| &node.node_id == id));
+    let (conn, caps) = source.map_or((&reader.conn, &reader.caps), |node| (&node.conn, &node.caps));
+
+    if caps.has_col("code_representations", "record_id") {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT record_id FROM code_representations
+              WHERE unit_id = ?1 AND kind = 'control_flow' AND record_id IS NOT NULL LIMIT 2",
+        )?;
+        let ids = stmt.query_map([&unit.unit_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if let [id] = ids.as_slice() {
+            cfg["record_id"] = json!(id);
+        }
+    }
+
+    let mut goroutines = BTreeMap::<u64, Vec<String>>::new();
+    if caps.has_col("goroutines", "top_pc") {
+        let mut stmt = conn.prepare("SELECT top_pc, goid FROM goroutines WHERE target_id = ?1 AND top_pc IS NOT NULL")?;
+        let mut rows = stmt.query([&unit.target_id])?;
+        while let Some(row) = rows.next()? {
+            if let Some(pc) = code_address(&row.get::<_, String>(0)?) {
+                goroutines.entry(pc).or_default().push(row.get(1)?);
+            }
+        }
+    }
+
+    let disassembly = representation(detail, "disassembly").and_then(|value| value.get("instructions"));
+    attach_cfg_blocks(cfg, disassembly, &goroutines);
+    Ok(())
+}
+
+fn attach_cfg_blocks(cfg: &mut Value, disassembly: Option<&Value>, goroutines: &BTreeMap<u64, Vec<String>>) {
+    let assembly = disassembly.and_then(Value::as_array).into_iter().flatten().filter_map(|insn| {
+        let pc = code_address(insn["pc"].as_str()?)?;
+        let mnemonic = insn["mnemonic"].as_str()?;
+        let operands = insn["op_str"].as_str().unwrap_or_default();
+        Some((pc, (mnemonic, operands)))
+    }).collect::<BTreeMap<_, _>>();
+    let Some(blocks) = cfg.get_mut("blocks").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for block in blocks {
+        let Some(start) = block["start"].as_str().and_then(code_address) else {
+            continue;
+        };
+        let last = block["end"].as_str().and_then(code_address).and_then(|end| end.checked_sub(1)).unwrap_or(start);
+        if last < start {
+            continue;
+        }
+        let mut snippet = assembly.range(start..=last).rev().take(2)
+            .map(|(_, &(mnemonic, operands))| json!({"mnemonic": mnemonic, "operands": operands}))
+            .collect::<Vec<_>>();
+        if !snippet.is_empty() {
+            snippet.reverse();
+            block["assembly"] = json!(snippet);
+        }
+        let goids = goroutines.range(start..=last).flat_map(|(_, ids)| ids).collect::<BTreeSet<_>>();
+        if !goids.is_empty() {
+            block["goroutine_ids"] = json!(goids);
+        }
+    }
+}
+
 pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     let id = selected(id)?;
     let view = f.view.as_deref().unwrap_or("cfg");
     Filters::require_values(Some(view), &["cfg", "pseudocode"])?;
     let unit = c
-        .reader
-        .code(&all())?
-        .into_iter()
+        .code_units()?
+        .iter()
         .find(|row| function_id(c, row) == id)
         .ok_or(ApiError::Missing)?;
     let detail = c
@@ -332,9 +473,8 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     } else {
         &["rust_like", "pseudocode"]
     };
-    let content = keys.iter().find_map(|key| {
-        let record = detail.get(key)?;
-        let mut payload = record.get("payload").unwrap_or(record).clone();
+    let mut content = keys.iter().find_map(|key| {
+        let mut payload = representation(&detail, key)?.clone();
         if view == "pseudocode" {
             let code = payload
                 .get("code")
@@ -346,10 +486,42 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         }
         Some(payload)
     });
+    if view == "cfg" {
+        if let Some(cfg) = content.as_mut().filter(|cfg| cfg.is_object()) {
+            cfg_details(c, &unit, &detail, cfg)?;
+        }
+    }
     let available = content.is_some();
     Ok(json!({
         "id": id, "view": view, "name": unit.name, "start_addr": unit.start_addr, "end_addr": unit.end_addr,
         "available": available, "reason": (!available).then_some("representation_missing"),
         "execution_history": false, view: content
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cfg_previews_match_only_addresses_inside_each_block() {
+        let mut cfg = json!({ "blocks": [
+            {"start": "0x10", "end": "0x13"}, {"start": "0x13", "end": "0x14"},
+            {"start": "0x14", "end": "0x15"}
+        ] });
+        let instructions = json!([
+            {"pc": "0x10", "mnemonic": "mov", "op_str": "rax,0"},
+            {"pc": "0x11", "mnemonic": "test", "op_str": "rax,rax"},
+            {"pc": "0x12", "mnemonic": "jne", "op_str": "0x13"},
+            {"pc": "0x13", "mnemonic": "ret", "op_str": ""}
+        ]);
+        let goroutines = BTreeMap::from([(0x13, vec!["42".to_string()])]);
+        attach_cfg_blocks(&mut cfg, Some(&instructions), &goroutines);
+        assert_eq!(cfg["blocks"][0]["assembly"][0]["mnemonic"], "test");
+        assert_eq!(cfg["blocks"][0]["assembly"][1]["mnemonic"], "jne");
+        assert!(cfg["blocks"][0].get("goroutine_ids").is_none());
+        assert_eq!(cfg["blocks"][1]["assembly"][0]["mnemonic"], "ret");
+        assert_eq!(cfg["blocks"][1]["goroutine_ids"], json!(["42"]));
+        assert!(cfg["blocks"][2].get("assembly").is_none());
+    }
 }

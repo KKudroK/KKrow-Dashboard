@@ -28,8 +28,6 @@ function BlockEdges() {
     <path className="cfg-edge-purple" d="M381 204 H579 V239" markerEnd={'url(#' + arrow + ')'}/>
     <path className="cfg-edge-neutral" d="M182 350 V392 H579 V350"/>
     <path className="cfg-edge-neutral" d="M381 392 V428" markerEnd={'url(#' + arrow + ')'}/>
-    <text x="200" y="220">true</text>
-    <text x="518" y="220">false</text>
   </svg>;
 }
 
@@ -43,6 +41,8 @@ function ControlFlow({ process, selected, select }: {
     <div className="cfg-canvas-scroll" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
       <div className="cfg-canvas">
         <BlockEdges/>
+        <span className="cfg-branch-label" aria-hidden="true" style={{ left: 100 * 191 / graphWidth + '%', top: 100 * 208 / graphHeight + '%' }}>true</span>
+        <span className="cfg-branch-label" aria-hidden="true" style={{ left: 100 * 509 / graphWidth + '%', top: 100 * 208 / graphHeight + '%' }}>false</span>
         {blocks.map(block => {
           const [x, y, width, height] = blockBounds[block.id];
           const bounds = {

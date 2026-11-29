@@ -36,11 +36,15 @@ export interface Process {
   host_pid: number;
   comm: string;
   pod_uid: string | null;
+  pod_name: string | null;
+  namespace: string | null;
   container_id: string | null;
   runtime: string | null;
   runtime_family: string | null;
   runtime_version: string | null;
   match_status: string;
+  code_units?: number;
+  cfg_units?: number;
 }
 
 export interface Container {
@@ -66,9 +70,17 @@ export interface FunctionListItem {
   name: string;
   start_addr: string | null;
   end_addr: string | null;
+  representations?: string[];
 }
 
-type CodeBlock = { start: string; end?: string; instructions?: number; terminator?: string };
+type CodeBlock = {
+  start: string;
+  end?: string;
+  instructions?: number;
+  terminator?: string;
+  assembly?: { mnemonic: string; operands: string }[];
+  goroutine_ids?: string[];
+};
 type CodeEdge = { source: string; target: string | null; kind: string; status: string };
 type CodeCall = { pc: string; target?: string | null; target_name?: string | null };
 export interface ControlFlow {
@@ -76,12 +88,19 @@ export interface ControlFlow {
   edges: CodeEdge[];
   calls?: CodeCall[];
   cfg_closed?: boolean;
+  record_id?: string;
 }
 
-export type FunctionDetail = (CaseRef & { id: string; name: string; execution_history: false }) & (
+export interface RecoveredPseudocode {
+  code: string;
+  mode?: string;
+  line_map?: { line: number; pcs?: string[] }[];
+}
+
+export type FunctionDetail = (CaseRef & { id: string; name: string; start_addr?: string | null; execution_history: false }) & (
   | { available: false; view: 'cfg' | 'pseudocode'; reason: string }
   | { available: true; view: 'cfg'; cfg: ControlFlow }
-  | { available: true; view: 'pseudocode'; pseudocode: { code: string; mode?: string } }
+  | { available: true; view: 'pseudocode'; pseudocode: RecoveredPseudocode }
 );
 
 export type NetworkKind = 'socket' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation';
@@ -96,6 +115,12 @@ export interface NetworkPeer {
   socket_count: number;
 }
 
+export interface NetworkPodOwner {
+  pod_uid: string;
+  name: string | null;
+  namespace: string | null;
+}
+
 export interface NetworkEvidence {
   evidence_id: string;
   kind: NetworkKind;
@@ -107,13 +132,44 @@ export interface NetworkEvidence {
   peer_match?: 'endpoint' | 'address_only';
   state?: string | null;
   owner_process_ids?: string[];
+  owner_labels?: string[];
+  pod_uids?: string[];
+  owner_pods?: NetworkPodOwner[];
+  scope?: NetworkScope;
   related_indicator_ids?: string[];
 }
 
 export type NetworkEvidencePage = Page<NetworkEvidence> & {
   features?: Partial<Record<NetworkKind, Availability>>;
 };
-export type NetworkSummary = CaseRef & { counts: Record<NetworkKind, number> };
+export interface TcpQueueBytes {
+  receive_unread_bytes: number | null;
+  send_not_sent_bytes: number | null;
+  send_unacknowledged_bytes: number | null;
+}
+
+export type TcpQueue = NetworkEvidence & {
+  queue: TcpQueueBytes & { payload_recovered_bytes: number | null; payload_status: string | null };
+};
+
+export type TcpQueuePage = Page<TcpQueue> & { queue_totals: TcpQueueBytes };
+
+export interface SocketDistribution {
+  node: string;
+  node_name: string;
+  pod_uid: string | null;
+  name: string | null;
+  namespace: string | null;
+  socket_count: number;
+  scopes: Record<NetworkScope, number>;
+}
+
+export type NetworkSummary = CaseRef & {
+  counts: Record<NetworkKind, number>;
+  tcp_socket_count?: number;
+  socket_scopes?: Record<NetworkScope, number>;
+  socket_pods?: SocketDistribution[];
+};
 
 export type LookupStatus = 'not_started' | 'pending' | 'running' | 'completed' | 'retry_wait' |
   'rate_limited' | 'configuration_error' | 'failed' | 'local_only' | 'excluded';
@@ -128,6 +184,7 @@ export interface Indicator {
   vt_analyzed_at: string | null;
   looked_up_at: string | null;
   evidence_count: number;
+  workload_count?: number;
 }
 
 export interface IndicatorActivity {
@@ -150,7 +207,16 @@ export interface IndicatorDetail extends CaseRef, Indicator {
     pod_uid: string | null;
     host_pid: number | null;
     file_path: string | null;
+    hash_coverage?: string | null;
+    recovered_bytes?: number | null;
+    size_bytes?: number | null;
   }[];
 }
 
-export type IndicatorPage = Page<Indicator | IndicatorActivity> & { feature?: Availability };
+export interface IndicatorSummary {
+  indicators: number;
+  jobs: { targets: number; completed: number; found: number; no_report: number; waiting: number } | null;
+  malicious: number | null;
+}
+
+export type IndicatorPage = Page<Indicator | IndicatorActivity> & { feature?: Availability; summary?: IndicatorSummary };

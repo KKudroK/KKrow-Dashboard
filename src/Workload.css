@@ -96,14 +96,15 @@
 }
 .workload-screen .edges { padding-top: calc(var(--workload-heading-height) + var(--workload-card-offset, 0px)); }
 .workload-screen .node .workload-kernel { color: var(--amber); }
-.workload-screen .inspector .bottom-actions .btn { flex: 0 1 146px; min-height: 44px; }
+.workload-screen .inspector .bottom-actions { gap: 12px; max-width: none; }
+.workload-screen .inspector .bottom-actions .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
 .workload-screen .trail { background: linear-gradient(93deg, #21272d -4%, #1f252a 22%, #1b2228 82%); }
 
 @media (min-width: 921px) {
   .workload-screen .page-title, .workload-screen .metrics { margin-bottom: 19px; }
   .workload-screen .work-grid { min-height: max(572px, calc(100vh - 264px)); }
   .workload-screen .panel-head { padding-inline: 21px; }
-  .workload-screen .detail-body { padding: 21px 19px 22px; }
+  .workload-screen .detail-body { padding: 21px 19px 19px; }
   .workload-screen .facts { margin-top: clamp(38px, calc(6vh - 6px), 66px); }
   .workload-screen .facts div { grid-template-columns: minmax(82px, 28.6%) minmax(0, 1fr); min-height: 56px; }
   .workload-screen .trail { min-height: 65px; gap: 11px; font-size: 16px; }

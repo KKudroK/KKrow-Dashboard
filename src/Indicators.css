@@ -191,6 +191,13 @@
 .indicators-file-links .indicators-finding { flex: 1 1 200px; min-height: 49px; }
 .indicators-file-links .btn { min-width: 140px; }
 
+.indicators-screen.live-screen .indicators-active-filters { padding-block: 9px 0; }
+.live-indicator-filters select { max-width: 136px; }
+.indicators-screen.live-screen .indicators-list { max-height: 439px; overflow: auto; scrollbar-width: thin; scrollbar-color: #5f7790 #202831; }
+.indicators-screen.live-screen .indicators-list:focus-visible { outline-offset: -3px; }
+.indicators-screen.live-screen .indicators-finding.live-finding-card:hover { border-color: var(--border); }
+.indicators-screen.live-screen .indicators-local-empty { min-height: 330px; }
+
 @media (min-width: 1051px) {
   .indicators-screen .metric { justify-content: flex-start; padding-block-start: 16px; gap: 11px; }
   .indicators-overview-grid .indicators-row { grid-template-columns: 65fr 247fr 177fr 81fr 18px; }

@@ -50,6 +50,10 @@ pub struct Job {
 }
 
 impl Store {
+    pub fn case_label(&self) -> &str {
+        &self.case
+    }
+
     pub fn open(path: &Path, case: &str, run: &str) -> Result<Self> {
         Ok(Self {
             db: open(path, IOC_DB, include_str!("schema.sql"))?,

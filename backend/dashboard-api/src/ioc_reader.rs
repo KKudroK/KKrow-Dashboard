@@ -7,7 +7,7 @@ use rrudrok_storage::IndicatorCandidate;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     time::Duration,
 };
 
@@ -159,6 +159,31 @@ fn activity(c: &Catalog, f: &Filters, db: Option<&Connection>) -> ApiResult {
     Ok(page)
 }
 
+fn lookup_totals(c: &Catalog, db: &Connection, cache: &HashMap<String, Value>) -> anyhow::Result<Value> {
+    let mut stmt = db.prepare(
+        "SELECT kind,value,lookup_status FROM case_lookup_activity WHERE case_id=?1 AND run_id=?2",
+    )?;
+    let mut rows = stmt.query([c.config.case_id(), &c.run_id])?;
+    let (mut targets, mut completed, mut found, mut no_report, mut waiting) = (0, 0, 0, 0, 0);
+    while let Some(row) = rows.next()? {
+        targets += 1;
+        let status: String = row.get(2)?;
+        if status == "completed" {
+            completed += 1;
+            let kind: String = row.get(0)?;
+            let value: String = row.get(1)?;
+            match cache.get(&key(&kind, &value)).and_then(|r| r["report_status"].as_str()) {
+                Some("found") => found += 1,
+                Some("no_report") => no_report += 1,
+                _ => {}
+            }
+        } else if matches!(status.as_str(), "pending" | "running" | "retry_wait" | "rate_limited") {
+            waiting += 1;
+        }
+    }
+    Ok(json!({"targets": targets, "completed": completed, "found": found, "no_report": no_report, "waiting": waiting}))
+}
+
 pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     Filters::require_values(f.kind.as_deref(), KINDS)?;
     Filters::require_values(f.status.as_deref(), STATUSES)?;
@@ -195,6 +220,8 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         row["kind"] = json!(kind);
         row["value"] = json!(value);
         row["evidence_count"] = json!(evidence.len());
+        row["workload_count"] = json!(evidence.iter().filter_map(|r| r.pod_uid.as_deref())
+            .collect::<BTreeSet<_>>().len());
         row["status"] = row["lookup_status"].clone();
         if detail.is_some() {
             row["evidence"] = json!(evidence.iter().take(200).map(|r| {
@@ -213,7 +240,18 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     if detail.is_some() {
         return Err(ApiError::Missing);
     }
+    let summary = if f.kind.is_none() && f.status.is_none() {
+        let jobs = worker.as_ref().map(|db| lookup_totals(c, db, &cache)).transpose()?;
+        let malicious = worker.as_ref().map(|_| result.iter()
+            .filter(|r| r["stats"]["malicious"].as_u64().unwrap_or_default() > 0).count());
+        Some(json!({"indicators": result.len(), "jobs": jobs, "malicious": malicious}))
+    } else {
+        None
+    };
     let mut page = f.page(result);
+    if let Some(summary) = summary {
+        page["summary"] = summary;
+    }
     page["feature"] = availability(
         c.reader.caps.has_table("indicator_candidates"),
         "indicators_not_stored",

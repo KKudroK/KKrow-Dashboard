@@ -3,7 +3,8 @@ param(
     [string]$CaseId,
     [string]$IocDb,
     [int]$Port = 8765,
-    [string[]]$ClusterCidr = @()
+    [string[]]$ClusterCidr = @(),
+    [string[]]$PreloadCfg = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,7 @@ $dashboardArgs = @('--case-dir', $resultDir, '--gui-dir', $guiDir, '--port', $Po
 if ($CaseId) { $dashboardArgs += @('--case-id', $CaseId) }
 if ($iocPath) { $dashboardArgs += @('--ioc-db', $iocPath) }
 foreach ($cidr in $ClusterCidr) { $dashboardArgs += @('--cluster-cidr', $cidr) }
+foreach ($link in $PreloadCfg) { $dashboardArgs += @('--preload-cfg', $link) }
 
 $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
 $cargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue

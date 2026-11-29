@@ -121,7 +121,7 @@ export function indicatorEvidence(item: DemoIndicator | undefined, id: string) {
   return findings.find(finding => finding.id === id) ?? findings.find(finding => finding.id === displayId);
 }
 
-function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
+export function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
   const keys = [['악성', 'amber'], ['의심', 'purple'], ['기타 응답', 'gray']];
   return <>

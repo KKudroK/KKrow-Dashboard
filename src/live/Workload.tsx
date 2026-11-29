@@ -1,8 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Facts, Metrics, PanelHead, Title, Empty, go, href } from '../ui';
-import { pageSize, usePage, useApi, QueryState, PageNav, shown } from './api';
-import type { CaseSummary, Page, Process, RouteParams, UrlParams, Workload as WorkloadRow } from './contracts';
+import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type LiveScreenProps } from './api';
+import type { CaseSummary, Page, Process, RouteParams, Workload as WorkloadRow } from './contracts';
 import podIcon from '../assets/workload/pod.png';
 import processIcon from '../assets/workload/process.png';
 import '../Workload.css';
@@ -179,12 +179,13 @@ function ProcessDetails({ process: p }: { process: Process }) {
   </div>;
 }
 
-export default function Workload({ params, activeCase }: { params: UrlParams; activeCase: CaseSummary }) {
+export default function Workload({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const process = useApi<Process>(params.process_id && '/processes/' + encodeURIComponent(params.process_id));
   const fromProcess = params.process_id && !params.pod ? process.data : undefined;
   const node = params.node || fromProcess?.node_id;
   const workloads = useApi<Page<WorkloadRow>>('/workloads', { node, pod_uid: fromProcess?.pod_uid, limit: pageSize, offset: (page - 1) * pageSize });
+  if (useScreenPreparation(onPrepared, process, workloads)) return null;
   const link = (changes: RouteParams) => href('workload', { ...params, ...changes });
   const items = workloads.data?.items || [];
   const pod = items.find(item => item.id === params.pod || (fromProcess &&

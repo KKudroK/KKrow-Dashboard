@@ -3,7 +3,8 @@ use crate::{
     repository::{all, find_process, id, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
-use rrudrok_storage::reader::{NetView, ProcessView};
+use rrudrok_storage::reader::{DbCapabilities, NetView, ProcessView};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -20,6 +21,11 @@ const KINDS: &[&str] = &[
     "pod_relation",
 ];
 const SCOPES: &[&str] = &["loop", "cluster", "external_candidate", "unknown"];
+const QUEUE_FIELDS: [&str; 3] = [
+    "receive_unread_bytes",
+    "send_not_sent_bytes",
+    "send_unacknowledged_bytes",
+];
 
 pub fn evidence_id(kind: &str, node: Option<&str>, key: impl serde::Serialize) -> String {
     id(kind, (node, key))
@@ -35,6 +41,10 @@ fn row(c: &Catalog, kind: &str, node: &str, id: String, key: Value, observed: Va
 fn endpoint(ip: Option<&str>, port: Option<i64>) -> Value {
     ip.map(|ip| json!({"address": ip, "port": port}))
         .unwrap_or(Value::Null)
+}
+
+fn is_tcp_socket(row: &Value) -> bool {
+    row["kind"] == "socket" && row["observed"]["protocol"].as_str().is_some_and(|p| p.eq_ignore_ascii_case("tcp"))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -74,7 +84,7 @@ struct Network<'a, 'config> {
     catalog: &'a Catalog<'config>,
     filters: &'a Filters,
     process: Option<ProcessView>,
-    processes: Vec<ProcessView>,
+    processes: &'a [ProcessView],
     pod_ips: BTreeSet<String>,
 }
 
@@ -85,12 +95,11 @@ impl<'a, 'config> Network<'a, 'config> {
             .as_deref()
             .map(|id| find_process(catalog, id))
             .transpose()?;
-        let processes = catalog.reader.processes(&all())?;
+        let processes = catalog.processes()?;
         let pod_ips = catalog
-            .reader
-            .pods(&all())?
-            .into_iter()
-            .filter_map(|p| p.pod_ip)
+            .pods()?
+            .iter()
+            .filter_map(|p| p.pod_ip.clone())
             .collect();
         Ok(Self {
             catalog,
@@ -158,22 +167,22 @@ impl<'a, 'config> Network<'a, 'config> {
                 timewait_sockets,
                 conntrack,
                 arp_neighbors,
-            } = c.reader.net(&all())?;
+            } = c.network_records()?.clone();
             if wants("socket") {
                 let mut by_pid = HashMap::<(&str, i64), Vec<&ProcessView>>::new();
-                for process in &self.processes {
+                for process in self.processes {
                     by_pid
                         .entry((&process.node_name, process.host_pid))
                         .or_default()
                         .push(process);
                 }
                 let fds = if include_fds && !sockets.is_empty() {
-                    c.reader.fds(&all())?
+                    c.file_descriptors()?
                 } else {
-                    vec![]
+                    &[]
                 };
                 let mut by_socket = HashMap::<(&str, &str), Vec<_>>::new();
-                for fd in &fds {
+                for fd in fds {
                     if let Some(address) = fd.sk_address.as_deref() {
                         by_socket
                             .entry((&fd.node_name, address))
@@ -230,7 +239,15 @@ impl<'a, 'config> Network<'a, 'config> {
                         }),
                     );
                     item["owner_process_ids"] = json!(process_ids);
+                    if include_fds {
+                        item["owner_labels"] = json!(owners.iter().map(|p| format!("{} / PID {}", p.comm, p.host_pid)).collect::<Vec<_>>());
+                    }
                     item["pod_uids"] = json!(pods.into_iter().collect::<BTreeSet<_>>());
+                    let owner_pods = owners.iter().filter_map(|p| {
+                        let uid = p.pod_uid.as_deref()?;
+                        Some((uid, json!({ "pod_uid": uid, "name": p.pod_name, "namespace": p.pod_namespace })))
+                    }).collect::<BTreeMap<_, _>>();
+                    item["owner_pods"] = json!(owner_pods.into_values().collect::<Vec<_>>());
                     item["local"] = endpoint(socket.src_ip.as_deref(), socket.src_port);
                     self.set_peer(
                         &mut item,
@@ -280,15 +297,18 @@ impl<'a, 'config> Network<'a, 'config> {
                     json!(t.ct_address),
                     json!({
                         "protocol": t.protocol, "status_bits": t.status_bits,
+                        "original_source": endpoint(t.orig_src_ip.as_deref(), t.orig_src_port),
+                        "original_destination": endpoint(t.orig_dst_ip.as_deref(), t.orig_dst_port),
                         "reply_source": endpoint(t.reply_src_ip.as_deref(), t.reply_src_port),
                         "reply_destination": endpoint(t.reply_dst_ip.as_deref(), t.reply_dst_port)
                     }),
                 );
-                item["local"] = endpoint(t.orig_src_ip.as_deref(), t.orig_src_port);
+                item["local"] = item["observed"]["original_source"].clone();
+                let original_destination = item["observed"]["original_destination"].clone();
                 self.set_peer(
                     &mut item,
                     Peer::from_parts(t.orig_dst_ip.as_deref(), t.orig_dst_port),
-                    endpoint(t.orig_dst_ip.as_deref(), t.orig_dst_port),
+                    original_destination,
                 );
                 rows.push(item);
             }
@@ -490,10 +510,39 @@ fn public_address(ip: IpAddr) -> bool {
 pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let (rows, features) = Network::new(c, f)?.rows(None, false)?;
     let mut counts: BTreeMap<&str, usize> = KINDS.iter().map(|&kind| (kind, 0)).collect();
+    let empty_scopes = || SCOPES.iter().map(|&scope| (scope, 0usize)).collect::<BTreeMap<_, _>>();
+    let mut scope_counts = empty_scopes();
+    let mut pods = BTreeMap::new();
+    let mut tcp_socket_count = 0;
+    let no_owner = [Value::Null];
     for entry in &rows {
-        *counts.entry(entry["kind"].as_str().unwrap()).or_default() += 1;
+        let kind = entry["kind"].as_str().unwrap();
+        *counts.entry(kind).or_default() += 1;
+        if kind != "socket" {
+            continue;
+        }
+        tcp_socket_count += usize::from(is_tcp_socket(entry));
+        let scope = entry["scope"].as_str().unwrap_or("unknown");
+        *scope_counts.entry(scope).or_default() += 1;
+        let owners = entry["owner_pods"].as_array().filter(|r| !r.is_empty())
+            .map(Vec::as_slice).unwrap_or(&no_owner);
+        for owner in owners {
+            let key = (entry["node_id"].as_str(), owner["pod_uid"].as_str());
+            let (_, scopes) = pods.entry(key).or_insert_with(|| (json!({
+                "node": entry["node_id"], "node_name": entry["node_name"], "pod_uid": owner["pod_uid"],
+                "name": owner["name"], "namespace": owner["namespace"]
+            }), empty_scopes()));
+            *scopes.entry(scope).or_default() += 1;
+        }
     }
-    Ok(json!({"counts": counts, "features": features}))
+    let mut pods: Vec<_> = pods.into_values().map(|(mut row, scopes)| {
+        row["socket_count"] = json!(scopes.values().sum::<usize>());
+        row["scopes"] = json!(scopes);
+        row
+    }).collect();
+    pods.sort_by_key(|p| (p["pod_uid"].is_null(), std::cmp::Reverse(p["socket_count"].as_u64())));
+    Ok(json!({"counts": counts, "features": features, "tcp_socket_count": tcp_socket_count,
+        "socket_scopes": scope_counts, "socket_pods": pods}))
 }
 
 pub fn peers(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
@@ -548,9 +597,123 @@ pub fn peers(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     Ok(f.page(groups))
 }
 
+struct SocketQueue {
+    bytes: [Option<u64>; 3],
+    recovered: Option<u64>,
+    payload_status: Option<String>,
+}
+
+type SavedSocketQueues = HashMap<(String, Option<i64>), Option<SocketQueue>>;
+
+fn read_socket_queues(conn: &Connection, caps: &DbCapabilities) -> anyhow::Result<SavedSocketQueues> {
+    let table = "kernel_socket_states";
+    let mut saved = HashMap::new();
+    if !["sock_address", "netns_inum", "protocol"]
+        .iter()
+        .all(|name| caps.has_col(table, name))
+    {
+        return Ok(saved);
+    }
+
+    let column = |name: &'static str| {
+        if caps.has_col(table, name) { name } else { "NULL" }
+    };
+    let [rx, tx, ack] = QUEUE_FIELDS.map(column);
+    if [rx, tx, ack] == ["NULL"; 3] {
+        return Ok(saved);
+    }
+    let recovered = column("payload_recovered_bytes");
+    let status = column("payload_status");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT sock_address, netns_inum, {rx}, {tx}, {ack}, {recovered}, {status}
+           FROM kernel_socket_states
+          WHERE protocol = 'TCP' COLLATE NOCASE AND sock_address IS NOT NULL
+            AND COALESCE({rx}, {tx}, {ack}) IS NOT NULL"
+    ))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let bytes = |index| row.get::<_, Option<u32>>(index).map(|v| v.map(u64::from));
+        let key = (row.get(0)?, row.get(1)?);
+        let queue = SocketQueue {
+            bytes: [bytes(2)?, bytes(3)?, bytes(4)?],
+            recovered: row.get(5)?,
+            payload_status: row.get(6)?,
+        };
+        // A socket address within a node and namespace must resolve to a single saved state.
+        saved.entry(key)
+            .and_modify(|value| *value = None)
+            .or_insert(Some(queue));
+    }
+    Ok(saved)
+}
+
+fn queue_bytes_json(bytes: [Option<u64>; 3]) -> Value {
+    Value::Object(
+        QUEUE_FIELDS.into_iter().zip(bytes).map(|(key, value)| (key.into(), json!(value))).collect(),
+    )
+}
+
+pub fn tcp_queues(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    Filters::require_values(f.scope.as_deref(), SCOPES)?;
+    if f.socket_evidence_id.as_deref().is_some_and(|id| !id.starts_with("socket_")) {
+        return Err(ApiError::Invalid);
+    }
+    let reader = &c.reader;
+    let cluster = !reader.sub_nodes.is_empty();
+    let sources = if cluster {
+        reader.sub_nodes.iter()
+            .map(|node| (Some(node.node_id.as_str()), &node.conn, &node.caps))
+            .collect()
+    } else {
+        vec![(None, &reader.conn, &reader.caps)]
+    };
+    let by_node = sources.into_iter()
+        .map(|(node, conn, caps)| Ok((node, read_socket_queues(conn, caps)?)))
+        .collect::<anyhow::Result<HashMap<_, _>>>()?;
+
+    let mut total_bytes = [None; 3];
+    let mut items = Vec::new();
+    if by_node.values().any(|saved| !saved.is_empty()) {
+        let network = Network::new(c, f)?;
+        let (rows, _) = network.rows(Some("socket"), true)?;
+        for mut row in rows {
+            if !is_tcp_socket(&row)
+                || f.socket_evidence_id.as_deref().is_some_and(|id| row["id"] != id)
+                || f.peer_id.as_deref().is_some_and(|peer| row["peer_id"] != peer)
+                || f.scope.as_deref().is_some_and(|scope| row["scope"] != scope)
+            {
+                continue;
+            }
+            let node = if cluster { row["node_id"].as_str() } else { None };
+            let Some(address) = row["observed"]["socket_address"].as_str() else {
+                continue;
+            };
+            let key = (address.to_owned(), row["observed"]["netns"].as_i64());
+            let Some(queue) = by_node.get(&node).and_then(|saved| saved.get(&key)).and_then(Option::as_ref) else {
+                continue;
+            };
+            for (total, value) in total_bytes.iter_mut().zip(queue.bytes) {
+                if let Some(value) = value {
+                    *total = Some(total.unwrap_or_default() + value);
+                }
+            }
+            let mut values = queue_bytes_json(queue.bytes);
+            values["payload_recovered_bytes"] = json!(queue.recovered);
+            values["payload_status"] = json!(queue.payload_status);
+            row["queue"] = values;
+            expose_evidence(&mut row);
+            items.push(row);
+        }
+    }
+    let mut page = f.page(items);
+    page["queue_totals"] = queue_bytes_json(total_bytes);
+    Ok(page)
+}
+
 pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     Filters::require_values(f.kind.as_deref(), KINDS)?;
     Filters::require_values(f.scope.as_deref(), SCOPES)?;
+    Filters::require_values(f.protocol.as_deref(), &["tcp"])?;
     let implied_kind = id.and_then(|id| {
         KINDS.iter().copied().find(|kind| {
             id.strip_prefix(kind)
@@ -558,8 +721,15 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         })
     });
     let kind = f.kind.as_deref().or(implied_kind);
+    let tcp_only = f.protocol.is_some();
+    if tcp_only && kind != Some("socket") {
+        return Err(ApiError::Invalid);
+    }
     let network = Network::new(c, f)?;
-    let (mut rows, features) = network.rows(kind, id.is_some())?;
+    let (mut rows, features) = network.rows(kind, id.is_some() || tcp_only)?;
+    if tcp_only {
+        rows.retain(is_tcp_socket);
+    }
     if let Some(id) = id {
         let mut item = rows
             .into_iter()
@@ -625,6 +795,25 @@ fn expose_evidence(item: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tcp_queues_keep_zero_exclude_non_tcp_and_tolerate_older_schema() -> anyhow::Result<()> {
+        let conn = Connection::open_in_memory()?;
+        assert!(read_socket_queues(&conn, &DbCapabilities::inspect(&conn)?)?.is_empty());
+        conn.execute_batch(
+            "CREATE TABLE kernel_socket_states (
+                sock_address TEXT, netns_inum INTEGER, protocol TEXT, receive_unread_bytes INTEGER
+             );
+             INSERT INTO kernel_socket_states VALUES ('a', 1, 'TCP', 0), ('a', 2, 'TCP', 6),
+                ('b', 1, 'TCP', NULL), ('c', 1, 'UDP', 7), ('d', 1, 'TCP', 8), ('d', 1, 'TCP', 9);",
+        )?;
+        let saved = read_socket_queues(&conn, &DbCapabilities::inspect(&conn)?)?;
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[&("a".into(), Some(1))].as_ref().unwrap().bytes, [Some(0), None, None]);
+        assert_eq!(saved[&("a".into(), Some(2))].as_ref().unwrap().bytes, [Some(6), None, None]);
+        assert!(saved[&("d".into(), Some(1))].is_none());
+        Ok(())
+    }
 
     #[test]
     fn peer_identity_keeps_ports_and_normalizes_addresses() {

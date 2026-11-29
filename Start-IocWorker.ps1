@@ -1,20 +1,25 @@
 param(
-    [Parameter(Mandatory)][string]$CaseDir,
+    [string]$CaseDir,
+    [string]$ResultsRoot,
     [string]$CaseId,
     [string]$IocDb,
     [string[]]$ClusterCidr = @(),
     [string[]]$AllowDomain = @(),
     [string[]]$ExcludeDomain = @(),
+    [int]$ScanIntervalSeconds = 10,
     [switch]$Prepare,
     [switch]$Watch
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Prepare -and $Watch) { throw 'Choose Prepare or Watch.' }
-$resultDir = (Resolve-Path -LiteralPath $CaseDir).Path
+if ([bool]$CaseDir -eq [bool]$ResultsRoot) { throw 'Choose CaseDir or ResultsRoot.' }
+if ($ResultsRoot -and !$Prepare -and !$Watch) { throw 'Use Prepare or Watch with ResultsRoot.' }
+if ($ResultsRoot -and ($CaseId -or $IocDb)) { throw 'CaseId and IocDb are only valid with CaseDir.' }
+$resultDir = (Resolve-Path -LiteralPath $(if ($ResultsRoot) { $ResultsRoot } else { $CaseDir })).Path
 $iocPath = if ($IocDb) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($IocDb) }
 $rustTarget = Join-Path (Split-Path -Parent $PSScriptRoot) 'kkudrok_GUI-build/rust'
-$workerArgs = @('--case-dir', $resultDir)
+$workerArgs = if ($ResultsRoot) { @('--results-root', $resultDir, '--scan-interval-secs', $ScanIntervalSeconds) } else { @('--case-dir', $resultDir) }
 if ($CaseId) { $workerArgs += @('--case-id', $CaseId) }
 if ($iocPath) { $workerArgs += @('--ioc-db', $iocPath) }
 if ($Prepare) { $workerArgs += '--prepare' }

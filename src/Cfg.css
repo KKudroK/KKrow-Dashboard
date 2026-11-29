@@ -50,7 +50,15 @@
 .cfg-edge-blue { stroke: #4d94eb; }
 .cfg-edge-purple { stroke: #a06eeb; }
 .cfg-edge-neutral { stroke: #98a3ab; }
-.cfg-edges text { fill: #c8ccd2; font: 13px var(--font-family); }
+.cfg-branch-label {
+  position: absolute;
+  transform: translateX(9px);
+  pointer-events: none;
+  white-space: nowrap;
+  color: #c8ccd2;
+  font: 13px/16px var(--font-family);
+}
+.cfg-branch-label[data-before] { transform: translateX(calc(-100% - 9px)); }
 .cfg-block {
   position: absolute;
   display: flex;
@@ -125,8 +133,32 @@
   border-radius: 7px;
 }
 
+.live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 597px; }
+.live-cfg-graph { max-height: max(440px, calc(100dvh - 325px)); overflow: auto; }
+.live-cfg-graph .cfg-canvas { min-width: 615px; }
+.live-cfg-graph .cfg-block-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-cfg-graph .cfg-block code { width: 100%; padding-block: 6px; line-height: 18px; }
+.live-cfg-graph .cfg-block code > span > span:first-child { text-transform: uppercase; }
+.live-cfg-graph .cfg-block code > span > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cfg-record-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-screen.live-screen .cfg-snippet pre { display: block; max-height: 176px; overflow: auto; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-cfg-picker { margin-left: auto; flex: none; }
+.live-cfg-picker summary { min-height: 36px; cursor: pointer; list-style: none; }
+.live-cfg-picker summary::-webkit-details-marker { display: none; }
+.live-cfg-picker[open] summary { border-color: var(--blue); }
+.cfg-flow-panel:has(.live-cfg-picker) .panel-head { position: relative; z-index: 1; }
+.live-cfg-options {
+  position: absolute; inset: calc(100% + 4px) 12px auto auto; width: min(410px, calc(100% - 24px));
+  padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #232a33;
+  box-shadow: 0 8px 18px #0005; display: grid; gap: 9px;
+}
+.live-cfg-options .live-filter { justify-content: space-between; }
+.live-cfg-options .live-filter select { min-width: 0; flex: 0 1 77%; max-width: 77%; }
+.live-cfg-options .pager { min-height: 36px; padding: 1px 4px; }
+
 @media (max-width: 940px) {
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }
+  .live-cfg-flow { min-height: 440px; }
 }
 @media (max-width: 640px) {
   .cfg-screen .page-title { margin-bottom: 18px; }

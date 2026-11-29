@@ -1,43 +1,33 @@
 .live-state { padding: 24px 20px; color: var(--muted); display: grid; gap: 12px; justify-items: start }
 .live-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.live-tabs { margin-bottom: 16px }
-.live-tabs [aria-current="page"] { border-color: var(--blue) }
 .live-filter { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted) }
 .live-filter select { padding: 6px 8px; max-width: 220px; color: var(--fg) }
-.live-list, .live-evidence-links { min-width: 0 }
-.live-record { padding: 11px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--subtle); min-height: 50px }
-.live-record > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere }
-.live-record > small { text-align: right }
-.live-record:hover, .live-record[aria-current="true"] { background: #284260 }
-.live-record[aria-current="true"] { box-shadow: inset 3px 0 var(--blue) }
 .workload-screen.live-screen .work-grid { min-height: 0 }
 .workload-screen .live-workload-graph .node-list {
+  --workload-scroll-track: #202831;
+  --workload-scroll-thumb: #5f7790;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
 }
-.live-workload-graph > .node-column.blue > .node-list {
-  --pod-scroll-track: #202831;
-  --pod-scroll-thumb: #5f7790;
-}
 @media (forced-colors: none) {
   @supports selector(::-webkit-scrollbar) {
-    .live-workload-graph > .node-column.blue > .node-list::-webkit-scrollbar { width: 9px }
-    .live-workload-graph > .node-column.blue > .node-list::-webkit-scrollbar-track {
-      background: var(--pod-scroll-track);
+    .live-workload-graph .node-list::-webkit-scrollbar { width: 9px }
+    .live-workload-graph .node-list::-webkit-scrollbar-track {
+      background: var(--workload-scroll-track);
       border-radius: 8px;
     }
-    .live-workload-graph > .node-column.blue > .node-list::-webkit-scrollbar-thumb {
-      background: var(--pod-scroll-thumb);
-      border: 2px solid var(--pod-scroll-track);
+    .live-workload-graph .node-list::-webkit-scrollbar-thumb {
+      background: var(--workload-scroll-thumb);
+      border: 2px solid var(--workload-scroll-track);
       border-radius: 8px;
     }
-    .live-workload-graph > .node-column.blue > .node-list::-webkit-scrollbar-thumb:hover { background: #88a5c3 }
-    .live-workload-graph > .node-column.blue > .node-list::-webkit-scrollbar-button { display: none }
+    .live-workload-graph .node-list::-webkit-scrollbar-thumb:hover { background: #88a5c3 }
+    .live-workload-graph .node-list::-webkit-scrollbar-button { display: none }
   }
   @supports not selector(::-webkit-scrollbar) {
-    .live-workload-graph > .node-column.blue > .node-list {
-      scrollbar-color: var(--pod-scroll-thumb) var(--pod-scroll-track);
+    .live-workload-graph .node-list {
+      scrollbar-color: var(--workload-scroll-thumb) var(--workload-scroll-track);
       scrollbar-width: thin;
     }
   }
@@ -116,17 +106,8 @@
 .live-workload-graph .node { padding: 8px 12px; color: var(--fg); min-width: 0; overflow: hidden }
 .live-workload-graph .node b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .live-workload-graph .node span { min-width: 0 }
-.live-cfg-scroll { overflow: auto; max-height: 620px; background: #1b2026 }
-.live-cfg-canvas { position: relative; min-width: 668px }
-.live-cfg-canvas canvas { position: absolute; top: 0; left: 0; pointer-events: none }
-.live-cfg-block { width: 178px; height: 66px; justify-content: center; padding: 8px 18px; gap: 3px }
-.live-edge { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--subtle); padding-block: 8px; overflow-wrap: anywhere }
-.live-edge a, .live-evidence-links a { color: var(--blue) }
-.live-source, .live-field { font: 13px/1.6 ui-monospace, monospace; overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
-.live-source { margin-top: 10px; max-height: 70vh; background: var(--bg) }
+.live-field { font: 13px/1.6 ui-monospace, monospace; overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
 .live-field { max-height: 240px }
-.live-evidence-links { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; overflow-wrap: anywhere }
-.live-evidence-links small { display: block; margin-top: 4px }
 @media (max-width: 850px) {
   .live-screen .work-grid, .live-screen .ioc-grid, .live-screen .code-grid { grid-template-columns: minmax(0, 1fr) }
   .live-screen .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }

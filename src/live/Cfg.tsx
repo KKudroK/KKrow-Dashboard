@@ -1,73 +1,166 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useId, useMemo } from 'react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
-import { pageSize, usePage, useApi, QueryState, ResultList, RecordLink, PageNav, shown } from './api';
-import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, UrlParams } from './contracts';
+import { RecoveredEditor } from '../RecoveredCode';
+import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type ApiQuery, type LiveScreenProps } from './api';
+import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
+import codeIcon from '../assets/cfg/code.png';
 import '../Cfg.css';
 
-function Graph({ cfg, unit, params }: { cfg: ControlFlow; unit: { id: string }; params: UrlParams }) {
+const canvasWidth = 792;
+const blockWidth = 230;
+const blockHeight = 92;
+const rowHeight = 155;
+const top = 72;
+
+function layout(cfg: ControlFlow) {
   const blocks = cfg.blocks || [];
-  const edges = cfg.edges || [];
-  const selected = blocks.find(block => block.start === params.block) || blocks[0];
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const columns = 3;
-  const height = Math.max(170, Math.ceil(blocks.length / columns) * 118 + 28);
-  const point = (i: number) => ({ x: 28 + (i % columns) * 213, y: 24 + Math.floor(i / columns) * 118 });
-  useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, 668, height);
-    const indexes = new Map(blocks.map((block, i) => [block.start, i]));
-    edges.forEach(edge => {
-      const from = indexes.get(edge.source), to = edge.target === null ? undefined : indexes.get(edge.target);
-      if (from == null || to == null) return;
-      const a = point(from), b = point(to);
-      ctx.strokeStyle = edge.source === selected?.start ? '#83baff' : '#76879c';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(a.x + 89, a.y + 66);
-      ctx.bezierCurveTo(a.x + 89, a.y + 97, b.x + 89, b.y - 23, b.x + 89, b.y);
-      ctx.lineTo(b.x + 84, b.y - 6);
-      ctx.moveTo(b.x + 89, b.y);
-      ctx.lineTo(b.x + 94, b.y - 6);
-      ctx.stroke();
-    });
-  }, [blocks, edges, height, selected]);
-  return <>
-    <div className="live-cfg-scroll" tabIndex={0} aria-label="저장된 기본 블록 그래프">
-      <div className="live-cfg-canvas" style={{ height }}>
-        <canvas ref={canvas} width={668} height={height} aria-hidden="true"/>
-        {blocks.map((block, i) => {
-          const { x, y } = point(i);
-          return <button key={block.start} className="cfg-block live-cfg-block" type="button"
-            aria-pressed={block === selected} style={{ left: x, top: y }}
-            onClick={() => go('cfg', { ...params, function_id: unit.id, block: block.start })}>
-            <strong>{block.start}</strong><small>{block.terminator}</small>
-          </button>;
-        })}
-      </div>
-    </div>
-    {selected && <div className="pad">
-      <Facts items={[
-        ['선택 블록', selected.start], ['끝 주소', shown(selected.end)],
-        ['명령어', shown(selected.instructions)], ['CFG 닫힘', shown(cfg.cfg_closed)]
-      ]}/>
-      <h4>저장된 분기</h4>
-      {edges.filter(edge => edge.source === selected.start).map((edge, i) =>
-        <div className="live-edge" key={i}>
-          <span>{edge.kind} / {edge.status}</span>
-          {blocks.some(block => block.start === edge.target) ?
-            <a href={href('cfg', { ...params, function_id: unit.id, block: edge.target })}>{edge.target}</a> :
-            <span>{shown(edge.target)}</span>}
-        </div>)}
-      {!!cfg.calls?.length && <><h4>저장된 호출</h4>
-        {cfg.calls.slice(0, 50).map((call, i) => <div className="live-edge" key={i}>
-          <span>{call.pc}</span><span>{shown(call.target_name || call.target)}</span>
-        </div>)}</>}
-    </div>}
-  </>;
+  const byStart = new Set(blocks.map(block => block.start));
+  const successors = new Map<string, string[]>();
+  for (const { source, target } of cfg.edges || []) {
+    if (!target || !byStart.has(target)) continue;
+    const targets = successors.get(source) || [];
+    targets.push(target);
+    successors.set(source, targets);
+  }
+
+  const levels = new Map<string, number>();
+  const entry = blocks[0];
+  if (entry) {
+    const pending = [{ id: entry.start, level: 0 }];
+    levels.set(entry.start, 0);
+    for (let i = 0; i < pending.length; i++) {
+      const { id, level } = pending[i];
+      for (const target of successors.get(id) || []) {
+        if (levels.has(target)) continue;
+        levels.set(target, level + 1);
+        pending.push({ id: target, level: level + 1 });
+      }
+    }
+  }
+  const detachedLevel = Array.from(levels.values()).reduce((max, level) => Math.max(max, level), -1) + 1;
+  const layers: Array<{ block: typeof blocks[number]; index: number }[]> = [];
+  blocks.forEach((block, index) => {
+    const level = levels.get(block.start) ?? detachedLevel;
+    (layers[level] ??= []).push({ block, index });
+  });
+  const rows = layers.flatMap(layer => {
+    const packed = [];
+    for (let i = 0; i < layer.length; i += 3) packed.push(layer.slice(i, i + 3));
+    return packed;
+  });
+  const positions = rows.flatMap((row, y) => row.map((item, column) => ({
+    ...item, x: (canvasWidth - (row.length * blockWidth + (row.length - 1) * 28)) / 2 + column * (blockWidth + 28),
+    y: top + y * rowHeight
+  })));
+  return { positions, height: Math.max(597, top * 2 + Math.max(0, rows.length - 1) * rowHeight + blockHeight) };
 }
 
-export default function Cfg({ params }: { params: UrlParams }) {
+function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string; select: (start: string) => void }) {
+  const { positions, height } = useMemo(() => layout(cfg), [cfg]);
+  const arrow = useId();
+  const lookup = new Map(positions.map(item => [item.block.start, item]));
+  if (!positions.length) return <Empty>저장된 기본 블록이 없습니다.</Empty>;
+  const connections = (cfg.edges || []).flatMap((edge, index) => {
+    const a = lookup.get(edge.source), b = edge.target ? lookup.get(edge.target) : undefined;
+    if (!a || !b) return [];
+    const x1 = a.x + blockWidth / 2, x2 = b.x + blockWidth / 2;
+    const y1 = a.y + blockHeight, y2 = b.y;
+    const middle = Math.round((y1 + y2) / 2);
+    const betweenRows = b.y - a.y === rowHeight;
+    const path = betweenRows ? 'M' + x1 + ' ' + y1 + ' V' + middle + ' H' + x2 + ' V' + y2
+      : 'M' + x1 + ' ' + y1 + ' V' + (y1 + 16) + ' H' + (canvasWidth - 12) + ' V' + (y2 - 17) + ' H' + x2 + ' V' + y2;
+    const side = edge.kind === 'branch_true' ? 'true' : edge.kind === 'branch_false' ? 'false' : null;
+    const color = side === 'true' ? 'blue' : side === 'false' ? 'purple' : 'neutral';
+    const label = side && betweenRows && Math.abs(x2 - x1) > 36 ?
+      { side, x: x2, y: middle + 3, before: x2 > x1 } : null;
+    return [{ index, path, color, label }];
+  });
+
+  return <div className="cfg-canvas-scroll live-cfg-graph" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
+    <div className="cfg-canvas" style={{ height }}>
+      <svg className="cfg-edges" viewBox={'0 0 ' + canvasWidth + ' ' + height} preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <marker id={arrow} markerWidth="10" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M2 2 L8 6 L2 10" fill="none" stroke="context-stroke" strokeWidth="2"/>
+          </marker>
+        </defs>
+        {connections.map(({ index, path, color }) =>
+          <path key={index} className={'cfg-edge-' + color} d={path} markerEnd={'url(#' + arrow + ')'}/>)}
+      </svg>
+      {connections.map(({ index, label }) => label && <span key={index} className="cfg-branch-label" aria-hidden="true"
+        data-before={label.before ? '' : undefined} style={{ left: 100 * label.x / canvasWidth + '%', top: label.y }}>
+        {label.side}
+      </span>)}
+      {positions.map(({ block, index, x, y }) => <button key={block.start} type="button" className="cfg-block"
+        style={{ left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y }}
+        aria-pressed={block.start === selected} onClick={() => select(block.start)}>
+        <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
+        <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
+          <span>{mnemonic}{operands && ' '}</span><span title={operands}>{operands}</span>
+        </span>) : '—'}</code>
+      </button>)}
+    </div>
+  </div>;
+}
+
+function inBlock(pc: string, start: string, end?: string) {
+  try {
+    const address = BigInt(pc);
+    return address >= BigInt(start) && (end ? address < BigInt(end) : address === BigInt(start));
+  } catch {
+    return false;
+  }
+}
+
+function blockPseudocode(source: RecoveredPseudocode, start: string, end?: string) {
+  if (source.mode === 'machine_listing' || !Array.isArray(source.line_map)) return '';
+  const lines = source.code.split(/\r?\n/);
+  const matches = new Set<number>();
+  for (const entry of source.line_map) {
+    if (!entry) continue;
+    const { line, pcs } = entry;
+    if (Number.isInteger(line) && line > 0 && line <= lines.length && Array.isArray(pcs) &&
+        pcs.some(pc => inBlock(pc, start, end))) matches.add(line);
+  }
+  return Array.from(matches).sort((a, b) => a - b).map(line => lines[line - 1])
+    .filter(text => text.trim() && !text.trimStart().startsWith('//')).join('\n');
+}
+
+function BlockDetails({ cfg, source, start, processId, blockLink }: {
+  cfg?: ControlFlow; source: ApiQuery<FunctionDetail>; start?: string; processId?: string; blockLink: (start: string) => string;
+}) {
+  const blocks = cfg?.blocks || [];
+  const block = blocks.find(block => block.start === start);
+  const edges = (cfg?.edges || []).filter(edge => edge.source === start);
+  const calls = block ? (cfg?.calls || []).filter(call => inBlock(call.pc, block.start, block.end)) : [];
+  return <section className="panel cfg-inspector">
+    <PanelHead title="블록 상세"/>
+    {block ? <div className="cfg-detail-content">
+      <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
+      <small className="mono cfg-range">{[block.start, block.end].filter(Boolean).join(' – ')}</small>
+      <Facts items={[
+        ['호출 함수', calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
+        ['후속 블록', edges.length ? edges.map((edge, index) => {
+          const next = blocks.findIndex(item => item.start === edge.target);
+          return <React.Fragment key={index}>{index > 0 && ', '}{next !== -1 && edge.target
+            ? <a href={blockLink(edge.target)}>B{next}</a> : shown(edge.target)}</React.Fragment>;
+        }) : block.terminator === 'return' ? '함수 종료' : '—'],
+        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">관측 PC 없음</span>],
+        ['원본 레코드', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+      ]}/>
+      <div className="cfg-snippet">
+        <h4>복원 의사코드</h4>
+        <QueryState query={source}>{detail => {
+          const code = detail.available && detail.view === 'pseudocode' && blockPseudocode(detail.pseudocode, block.start, block.end);
+          return <pre tabIndex={code ? 0 : undefined}>{code || '이 블록에 대응하는 의사코드가 없습니다.'}</pre>;
+        }}</QueryState>
+      </div>
+      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>소속 프로세스</a>}
+    </div> : <Empty>저장된 블록을 선택하세요.</Empty>}
+  </section>;
+}
+
+export default function Cfg({ params, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const targetPage = usePage({ page: params.target_page });
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
@@ -75,51 +168,103 @@ export default function Cfg({ params }: { params: UrlParams }) {
     has_target: true, limit: pageSize, offset: (targetPage - 1) * pageSize
   });
   const process = useApi<Process>(params.process_id && '/processes/' + encodeURIComponent(params.process_id));
-  const target = params.target_id || process.data?.target_id || (!params.process_id ? targets.data?.items[0]?.target_id : null);
+  const candidates = targets.data?.items || [];
+  const defaultTarget = candidates.find(p => p.cfg_units) || candidates.find(p => p.code_units) || candidates[0];
+  const target = params.target_id || process.data?.target_id || (!params.process_id ? defaultTarget?.target_id : null);
+  const activeProcess = process.data?.target_id === target ? process.data : candidates.find(p => p.target_id === target);
   const functions = useApi<Page<FunctionListItem>>(target ? '/functions' : null, {
     target_id: target, limit: pageSize, offset: (page - 1) * pageSize
   });
-  const id = params.function_id || functions.data?.items[0]?.id;
-  const detail = useApi<FunctionDetail>(id && '/functions/' + encodeURIComponent(id), { view });
+  const items = functions.data?.items || [];
+  const representation = view === 'cfg' ? 'control_flow:' : 'pseudocode:';
+  const id = params.function_id || (items.find(fn => fn.representations?.some(kind => kind.startsWith(representation))) || items[0])?.id;
+  const functionPath = id && '/functions/' + encodeURIComponent(id);
+  const detail = useApi<FunctionDetail>(functionPath, { view });
+  const code = detail.data?.available && detail.data.view === 'pseudocode' ? detail.data.pseudocode.code : undefined;
+  const source = useMemo(() => code?.split(/\r?\n/), [code]);
+  const link = (changes: RouteParams) => href('cfg', { ...params, target_id: target, ...changes });
+  const selectFunction = (id: string) => link({ function_id: id, block: null });
+  const cfg = detail.data?.available && detail.data.view === 'cfg' ? detail.data.cfg : undefined;
+  const selected = cfg?.blocks?.find(block => block.start === params.block)?.start || cfg?.blocks?.[0]?.start;
+  const blockSource = useApi<FunctionDetail>(view === 'cfg' && selected ? functionPath : null, { view: 'pseudocode' });
+  if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
+  const nonempty = (value: string | null | undefined): value is string => Boolean(value);
+  const header = activeProcess ? [
+    activeProcess.pod_name, activeProcess.container_id && activeProcess.container_id.slice(0, 12),
+    activeProcess.comm + ' (PID ' + activeProcess.pid + ')'
+  ].filter(nonempty).join(' / ') : undefined;
+  const runtime = activeProcess && [
+    activeProcess.comm, [activeProcess.runtime_family, activeProcess.runtime_version].filter(nonempty).join(' '),
+    activeProcess.node_name
+  ].filter(nonempty).join(' / ');
+  const sourceStatus = <>{!id && !targets.loading && !functions.loading && !targets.error && !functions.error &&
+    <Empty>{target ? '선택한 대상의 저장된 함수가 없습니다.' : '저장된 분석 대상이 없습니다.'}</Empty>}
+    {!!targets.error && <QueryState query={targets}>{() => null}</QueryState>}
+    {!!functions.error && <QueryState query={functions}>{() => null}</QueryState>}
+    <QueryState query={detail}>{unit => unit.available ? null : <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
+  const targetFilter = <QueryState query={targets}>{data => <>
+    <label className="live-filter">분석 대상
+      <select value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, target_page: targetPage })}>
+        {!target && <option value="">대상 선택</option>}
+        {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
+        {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
+          {p.comm} / PID {p.pid} / {p.node_name}
+        </option>] : [])}
+      </select>
+    </label>
+    {data.total > data.limit && <PageNav page={targetPage} data={data}
+      go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
+  </>}</QueryState>;
+  const functionPager = <QueryState query={functions}>{data => data.total > data.limit ? <PageNav page={page} data={data}
+    go={next => go('cfg', {
+      ...params, target_id: target, page: next,
+      ...(view === 'pseudocode' ? { function_id: id } : { function_id: null, block: null })
+    })}/> : null}</QueryState>;
+
+  if (view === 'pseudocode') {
+    const entries = items.map(item => ({ id: item.id, name: item.name, address: item.start_addr }));
+    const current = entries.find(item => item.id === id) ?? (detail.data && {
+      id: detail.data.id, name: detail.data.name, address: detail.data.start_addr ?? null
+    });
+    return <RecoveredEditor processName={activeProcess?.comm || '함수 탐색'} targetId={target}
+      entries={entries} selectedId={id} selected={current}
+      total={functions.data?.total ?? entries.length} source={source} state={sourceStatus}
+      controls={<div className="live-code-controls">{targetFilter}{functionPager}</div>}
+      codeLink={selectFunction} graphLink={link({ function_id: id, view: null })}/>;
+  }
+
   return <div className="cfg-screen live-screen">
-    <Title sub={process.data ? process.data.comm + ' / PID ' + process.data.pid : '저장된 코드 복원 결과'}>CFG</Title>
-    <div className="code-grid">
-      <section className="panel">
-        <PanelHead title="함수 탐색"/>
-        <QueryState query={targets}>{data => <div className="pad-inline">
-          <label className="live-filter">분석 대상
-            <select value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, target_page: targetPage })}>
-              {!target && <option value="">대상 선택</option>}
-              {target && !data.items.some(p => p.target_id === target) && <option value={target}>{process.data?.comm || target}</option>}
-              {Array.from(new Map(data.items.filter(p => p.target_id).map(p => [p.target_id!, p])).values()).map(p =>
-                <option key={p.target_id!} value={p.target_id!}>{p.comm} / PID {p.pid} / {p.node}</option>)}
-            </select>
-          </label>
-          {data.total > data.limit && <PageNav page={targetPage} data={data}
-            go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
-        </div>}</QueryState>
+    <Title sub={header} end={id && <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
+      <img src={codeIcon} width="17" height="17" alt=""/>함수별 의사코드
+    </a>}>CFG</Title>
+    <div className="cfg-layout">
+      <section className="panel cfg-flow-panel">
+        <PanelHead title={detail.data?.name || '함수 제어 흐름도'} sub={runtime}
+          end={<details className="live-cfg-picker">
+            <summary className="btn">함수 탐색</summary>
+            <div className="live-cfg-options">
+              {targetFilter}
+              <QueryState query={functions}>{data => <label className="live-filter">함수
+                <select value={id || ''} onChange={event => go('cfg', {
+                  ...params, target_id: target, function_id: event.target.value, block: null
+                })}>
+                  {!id && <option value="">함수 선택</option>}
+                  {id && !data.items.some(item => item.id === id) && <option value={id}>{detail.data?.name || id}</option>}
+                  {data.items.map(fn => <option key={fn.id} value={fn.id}>{fn.name} / {shown(fn.start_addr)}</option>)}
+                </select>
+              </label>}</QueryState>
+              {functionPager}
+            </div>
+          </details>}/>
         {!!process.error && <QueryState query={process}>{() => null}</QueryState>}
-        {!target && !targets.loading && !process.loading && !process.error &&
-          <Empty>{targets.data?.items.length ? '분석 대상을 선택하세요.' : '저장된 분석 대상이 없습니다.'}</Empty>}
-        <QueryState query={functions}>{data => <ResultList data={data} page={page} empty="저장된 함수가 없습니다."
-          go={page => go('cfg', { ...params, target_id: target, page, function_id: null, block: null })}
-          render={fn => <RecordLink key={fn.id} current={fn.id === id} title={fn.name} subtitle={fn.start_addr}
-            to={href('cfg', { ...params, target_id: fn.target_id, function_id: fn.id, block: null })}/>}/>}</QueryState>
+        <div className="live-cfg-flow">
+          {cfg ? <Graph cfg={cfg} selected={selected} select={block => go('cfg', {
+            ...params, target_id: target, function_id: id, block
+          })}/> : sourceStatus}
+        </div>
       </section>
-      <section className="panel">
-        <PanelHead title={view === 'cfg' ? '함수 제어 흐름도' : 'Recovered Pseudocode'}
-          sub={detail.data?.name}
-          end={id && <a className="btn" href={href('cfg', {
-            ...params, function_id: id, view: view === 'cfg' ? 'pseudocode' : 'cfg'
-          })}>{view === 'cfg' ? '복원 의사코드' : '제어 흐름도'}</a>}/>
-        {!id && !functions.loading && <Empty>분석 결과에서 복원된 함수를 선택하세요.</Empty>}
-        <QueryState query={detail}>{unit => !unit.available ?
-          <Empty>이 함수에는 해당 복원 결과가 저장되지 않았습니다.</Empty> :
-          unit.view === 'cfg' ? <Graph cfg={unit.cfg} unit={unit} params={params}/> :
-            <div className="pad"><p className="muted">복원된 표현 / {shown(unit.pseudocode.mode)}</p>
-              <pre className="live-source">{unit.pseudocode.code}</pre>
-            </div>}</QueryState>
-      </section>
+      <BlockDetails cfg={cfg} source={blockSource} start={selected} processId={activeProcess?.id || params.process_id}
+        blockLink={block => link({ function_id: id, block })}/>
     </div>
   </div>;
 }

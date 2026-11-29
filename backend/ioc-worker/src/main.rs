@@ -6,8 +6,10 @@ use anyhow::{bail, ensure, Context, Result};
 use clap::Parser;
 use ipnet::IpNet;
 use rrudrok_storage::{AnalysisReader, QueryFilter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -18,11 +20,18 @@ use virustotal::{Outcome, VirusTotal};
 /// Populate local IoC reputation from existing VirusTotal reports.
 #[derive(Parser)]
 struct Args {
-    #[arg(long)]
-    case_dir: PathBuf,
-    #[arg(long)]
+    #[arg(
+        long,
+        conflicts_with = "results_root",
+        required_unless_present = "results_root"
+    )]
+    case_dir: Option<PathBuf>,
+    /// Watch completed analyses in immediate child directories of this root.
+    #[arg(long, conflicts_with = "case_dir")]
+    results_root: Option<PathBuf>,
+    #[arg(long, conflicts_with = "results_root")]
     case_id: Option<String>,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "results_root")]
     ioc_db: Option<PathBuf>,
     #[arg(long)]
     rate_db: Option<PathBuf>,
@@ -45,6 +54,8 @@ struct Args {
     /// Continue watching the queue for retries and expired cached reports.
     #[arg(long)]
     watch: bool,
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=3600))]
+    scan_interval_secs: u32,
 }
 
 fn now() -> i64 {
@@ -88,7 +99,13 @@ fn rate_path(given: Option<PathBuf>) -> Result<PathBuf> {
 
 fn case_label(given: Option<String>, path: &Path) -> Result<String> {
     let id = given.unwrap_or_else(|| {
-        path.file_name()
+        let folder = if path.file_name().is_some_and(|name| name == "analysis") {
+            path.parent().unwrap_or(path)
+        } else {
+            path
+        };
+        folder
+            .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("rrudrok")
             .into()
@@ -103,6 +120,9 @@ fn case_label(given: Option<String>, path: &Path) -> Result<String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(root) = &args.results_root {
+        return run_root(&args, root).await;
+    }
     let auth = if args.prepare {
         None
     } else {
@@ -112,9 +132,28 @@ async fn main() -> Result<()> {
     };
     let case_dir = args
         .case_dir
+        .as_ref()
+        .context("Supply --case-dir or --results-root")?
         .canonicalize()
         .context("Could not open the analysis result directory")?;
-    let case_id = case_label(args.case_id, &case_dir)?;
+    let case_id = case_label(args.case_id.clone(), &case_dir)?;
+    let (_, mut store, eligible) = load_case(&args, &case_dir, &case_id)?;
+    let Some((client, fingerprint)) = auth else {
+        return Ok(());
+    };
+    if eligible == 0 {
+        return Ok(());
+    }
+    let mut gate = RateGate::open(
+        &rate_path(args.rate_db.clone())?,
+        fingerprint,
+        i64::from(args.interval_secs),
+        i64::from(args.requests_per_day),
+    )?;
+    process(&mut store, &mut gate, &client, args.watch).await
+}
+
+fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Store, usize)> {
     let reader = AnalysisReader::open_for_dashboard(&case_dir)?;
     ensure!(
         reader.caps.has_table("indicator_candidates"),
@@ -124,7 +163,7 @@ async fn main() -> Result<()> {
         reader
             .conn
             .query_row("SELECT run_id FROM analysis_runs LIMIT 1", [], |r| r.get(0))?;
-    let mut cidrs = args.cluster_cidr;
+    let mut cidrs = args.cluster_cidr.clone();
     cidrs.extend(
         reader
             .pods(&QueryFilter {
@@ -137,7 +176,10 @@ async fn main() -> Result<()> {
     );
     let rows = rrudrok_ioc_candidates::read(&reader, None)?;
     drop(reader);
-    let ioc_path = args.ioc_db.unwrap_or_else(|| case_dir.join("ioc.db"));
+    let ioc_path = args
+        .ioc_db
+        .clone()
+        .unwrap_or_else(|| case_dir.join("ioc.db"));
     let mut store = Store::open(&ioc_path, &case_id, &run_id)?;
     let excluded_domains: Vec<_> = args
         .exclude_domain
@@ -163,22 +205,165 @@ async fn main() -> Result<()> {
     };
     let eligible = store.seed(&rows, &scope)?;
     println!(
-        "Prepared {} evidence rows and {eligible} eligible indicators.",
+        "Prepared {} evidence rows and {eligible} eligible indicators for {case_id}.",
         rows.len()
     );
-    let Some((client, fingerprint)) = auth else {
-        return Ok(());
-    };
-    if eligible == 0 {
-        return Ok(());
+    Ok((run_id, store, eligible))
+}
+
+fn result_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
+    if root.join("analysis.db").is_file() {
+        dirs.push(root.to_path_buf());
     }
-    let mut gate = RateGate::open(
-        &rate_path(args.rate_db)?,
-        fingerprint,
-        i64::from(args.interval_secs),
-        i64::from(args.requests_per_day),
-    )?;
-    process(&mut store, &mut gate, &client, args.watch).await
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let direct = path.join("analysis.db");
+        let nested = path.join("analysis").join("analysis.db");
+        if direct.is_file() {
+            dirs.push(path);
+        } else if nested.is_file() {
+            dirs.push(path.join("analysis"));
+        }
+    }
+    dirs.sort();
+    dirs.dedup();
+    Ok(dirs)
+}
+
+fn ready_run_id(path: &Path) -> Option<String> {
+    let reader = AnalysisReader::open_for_dashboard(path).ok()?;
+    if !reader.caps.has_table("indicator_candidates") {
+        return None;
+    }
+    reader
+        .conn
+        .query_row("SELECT run_id FROM analysis_runs LIMIT 1", [], |r| r.get(0))
+        .ok()
+}
+
+fn existing_case_id(path: &Path, run_id: &str) -> Option<String> {
+    let db =
+        Connection::open_with_flags(path.join("ioc.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    db.query_row(
+        "SELECT case_id FROM evidence_links WHERE run_id=?1 LIMIT 1",
+        [run_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .or_else(|| {
+        db.query_row(
+            "SELECT case_id FROM evidence_links ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    })
+}
+
+async fn run_root(args: &Args, root: &Path) -> Result<()> {
+    ensure!(
+        args.prepare || args.watch,
+        "Use --prepare or --watch with --results-root"
+    );
+    let root = root
+        .canonicalize()
+        .context("Could not open the results root")?;
+    let auth = if args.prepare {
+        None
+    } else {
+        let key = api_key()?;
+        let fingerprint = hex::encode(Sha256::digest(key.as_bytes()));
+        Some((VirusTotal::new(&key)?, fingerprint))
+    };
+    let mut gate = if let Some((_, fingerprint)) = &auth {
+        Some(RateGate::open(
+            &rate_path(args.rate_db.clone())?,
+            fingerprint.clone(),
+            i64::from(args.interval_secs),
+            i64::from(args.requests_per_day),
+        )?)
+    } else {
+        None
+    };
+    let mut cases: HashMap<PathBuf, (String, Store)> = HashMap::new();
+    let mut rotation = 0usize;
+    loop {
+        for path in result_dirs(&root)? {
+            let Some(run_id) = ready_run_id(&path) else {
+                continue;
+            };
+            if cases.get(&path).is_some_and(|(known, _)| known == &run_id) {
+                continue;
+            }
+            let case_id = existing_case_id(&path, &run_id)
+                .or_else(|| case_label(None, &path).ok())
+                .context("Could not identify the case")?;
+            match load_case(args, &path, &case_id) {
+                Ok((run_id, store, _)) => {
+                    cases.insert(path, (run_id, store));
+                }
+                Err(error) => eprintln!("Could not prepare {}: {error:#}", path.display()),
+            }
+        }
+        if args.prepare {
+            return Ok(());
+        }
+        let (client, _) = auth.as_ref().context("VirusTotal client missing")?;
+        let gate = gate.as_mut().context("Request budget missing")?;
+        let mut paths: Vec<_> = cases.keys().cloned().collect();
+        paths.sort();
+        if !paths.is_empty() {
+            let count = paths.len();
+            paths.rotate_left(rotation % count);
+            rotation = rotation.wrapping_add(1);
+        }
+        for path in paths {
+            if let Some((_, store)) = cases.get_mut(&path) {
+                match process_ready(store, gate, client).await {
+                    Ok(true) => bail!("VirusTotal rejected the API key or its permissions"),
+                    Ok(false) => {}
+                    Err(error) => eprintln!("Could not process {}: {error:#}", path.display()),
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(u64::from(args.scan_interval_secs))).await;
+    }
+}
+
+async fn process_ready(
+    store: &mut Store,
+    gate: &mut RateGate,
+    client: &VirusTotal,
+) -> Result<bool> {
+    store.reconcile()?;
+    let Some((job, due)) = store.next()? else {
+        return Ok(false);
+    };
+    let at = now();
+    if due > at || gate.reserve(at)?.is_some() || !store.claim(&job, at)? {
+        return Ok(false);
+    }
+    let reply = client.lookup(&job.kind, &job.value).await;
+    if let Outcome::RateLimited { until, .. } = &reply.outcome {
+        gate.pause(*until)?;
+    }
+    let status = reply.status;
+    let state = store.finish(&job, at, reply)?;
+    println!(
+        "Lookup job {} for {}: {state} (HTTP {}).",
+        job.id,
+        store.case_label(),
+        status.map_or_else(|| "-".into(), |code| code.to_string())
+    );
+    Ok(state == "configuration_error")
 }
 
 async fn process(

@@ -1,4 +1,5 @@
 use crate::{
+    bootstrap,
     config::Config,
     ioc_reader, network,
     repository::{self, Catalog},
@@ -10,11 +11,11 @@ use axum::{
     },
     http::{header, Method, StatusCode},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::get,
     Router,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -24,6 +25,7 @@ use tower_http::services::ServeDir;
 struct App {
     config: Arc<Config>,
     reads: Arc<Semaphore>,
+    startup: Option<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -41,7 +43,7 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
     }
 }
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Filters {
     pub limit: Option<usize>,
@@ -52,6 +54,8 @@ pub struct Filters {
     pub target_id: Option<String>,
     pub has_target: Option<bool>,
     pub peer_id: Option<String>,
+    pub protocol: Option<String>,
+    pub socket_evidence_id: Option<String>,
     pub kind: Option<String>,
     pub scope: Option<String>,
     pub view: Option<String>,
@@ -68,6 +72,8 @@ impl Filters {
                 &self.process_id,
                 &self.target_id,
                 &self.peer_id,
+                &self.protocol,
+                &self.socket_evidence_id,
                 &self.kind,
                 &self.scope,
                 &self.view,
@@ -102,7 +108,27 @@ impl Filters {
     }
 }
 
-type Operation = fn(&Catalog, &Filters, Option<&str>) -> ApiResult;
+pub(crate) type Operation = fn(&Catalog, &Filters, Option<&str>) -> ApiResult;
+
+pub(crate) fn case_response(
+    catalog: &Catalog,
+    filters: &Filters,
+    id: Option<&str>,
+    operation: Operation,
+) -> ApiResult {
+    let mut value = operation(catalog, filters, id)?;
+    value["case_id"] = json!(catalog.config.case_id());
+    value["run_id"] = json!(catalog.run_id);
+    Ok(value)
+}
+
+pub(crate) fn response_body(value: &Value) -> Result<Vec<u8>, ApiError> {
+    let body = serde_json::to_vec(value)?;
+    if body.len() > 4 * 1024 * 1024 {
+        return Err(anyhow::anyhow!("Dashboard response exceeds 4 MiB").into());
+    }
+    Ok(body)
+}
 
 fn run(
     app: App,
@@ -128,14 +154,7 @@ fn run(
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let catalog = Catalog::open(&config)?;
-                let mut value = operation(&catalog, &filters, id.as_deref())?;
-                value["case_id"] = json!(config.case_id());
-                value["run_id"] = json!(catalog.run_id);
-                let body = serde_json::to_vec(&value)?;
-                if body.len() > 4 * 1024 * 1024 {
-                    return Err(anyhow::anyhow!("Dashboard response exceeds 4 MiB").into());
-                }
-                Ok(body)
+                response_body(&case_response(&catalog, &filters, id.as_deref(), operation)?)
             })
             .await?
         }
@@ -207,7 +226,7 @@ fn detail(op: Operation) -> axum::routing::MethodRouter<App> {
     )
 }
 
-async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
+fn is_local(request: &Request) -> bool {
     let authority = request
         .uri()
         .authority()
@@ -218,18 +237,25 @@ async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Res
                 .get(header::HOST)
                 .and_then(|value| value.to_str().ok())
         });
-    let local = authority
+    authority
         .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())
         .is_some_and(|value| {
             value.host() == "127.0.0.1" || value.host().eq_ignore_ascii_case("localhost")
-        });
-    let mut response = if !local {
-        reply(
-            &app,
-            StatusCode::MISDIRECTED_REQUEST,
-            "local_host_required",
-            "Use the local dashboard address.",
-        )
+        })
+}
+
+fn local_host_required(app: &App) -> Response {
+    reply(
+        app,
+        StatusCode::MISDIRECTED_REQUEST,
+        "local_host_required",
+        "Use the local dashboard address.",
+    )
+}
+
+async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
+    let response = if !is_local(&request) {
+        local_host_required(&app)
     } else if request.method() == Method::GET {
         next.run(request).await
     } else {
@@ -244,6 +270,10 @@ async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Res
             .insert(header::ALLOW, "GET".parse().unwrap());
         response
     };
+    private_response(response)
+}
+
+fn private_response(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -253,15 +283,39 @@ async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Res
     response
 }
 
+async fn index(State(app): State<App>, request: Request) -> Response {
+    if !is_local(&request) {
+        return private_response(local_host_required(&app));
+    }
+    let response = match tokio::fs::read_to_string(app.config.gui_dir.join("index.html")).await {
+        Ok(template) => {
+            let html = match &app.startup {
+                Some(startup) => template.replacen(bootstrap::MARKER, startup, 1),
+                None => template,
+            };
+            Html(html).into_response()
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            StatusCode::NOT_FOUND.into_response()
+        }
+        Err(error) => {
+            eprintln!("Dashboard could not read index.html: {error}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    };
+    private_response(response)
+}
+
 async fn not_found(State(app): State<App>) -> Response {
     failure(&app, ApiError::Missing)
 }
 
-pub fn router(config: Arc<Config>) -> Router {
+pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     let gui_dir = config.gui_dir.clone();
     let app = App {
         config,
         reads: Arc::new(Semaphore::new(6)),
+        startup: startup.map(Arc::from),
     };
     let api = Router::new()
         .route("/case", list(repository::case))
@@ -272,14 +326,18 @@ pub fn router(config: Arc<Config>) -> Router {
         .route("/functions/{id}", detail(repository::function))
         .route("/network/summary", list(network::summary))
         .route("/network/peers", list(network::peers))
+        .route("/network/tcp-queues", list(network::tcp_queues))
         .route("/network/evidence", list(network::evidence))
         .route("/network/evidence/{id}", detail(network::evidence))
         .route("/indicators", list(ioc_reader::indicators))
         .route("/indicators/{id}", detail(ioc_reader::indicators))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), api_policy))
-        .with_state(app);
+        .with_state(app.clone());
     Router::new()
+        .route("/", get(index))
+        .route("/index.html", get(index))
+        .with_state(app)
         .nest("/api/v1", api)
         .fallback_service(ServeDir::new(gui_dir))
 }

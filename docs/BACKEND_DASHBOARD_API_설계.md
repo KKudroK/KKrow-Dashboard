@@ -52,7 +52,8 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 | CFG와 의사코드 | /api/v1/functions/{id} | view=cfg 또는 pseudocode | 저장된 블록과 간선 또는 복원 텍스트, 생성 상태와 한계. code의 detail 사용. |
 | Network 개요 | /api/v1/network/summary | node, pod_uid | 소켓, TIME_WAIT, conntrack, ARP, 세션을 종류별로 분리한 건수. summary와 net, sessions 사용. |
 | 통신 상대 | /api/v1/network/peers | node, pod_uid, scope, limit, offset | peer_id, ip, port, scope, socket_count. 목적지 IP와 포트 조합별로 소켓을 집계한다. |
-| 통신 근거 목록 | /api/v1/network/evidence | peer_id, kind, limit, offset | 소켓, TIME_WAIT, conntrack, ARP, 세션, Unix 또는 CRI 제어 소켓, Pod 관계의 저장된 관측값. net, sessions, control_sockets, between 사용. |
+| TCP 큐 | /api/v1/network/tcp-queues | node, pod_uid, process_id, peer_id, scope, socket_evidence_id, limit, offset | 큐 수치가 저장된 TCP 소켓과 필터 범위의 큐 합계. 상대 ID는 목적지 IP와 포트가 일치할 때 적용한다. |
+| 통신 근거 목록 | /api/v1/network/evidence | peer_id, kind, protocol=tcp, limit, offset | 소켓, TIME_WAIT, conntrack, ARP, 세션, Unix 또는 CRI 제어 소켓, Pod 관계의 저장된 관측값. TCP 소켓 목록에는 데이터가 있는 FD를 포함한다. |
 | 통신 근거 상세 | /api/v1/network/evidence/{id} | 근거 ID | 원본 저장소 ID, 소유 PID와 FD, 주소, 상태, 연결 가능한 지표 ID 중 확인된 값. |
 | Indicators | /api/v1/indicators | kind, status, view=list 또는 activity, limit, offset | 지표 목록 또는 Worker 조회 현황. indicator_candidates와 ioc.db 읽기. |
 | 지표 상세 | /api/v1/indicators/{id} | 지표 ID | 값, 조회 상태, 보고서 상태, 판정 건수, 시각과 원본 근거 링크. |
@@ -94,6 +95,8 @@ Pod 항목의 ID는 node_id와 pod_uid를 결합한다. 컨테이너는 containe
 ### Network
 
 /network/peers의 socket_count는 정규화된 목적지 IP와 포트 조합별 소켓 레코드 수다. 포트가 저장되지 않은 소켓은 port=null 그룹에 속한다. scope는 loop, cluster, external_candidate, unknown 중 하나다.
+
+/network/tcp-queues는 같은 노드와 네트워크 네임스페이스의 소켓 주소로 저장된 TCP 상태를 연결한다. socket_evidence_id를 전달하면 선택한 소켓의 큐만 읽는다. queue와 queue_totals는 receive_unread_bytes, send_not_sent_bytes, send_unacknowledged_bytes를 제공한다. 저장된 0은 숫자 0으로, 저장되지 않은 값은 null로 반환한다. queue_totals는 페이지를 나누기 전에 필터 범위 안에서 저장된 값만 더한다.
 
 상대별 통신 근거는 저장된 목적지 IP와 포트가 모두 일치할 때 peer_match=endpoint로 표시한다. conntrack은 원래 방향의 목적지를 비교한다. ARP는 같은 노드에서 IP만 일치할 때 peer_match=address_only로 표시하며 port는 null이다. 이 일치는 근거 탐색을 위한 필터이며 소켓 소유권이나 같은 통신에 속한다는 판정을 뜻하지 않는다. 포트를 구분할 수 없는 기존 IPv6 문자열은 상대 ID 연결에 사용하지 않는다.
 
