@@ -1,23 +1,30 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
-import { indicators } from './data';
+import { indicators, type DemoEvidence, type DemoIndicator } from './data';
 import { Evidence } from './Network';
-import { statusFor } from './Indicators';
-import { formatLookupTime, indicatorFindings, indicatorListValue, indicatorProfile, indicatorReportTime, indicatorTone } from './IndicatorDetails';
+import { statusFor, type DemoLookupProps, type DemoLookupQueue } from './Indicators';
+import {
+  formatLookupTime, indicatorFindings, indicatorListValue, indicatorProfile, indicatorReportTime,
+  indicatorTone, type IndicatorFinding
+} from './IndicatorDetails';
 import { Empty, Facts, href, PanelHead, Title } from './ui';
 
-function networkFindings(item) {
+type NetworkFinding = IndicatorFinding |
+  (Pick<DemoEvidence, 'id' | 'pod' | 'pid' | 'name' | 'type' | 'source'> & { label: string; peer?: never });
+
+function networkFindings(item: DemoIndicator): NetworkFinding[] {
   const findings = indicatorFindings(item);
   if (item.id === 'domain') return [...findings, ...indicatorFindings(indicators.find(value => value.id === 'url'))];
   const [socket] = findings;
+  if (!socket?.peer) return findings;
   return [
     { ...socket, label: 'TCP socket / FD ' + socket.fd },
-    { id: 'NFT-009', pod: socket.pod, pid: socket.pid, name: socket.peer,
+    { id: 'NFT-009', pod: socket.pod, pid: socket.pid ?? undefined, name: socket.peer,
       type: 'conntrack', label: 'conntrack / original', source: 'original' }
   ];
 }
 
-function Reputation({ item, queue, detailLink }) {
+function Reputation({ item, queue, detailLink }: { item: DemoIndicator; queue: DemoLookupQueue; detailLink: string }) {
   const { outcomes } = indicatorProfile(item);
   const pending = queue.pending.includes(item.id);
   const status = statusFor(item, queue);
@@ -37,8 +44,9 @@ function Reputation({ item, queue, detailLink }) {
   </section>;
 }
 
-function FileContext({ item, record }) {
+function FileContext({ item, record }: { item: DemoIndicator; record: Pick<IndicatorFinding, 'id' | 'pod' | 'pid'> }) {
   const { file } = indicatorProfile(item);
+  if (!file) return null;
   return <section className="panel">
     <PanelHead title="파일 속성"/>
     <div className="indicators-preview indicators-file-info">
@@ -60,7 +68,7 @@ function FileContext({ item, record }) {
   </section>;
 }
 
-export default function IndicatorContext({ params, queue }) {
+export default function IndicatorContext({ params, queue }: DemoLookupProps) {
   const item = indicators.find(value => value.id === params.indicator && value.eligible);
   if (!item) return <section className="panel"><Empty>연결된 지표가 없습니다.</Empty>
     <div className="pad"><a className="btn" href={href('indicators')}>지표 목록 보기</a></div></section>;
@@ -69,6 +77,7 @@ export default function IndicatorContext({ params, queue }) {
   const page = file ? 'files' : 'network';
   const detailLink = href('indicators', { id: item.id, view: 'detail', type: params.type, eligible: params.eligible });
   const records = file ? indicatorFindings(item) : networkFindings(item);
+  const fileRecord = file ? records.at(0) : undefined;
   if (params.record) return <Evidence entry={records.find(record => record.id === params.record)}
     back={href(page, { ...params, record: undefined })}/>;
 
@@ -76,10 +85,10 @@ export default function IndicatorContext({ params, queue }) {
     <Title>{file ? 'Files' : 'Network'}</Title>
     <section className="panel indicators-context-summary">
       <small>{file ? '복원 파일' : '통신 근거'}</small>
-      <p className="mono">{file ? records[0].name : item.value}</p>
+      <p className="mono">{file ? fileRecord?.name : item.value}</p>
     </section>
     <div className="indicators-grid indicators-context-grid">
-      {file ? <FileContext item={item} record={records[0]}/> : <section className="panel">
+      {file ? fileRecord && <FileContext item={item} record={fileRecord}/> : <section className="panel">
         <PanelHead title="관측 기록"/>
         <div className="indicators-records">
           {records.map(record => <a key={record.id} className="indicators-finding indicators-context-record"

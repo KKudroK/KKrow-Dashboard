@@ -1,7 +1,8 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
-import { evidenceById } from './data';
-import { Facts, PanelHead, Title, href } from './ui';
+import { evidenceById, type DemoEvidence, type DemoIndicator, type DemoSocket } from './data';
+import type { UrlParams } from './live/contracts';
+import { Facts, PanelHead, Title, href, type Fact } from './ui';
 import './IndicatorDetails.css';
 
 const relatedDomain = 'one.one.one.one';
@@ -9,8 +10,30 @@ export const indicatorReportTime = '11.23 19:06 UTC';
 export const indicatorLookupTime = '11.24 04:12 UTC';
 const dumpTime = '11.24 03:14 UTC';
 
+type EngineOutcomes = readonly [malicious: number, suspicious: number, other: number];
+type FindingProfile = {
+  id: string;
+  label: string;
+  fields?: { fd?: number; name?: string; pid?: number; pod?: string };
+};
+type IndicatorProfile = {
+  classification: string;
+  findings: FindingProfile[];
+  attributes: Fact[];
+  action?: string;
+  related?: { id: DemoIndicator['id']; label: string };
+  file?: { format: string; bytes: string; process: string; cfg?: boolean };
+} & ({ outcomes: EngineOutcomes; statusFields?: never } | { outcomes?: never; statusFields: Fact[] });
+
+export type IndicatorFinding = (DemoEvidence | DemoSocket) & {
+  label: string;
+  fd?: number;
+  name?: string;
+  peer?: string;
+};
+
 // The IoC display IDs in Figma differ from the underlying Network fixture IDs.
-const details = {
+const details: Record<DemoIndicator['id'], IndicatorProfile> = {
   domain: {
     classification: '공개 도메인',
     outcomes: [0, 0, 91],
@@ -55,27 +78,27 @@ const details = {
   }
 };
 
-export function indicatorProfile(item) {
+export function indicatorProfile(item: DemoIndicator) {
   return details[item.id];
 }
 
-export function indicatorTone(item) {
-  return item.hits > 0 ? 'amber' : item.hits === 0 ? 'blue' : 'muted';
+export function indicatorTone(item: DemoIndicator) {
+  return (item.hits ?? 0) > 0 ? 'amber' : item.hits === 0 ? 'blue' : 'muted';
 }
 
-export function indicatorListValue(item) {
+export function indicatorListValue(item: DemoIndicator) {
   if (item.type === 'SHA-256') return item.value.slice(0, 8) + '…' + item.value.slice(-8);
   return item.type === 'URL' ? item.value.replace(/^https?:\/\//, '') : item.value;
 }
 
-export function indicatorContextHref(item, params = {}, findingId) {
+export function indicatorContextHref(item: DemoIndicator, params: UrlParams = {}, findingId?: string) {
   return href(item.type === 'SHA-256' ? 'files' : 'network', {
     indicator: item.id === 'url' ? 'domain' : item.id, selected: findingId,
     type: params.type, eligible: params.eligible
   });
 }
 
-export function EngineBar({ outcomes }) {
+export function EngineBar({ outcomes }: { outcomes: EngineOutcomes }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
   const colors = ['amber', 'purple', 'gray'];
   return <div className="bar ioc-report-bar" aria-hidden="true">{colors.map((color, index) =>
@@ -83,18 +106,22 @@ export function EngineBar({ outcomes }) {
   )}</div>;
 }
 
-export function indicatorFindings(item) {
-  const findings = details[item?.id]?.findings ?? [];
-  return findings.map(({ id, label, fields }, index) =>
-    ({ ...evidenceById(item.refs[index]), ...fields, id, label }));
+export function indicatorFindings(item?: DemoIndicator): IndicatorFinding[] {
+  if (!item) return [];
+  return details[item.id].findings.flatMap(({ id, label, fields }, index) => {
+    const evidence = evidenceById(item.refs[index]);
+    return evidence ? [{ ...evidence, ...fields, id, label }] : [];
+  });
 }
 
-export function indicatorEvidence(item, id) {
+export function indicatorEvidence(item: DemoIndicator | undefined, id: string) {
+  if (!item) return undefined;
   const findings = indicatorFindings(item);
-  return findings.find(finding => finding.id === id) ?? findings[item?.refs.indexOf(id)];
+  const displayId = details[item.id].findings[item.refs.indexOf(id)]?.id;
+  return findings.find(finding => finding.id === id) ?? findings.find(finding => finding.id === displayId);
 }
 
-function OutcomeCounts({ outcomes }) {
+function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
   const keys = [['악성', 'amber'], ['의심', 'purple'], ['기타 응답', 'gray']];
   return <>
@@ -106,17 +133,19 @@ function OutcomeCounts({ outcomes }) {
   </>;
 }
 
-export function formatLookupTime(timestamp) {
+export function formatLookupTime(timestamp?: string) {
   if (!timestamp) return indicatorLookupTime;
   const utc = timestamp.slice(0, 16);
   return utc.slice(5, 10).replace('-', '.') + ' ' + utc.slice(11) + ' UTC';
 }
 
-export default function IndicatorDetails({ item, params, status, pending, checkedAt }) {
+export default function IndicatorDetails({ item, params, status, pending, checkedAt }: {
+  item: DemoIndicator; params: UrlParams; status: string; pending: boolean; checkedAt?: string;
+}) {
   const detail = details[item.id];
   const local = !item.eligible;
   const tone = pending ? 'blue' : indicatorTone(item);
-  const lookupFields = local
+  const lookupFields: Fact[] = local
     ? [['덤프 수집', dumpTime], ['URL 조회 시각', '—']]
     : [['VT 마지막 분석', !pending && detail.outcomes ? indicatorReportTime : '—'],
       ['자동 조회 시각', pending ? '—' : formatLookupTime(checkedAt)]];
@@ -139,7 +168,7 @@ export default function IndicatorDetails({ item, params, status, pending, checke
         <div className="ioc-report-content">
           <p className={'ioc-report-status ' + tone} role="status">{status}</p>
           {!pending && (detail.outcomes ? <OutcomeCounts outcomes={detail.outcomes}/> : <Facts items={detail.statusFields}/>)}
-          {local && <a className="btn" href={relatedHref}>{detail.related.label}</a>}
+          {local && detail.related && <a className="btn" href={relatedHref}>{detail.related.label}</a>}
         </div>
         <div className="ioc-report-times"><Facts items={lookupFields}/></div>
       </section>

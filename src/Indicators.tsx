@@ -1,25 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, ScanLine } from 'lucide-react';
-import { indicators } from './data';
+import { indicators, type DemoIndicator } from './data';
+import type { UrlParams } from './live/contracts';
 import { labSockets } from './networkData';
 import { Evidence } from './Network';
 import IndicatorDetails, {
   EngineBar, formatLookupTime, indicatorContextHref, indicatorEvidence, indicatorFindings,
   indicatorListValue, indicatorProfile, indicatorReportTime, indicatorTone
 } from './IndicatorDetails';
-import { href, Title, Metrics, PanelHead, Facts, Empty } from './ui';
+import { href, Title, Metrics, PanelHead, Facts, Empty, type Fact } from './ui';
 import './Indicators.css';
 
 const eligible = indicators.filter(item => item.eligible);
 const lookupExamples = ['04:12:02', '04:12:18', '04:12:34', '04:12:50'];
-const listNotes = { hash: 'checkoutd \u00b7 전체 파일', library: 'libpricing.so \u00b7 전체 파일' };
-const lookupScope = [
+const listNotes: Partial<Record<DemoIndicator['id'], string>> = {
+  hash: 'checkoutd \u00b7 전체 파일', library: 'libpricing.so \u00b7 전체 파일'
+};
+const lookupScope: Fact[] = [
   ['공인 IP', '자동 조회'], ['공개 도메인', '자동 조회'], ['전체 파일 SHA-256', '자동 조회'],
   ['전체 URL', '로컬 전용'], ['사설 IP / 내부 DNS', '로컬 전용'], ['부분 파일 / Core', '대상 제외']
 ];
 
+type LookupRun = {
+  pending: DemoIndicator['id'][];
+  checked: Partial<Record<DemoIndicator['id'], string>>;
+  replay: boolean;
+};
+
 export function useLookupQueue() {
-  const [run, setRun] = useState(null);
+  const [run, setRun] = useState<LookupRun | null>(null);
   const pending = run?.pending ?? [];
   const checked = run?.checked ?? {};
   useEffect(() => {
@@ -42,27 +51,31 @@ export function useLookupQueue() {
   return { started: run !== null, pending, checked, start };
 }
 
-export function statusFor(item, queue) {
+export type DemoLookupQueue = ReturnType<typeof useLookupQueue>;
+export type DemoLookupProps = { params: UrlParams; queue: DemoLookupQueue };
+type IndicatorSelection = { item: DemoIndicator; params: UrlParams };
+
+export function statusFor(item: DemoIndicator, queue: DemoLookupQueue) {
   if (queue.pending[0] === item.id) return '조회 중';
   return queue.pending.includes(item.id) ? '조회 대기' : item.result.replace(', ', ' \u00b7 ');
 }
 
-function IndicatorFindings({ item, params }) {
+function IndicatorFindings({ item, params }: IndicatorSelection) {
   return <div className="indicators-findings">
     <h3>발견 위치</h3>
     {indicatorFindings(item).map(finding => <a className="indicators-finding" key={finding.id}
       href={indicatorContextHref(item, params, finding.id)}>
-      <span><b>{finding.pod}</b><small>{finding.id} / {item.type === 'SHA-256' ? finding.name.split('/').at(-1) : finding.label}</small></span>
+      <span><b>{finding.pod}</b><small>{finding.id} / {item.type === 'SHA-256' ? finding.name?.split('/').at(-1) : finding.label}</small></span>
       <ArrowRight size={16} aria-hidden="true"/>
     </a>)}
   </div>;
 }
 
-function SelectedIndicator({ item, params, queue }) {
+function SelectedIndicator({ item, params, queue }: IndicatorSelection & { queue: DemoLookupQueue }) {
   const profile = indicatorProfile(item);
   const isHash = item.type === 'SHA-256';
   const pending = queue.pending.includes(item.id);
-  const hasReport = !pending && profile.outcomes;
+  const outcomes = pending ? undefined : profile.outcomes;
   const lookup = item.eligible && !pending ? formatLookupTime(queue.checked[item.id]) : '—';
   const relatedDomain = href('indicators', { ...params, id: 'domain', view: 'detail' });
 
@@ -74,20 +87,20 @@ function SelectedIndicator({ item, params, queue }) {
       </p>
     </div>
     <div className="indicators-score">
-      <div><small>VirusTotal</small>{hasReport && <small>엔진 {profile.outcomes.reduce((sum, count) => sum + count, 0)}개</small>}</div>
+      <div><small>VirusTotal</small>{outcomes && <small>엔진 {outcomes.reduce((sum, count) => sum + count, 0)}개</small>}</div>
       <strong className={pending ? 'blue' : indicatorTone(item)}>{statusFor(item, queue)}</strong>
-      {hasReport && <EngineBar outcomes={profile.outcomes}/>}
-      {!hasReport && <small className="mono">{pending ? '자동 조회 대기열' : item.eligible ? 'HTTP 404' : '조회 범위 / 도메인'}</small>}
+      {outcomes && <EngineBar outcomes={outcomes}/>}
+      {!outcomes && <small className="mono">{pending ? '자동 조회 대기열' : item.eligible ? 'HTTP 404' : '조회 범위 / 도메인'}</small>}
     </div>
-    <Facts items={[[ 'VT 마지막 분석', hasReport ? indicatorReportTime : '—' ], [ '자동 조회 시각', lookup ]]}/>
+    <Facts items={[[ 'VT 마지막 분석', outcomes ? indicatorReportTime : '—' ], [ '자동 조회 시각', lookup ]]}/>
     <IndicatorFindings item={item} params={params}/>
     {!item.eligible && <a className="btn indicators-domain-button" href={relatedDomain}>도메인 결과 보기</a>}
   </div>;
 }
 
-function Overview({ params, queue, item, list }) {
+function Overview({ params, queue, item, list }: DemoLookupProps & { item?: DemoIndicator; list: DemoIndicator[] }) {
   const ready = eligible.length - queue.pending.length;
-  const flagged = indicators.filter(indicator => indicator.hits > 0 && !queue.pending.includes(indicator.id)).length;
+  const flagged = indicators.filter(indicator => (indicator.hits ?? 0) > 0 && !queue.pending.includes(indicator.id)).length;
   const heading = queue.pending.length ? <span className="blue" role="status">자동 조회 중</span>
     : <a className="btn" href={href('indicators', { ...params, view: 'queue' })}>조회 현황</a>;
 
@@ -113,7 +126,7 @@ function Overview({ params, queue, item, list }) {
               href={href('indicators', { ...params, id: indicator.id })}>
               <small className="mono">{indicator.type}</small>
               <span><b className="mono">{indicatorListValue(indicator)}</b><small>{listNotes[indicator.id] || indicator.note.replace(' / ', ' \u00b7 ')}</small></span>
-              <span className="indicators-row-status">{indicator.hits > 0 && !queue.pending.includes(indicator.id) && <i className="dot amber" aria-hidden="true"/>}{summary}</span>
+              <span className="indicators-row-status">{(indicator.hits ?? 0) > 0 && !queue.pending.includes(indicator.id) && <i className="dot amber" aria-hidden="true"/>}{summary}</span>
               <span className="mono">{new Set(indicatorFindings(indicator).map(record => record.pod)).size}</span>
               <ArrowRight size={16} aria-hidden="true"/>
             </a>;
@@ -131,7 +144,7 @@ function Overview({ params, queue, item, list }) {
   </div>;
 }
 
-function LookupQueue({ params, queue }) {
+function LookupQueue({ params, queue }: DemoLookupProps) {
   const remaining = queue.pending.length;
   const ready = eligible.filter(item => !queue.pending.includes(item.id));
   const noReport = ready.filter(item => !indicatorProfile(item).outcomes).length;
@@ -197,7 +210,7 @@ function LocalObservations() {
   </div>;
 }
 
-export default function Indicators({ params, queue }) {
+export default function Indicators({ params, queue }: DemoLookupProps) {
   const { start, started } = queue;
   useEffect(() => {
     if (!params.view && !params.record && !params.type && !params.eligible && !started) start(true);

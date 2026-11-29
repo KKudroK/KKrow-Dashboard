@@ -1,12 +1,16 @@
 import React from 'react';
 import { functions } from './data';
+import type { DemoFunction } from './data';
 import { BackLink } from './ui';
 import './RecoveredCode.css';
 
 const tokenPattern = /(\/\/.*|\b(?:func|if|goto|return|uintptr)\b|\bmain\.\w+|\bloc_[0-9a-fA-F]+\b|\b\d+\b)/g;
 
-function CodeLine({ text }) {
+function CodeLine({ text }: { text: string }) {
   const indentation = text.match(/^ +/)?.[0] ?? '';
+  const indentationStyle: React.CSSProperties & { '--source-indent-spaces': number } = {
+    '--source-indent-spaces': indentation.length
+  };
   const tokens = text.slice(indentation.length).split(tokenPattern).map((part, index) => {
     if (index % 2 === 0) return part;
     let type = 'keyword';
@@ -18,32 +22,38 @@ function CodeLine({ text }) {
   });
 
   return <>
-    {indentation && <span className="source-indent" style={{ '--source-indent-spaces': indentation.length }}>{indentation}</span>}
+    {indentation && <span className="source-indent" style={indentationStyle}>{indentation}</span>}
     {tokens}
   </>;
 }
 
-function FunctionLabel({ name }) {
+function FunctionLabel({ name }: { name: string }) {
   return <><span className="function-symbol" aria-hidden="true">ƒ</span>{name.split('.').pop()}</>;
 }
 
-function moveTab(event) {
+function moveTab(event: React.KeyboardEvent<HTMLAnchorElement>) {
   const tab = event.currentTarget;
   const list = tab.parentElement;
-  const targets = {
+  if (!list) return;
+  const targets: Partial<Record<string, Element | null>> = {
     ArrowLeft: tab.previousElementSibling || list.lastElementChild,
     ArrowRight: tab.nextElementSibling || list.firstElementChild,
     Home: list.firstElementChild,
     End: list.lastElementChild
   };
   const target = targets[event.key];
-  if (!target) return;
+  if (!(target instanceof HTMLElement)) return;
   event.preventDefault();
   target.focus();
   target.click();
 }
 
-export default function RecoveredCode({ processName, fn, codeLink, graphLink }) {
+export default function RecoveredCode({ processName, fn, codeLink, graphLink }: {
+  processName: string;
+  fn: DemoFunction;
+  codeLink: (name: string) => string;
+  graphLink: string;
+}) {
   const [moduleName, shortName] = fn.name.split('.');
   return <div className="recovered">
     <header className="recovered-heading">

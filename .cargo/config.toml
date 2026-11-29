@@ -1,0 +1,2 @@
+[build]
+target-dir = "../kkudrok_GUI-build/rust"

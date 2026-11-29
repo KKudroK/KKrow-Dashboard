@@ -1,36 +1,43 @@
 import React from 'react';
 import { ArrowRight, ChevronRight, X } from 'lucide-react';
-import { contexts, contextFor, sockets, scopes, evidenceById } from './data';
-import { labSockets, peerNames } from './networkData';
+import { contexts, contextFor, sockets, scopes, evidenceById, type DemoEvidence, type DemoScope } from './data';
+import { labSockets, peerNames, type DemoNetworkSocket } from './networkData';
 import NetworkEvidence from './NetworkEvidence';
-import { href, go, Title, PanelHead, Pager, Empty, Facts, BackLink } from './ui';
+import { href, go, Title, PanelHead, Pager, Empty, Facts, BackLink, type Fact } from './ui';
+import type { RouteParams, UrlParams } from './live/contracts';
 import './Network.css';
 
-const networkLink = params => href('network', params);
-function groupBy(rows, getKey) {
-  const groups = new Map();
+type NetworkLink = (params: RouteParams) => string;
+type SocketViewProps = { params: UrlParams; rows: DemoNetworkSocket[]; link: NetworkLink; evidenceHref: string };
+type EvidenceEntry = DemoNetworkSocket | (Pick<DemoEvidence, 'id' | 'pod' | 'type' | 'name'> & Partial<DemoEvidence>);
+
+const networkLink = (params?: RouteParams) => href('network', params);
+function groupBy<Row, Key>(rows: readonly Row[], getKey: (row: Row) => Key) {
+  const groups = new Map<Key, Row[]>();
   for (const row of rows) {
     const key = getKey(row);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
   return groups;
 }
 
-export function Evidence({ id, entry, back }) {
-  const item = entry || evidenceById(id);
+export function Evidence({ id, entry, back }: { id?: string; entry?: EvidenceEntry; back: string }) {
+  const item: EvidenceEntry | undefined = entry || evidenceById(id);
   if (!item) return <section className="panel"><Empty>선택한 근거를 찾을 수 없습니다.</Empty><div className="pad"><BackLink to={back}>목록</BackLink></div></section>;
 
   const ctx = contextFor(item.pid);
-  const fields = item.peer
+  const isSocket = 'peer' in item;
+  const fields: Fact[] = isSocket
     ? [['프로토콜', 'TCP'], ['로컬 주소', item.local], ['상대 주소', item.peer], ['소켓 상태', item.state],
-      ['수신 / 송신 큐', item.rx + ' B / ' + item.tx + ' B'], ['통신 범위', scopes.find(scope => scope.id === item.scope)?.label],
-      ...(item.fd == null ? [] : [['파일 디스크립터', 'FD ' + item.fd]])]
+      ['수신 / 송신 큐', item.rx + ' B / ' + item.tx + ' B'], ['통신 범위', scopes.find(scope => scope.id === item.scope)?.label]]
     : [['관측 유형', item.type], ['관측 값', item.name], ['근거 출처', item.source], ['상세 내용', item.detail]];
+  if (isSocket && item.fd != null) fields.push(['파일 디스크립터', 'FD ' + item.fd]);
   return <>
-    <Title end={<BackLink to={back}>돌아가기</BackLink>}>{item.tab === 'files' ? 'File Evidence' : 'Network Evidence'}</Title>
+    <Title end={<BackLink to={back}>돌아가기</BackLink>}>{!isSocket && item.tab === 'files' ? 'File Evidence' : 'Network Evidence'}</Title>
     <section className="panel evidence-panel">
-      <PanelHead title={item.peer || item.name} sub={item.id + ' / K-024'}/>
+      <PanelHead title={isSocket ? item.peer : item.name} sub={item.id + ' / K-024'}/>
       <div className="pad">
         <Facts items={[...fields, ['Pod', item.pod], ['프로세스', ctx ? ctx.process.name + ' / PID ' + ctx.process.pid : '소유자 미확인']]}/>
         {ctx && <a className="btn" href={href('workload', { pid: item.pid })}>소속 프로세스 <ArrowRight size={15}/></a>}
@@ -39,7 +46,7 @@ export function Evidence({ id, entry, back }) {
   </>;
 }
 
-function ScopeBar({ rows, max = rows.length }) {
+function ScopeBar({ rows, max = rows.length }: { rows: DemoNetworkSocket[]; max?: number }) {
   return <div className="bar network-bar" aria-hidden="true">
     {scopes.map(scope => {
       const count = rows.filter(row => row.scope === scope.id).length;
@@ -48,7 +55,9 @@ function ScopeBar({ rows, max = rows.length }) {
   </div>;
 }
 
-function ScopeSummary({ rows, active, scopeLink }) {
+function ScopeSummary({ rows, active, scopeLink }: {
+  rows: DemoNetworkSocket[]; active?: string; scopeLink: (scope?: DemoScope) => string;
+}) {
   return <section className="panel network-scope" aria-label="통신 범위">
     <div className="network-scope-heading">
       <h2>통신 범위</h2><small className="mono">TCP / ESTABLISHED</small>
@@ -69,7 +78,7 @@ function ScopeSummary({ rows, active, scopeLink }) {
   </section>;
 }
 
-function Statistics({ params, rows, link, evidenceHref, legacy }) {
+function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProps & { legacy: boolean }) {
   const scoped = rows.filter(row => !params.scope || params.scope === row.scope);
   const podGroups = [...groupBy(scoped, row => row.pod)];
   const largestPod = Math.max(1, ...podGroups.map(([, items]) => items.length));
@@ -80,8 +89,8 @@ function Statistics({ params, rows, link, evidenceHref, legacy }) {
     return socketsB.length - socketsA.length || externalB - externalA || addressA.localeCompare(addressB, 'en', { numeric: true });
   });
   const size = 5;
-  const page = Math.max(1, Math.min(Number.parseInt(params.p, 10) || 1, Math.ceil(peers.length / size)));
-  const scopeLink = scope => {
+  const page = Math.max(1, Math.min(Number.parseInt(params.p ?? '', 10) || 1, Math.ceil(peers.length / size)));
+  const scopeLink = (scope?: DemoScope) => {
     const hasMatchingPod = rows.some(row => row.pod === params.pod && (!scope || scope === row.scope));
     const pod = legacy || hasMatchingPod ? params.pod : undefined;
     return link({ scope, pod, p: undefined });
@@ -109,7 +118,7 @@ function Statistics({ params, rows, link, evidenceHref, legacy }) {
         <PanelHead title="주요 통신 상대" end={<small>소켓 {selectedRows.length}개</small>}/>
         <div className="network-list-heading network-peer-columns"><span>상대 IP:포트</span><span/><span>소켓 수</span></div>
         {peers.slice((page - 1) * size, page * size).map(([peer, items]) => {
-          const color = scopes.find(scope => scope.id === items[0].scope).color;
+          const color = scopes.find(scope => scope.id === items[0].scope)?.color || 'gray';
           return <a key={peer} className="network-overview-row network-peer-columns" href={link({ view: 'peer', peer, p: page })}>
             <span className="network-address mono"><i className={'dot ' + color} aria-hidden="true"/>{peer}</span>
             <ScopeBar rows={items} max={peers[0][1].length}/>
@@ -126,12 +135,12 @@ function Statistics({ params, rows, link, evidenceHref, legacy }) {
   </>;
 }
 
-function PeerSockets({ params, rows, link, evidenceHref }) {
+function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
   const records = rows.filter(row => row.peer === params.peer &&
     (!params.pod || row.pod === params.pod) && (!params.scope || row.scope === params.scope))
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const color = scopes.find(scope => scope.id === records[0]?.scope)?.color || 'gray';
-  const peerName = peerNames.get(params.peer);
+  const peerName = peerNames.get(params.peer ?? '');
   return <>
     <Title end={<div className="network-actions network-peer-actions">
       <a className="btn" href={link({ view: undefined, peer: undefined })}>통계로 돌아가기</a>
@@ -166,11 +175,11 @@ function PeerSockets({ params, rows, link, evidenceHref }) {
   </>;
 }
 
-export default function Network({ params }) {
-  const link = changes => networkLink({ ...params, ...changes });
+export default function Network({ params }: { params: UrlParams }) {
+  const link: NetworkLink = changes => networkLink({ ...params, ...changes });
   const pid = contextFor(params.pid)?.process.pid;
   const legacy = Boolean(params.pid || contexts.some(ctx => ctx.pod.name === params.pod));
-  const rows = (legacy ? sockets : labSockets).filter(row => !params.pid || row.pid === pid);
+  const rows: DemoNetworkSocket[] = (legacy ? sockets : labSockets).filter(row => !params.pid || row.pid === pid);
   const evidenceHref = link({ view: undefined, tab: 'evidence', scope: undefined, peer: undefined,
     pod: legacy ? params.pod : undefined, p: undefined, selected: undefined, kind: undefined });
   if (params.record) return <Evidence id={params.record} back={link({ record: undefined })}/>;

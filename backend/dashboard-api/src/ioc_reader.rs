@@ -1,0 +1,222 @@
+use crate::{
+    network::evidence_id,
+    repository::{availability, id, timestamp, Catalog},
+    routes::{ApiError, ApiResult, Filters},
+};
+use rrudrok_storage::IndicatorCandidate;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Duration,
+};
+
+const KINDS: &[&str] = &["ip", "domain", "sha256", "url"];
+const STATUSES: &[&str] = &[
+    "not_started",
+    "pending",
+    "running",
+    "completed",
+    "retry_wait",
+    "rate_limited",
+    "configuration_error",
+    "failed",
+    "local_only",
+    "excluded",
+];
+
+fn worker(c: &Catalog) -> anyhow::Result<Option<Connection>> {
+    let Some(path) = &c.config.ioc_db else {
+        return Ok(None);
+    };
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(500))?;
+    Ok(Some(db))
+}
+
+pub fn worker_available(c: &Catalog) -> anyhow::Result<bool> {
+    let Some(db) = worker(c)? else {
+        return Ok(false);
+    };
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='case_indicators' AND type='view')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+fn candidate_rows(c: &Catalog, kind: Option<&str>) -> anyhow::Result<Vec<IndicatorCandidate>> {
+    rrudrok_ioc_candidates::read(&c.reader, kind)
+}
+
+fn key(kind: &str, value: &str) -> String {
+    id("indicator", (kind, value))
+}
+
+fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Value, Option<String>) {
+    if let Some(socket_id) = row.socket_id {
+        (
+            Some("socket"),
+            json!(socket_id),
+            Some(evidence_id("socket", None, socket_id)),
+        )
+    } else if let Some(session_id) = &row.session_id {
+        (
+            Some("session"),
+            json!(session_id),
+            Some(evidence_id("session", None, session_id)),
+        )
+    } else if let Some(drift_id) = &row.drift_id {
+        (Some("drift_file"), json!(drift_id), None)
+    } else {
+        (None, Value::Null, None)
+    }
+}
+
+pub fn indicators_for_evidence(c: &Catalog, id: &str) -> anyhow::Result<Vec<String>> {
+    if !id.starts_with("socket_") && !id.starts_with("session_") {
+        return Ok(vec![]);
+    }
+    let ids: std::collections::BTreeSet<_> = candidate_rows(c, None)?
+        .iter()
+        .filter(|r| candidate_source(r).2.as_deref() == Some(id))
+        .map(|r| key(&r.indicator_kind, &r.indicator_value))
+        .collect();
+    Ok(ids.into_iter().take(100).collect())
+}
+
+fn cached(c: &Catalog, db: Option<&Connection>) -> anyhow::Result<HashMap<String, Value>> {
+    let Some(db) = db else {
+        return Ok(HashMap::new());
+    };
+    let mut statement = db.prepare(
+        "SELECT kind,value,lookup_status,report_status,stats_json,vt_analyzed_at,looked_up_at
+         FROM case_indicators WHERE case_id=?1 AND run_id=?2",
+    )?;
+    let mut rows = statement.query([c.config.case_id(), &c.run_id])?;
+    let mut cache = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let kind: String = r.get(0)?;
+        let value: String = r.get(1)?;
+        let lookup: String = r.get(2)?;
+        let report: Option<String> = r.get(3)?;
+        let stats: Option<String> = r.get(4)?;
+        let stats: Option<Value> = if report.as_deref() == Some("found") {
+            stats.as_deref().map(serde_json::from_str).transpose()?
+        } else {
+            None
+        };
+        let updated = |column| -> rusqlite::Result<Option<String>> {
+            Ok(r.get::<_, Option<String>>(column)?
+                .as_deref()
+                .and_then(timestamp))
+        };
+        cache.insert(
+            key(&kind, &value),
+            json!({
+                "lookup_status": lookup, "report_status": report, "stats": stats,
+                "vt_analyzed_at": updated(5)?, "looked_up_at": updated(6)?
+            }),
+        );
+    }
+    Ok(cache)
+}
+
+fn activity(c: &Catalog, f: &Filters, db: Option<&Connection>) -> ApiResult {
+    let Some(db) = db else {
+        let mut page = f.page(vec![]);
+        page["feature"] = availability(false, "worker_results_unavailable");
+        return Ok(page);
+    };
+    let mut stmt = db.prepare(
+        "SELECT job_id,kind,value,lookup_status,attempted_at,next_attempt_at
+           FROM case_lookup_activity WHERE case_id=?1 AND run_id=?2
+          ORDER BY attempted_at DESC, job_id",
+    )?;
+    let mut rows = stmt.query([c.config.case_id(), &c.run_id])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let kind: String = r.get(1)?;
+        let status: String = r.get(3)?;
+        if f.kind.as_ref().is_some_and(|v| v != &kind)
+            || f.status.as_ref().is_some_and(|v| v != &status)
+        {
+            continue;
+        }
+        let value: String = r.get(2)?;
+        out.push(json!({
+            "job_id": r.get::<_, String>(0)?, "indicator_id": key(&kind, &value),
+            "kind": kind, "value": value, "lookup_status": status, "status": status,
+            "attempted_at": r.get::<_, Option<String>>(4)?.as_deref().and_then(timestamp),
+            "next_attempt_at": r.get::<_, Option<String>>(5)?.as_deref().and_then(timestamp)
+        }));
+    }
+    let mut page = f.page(out);
+    page["feature"] = availability(true, "");
+    Ok(page)
+}
+
+pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
+    Filters::require_values(f.kind.as_deref(), KINDS)?;
+    Filters::require_values(f.status.as_deref(), STATUSES)?;
+    Filters::require_values(f.view.as_deref(), &["list", "activity"])?;
+    let worker = worker(c)?;
+    if detail.is_none() && f.view.as_deref() == Some("activity") {
+        return activity(c, f, worker.as_ref());
+    }
+    let cache = cached(c, worker.as_ref())?;
+    let mut groups = BTreeMap::<(String, String), Vec<IndicatorCandidate>>::new();
+    for row in candidate_rows(c, f.kind.as_deref())? {
+        if detail.is_some_and(|wanted| wanted != key(&row.indicator_kind, &row.indicator_value)) {
+            continue;
+        }
+        groups
+            .entry((row.indicator_kind.clone(), row.indicator_value.clone()))
+            .or_default()
+            .push(row);
+    }
+    let mut result = Vec::new();
+    for ((kind, value), evidence) in groups {
+        let key = key(&kind, &value);
+        let mut row = cache.get(&key).cloned().unwrap_or_else(|| json!({
+            "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },
+            "report_status": null, "stats": null, "vt_analyzed_at": null, "looked_up_at": null
+        }));
+        if f.status
+            .as_deref()
+            .is_some_and(|status| row["lookup_status"] != status)
+        {
+            continue;
+        }
+        row["id"] = json!(key);
+        row["kind"] = json!(kind);
+        row["value"] = json!(value);
+        row["evidence_count"] = json!(evidence.len());
+        row["status"] = row["lookup_status"].clone();
+        if detail.is_some() {
+            row["evidence"] = json!(evidence.iter().take(200).map(|r| {
+                let (kind, source_id, link) = candidate_source(r);
+                json!({
+                    "id": r.indicator_evidence_id, "kind": kind, "source_record_id": source_id,
+                    "network_evidence_id": link, "node_name": r.node_name, "pod_uid": r.pod_uid,
+                    "host_pid": r.host_pid, "file_path": r.file_path, "hash_coverage": r.hash_coverage,
+                    "recovered_bytes": r.recovered_bytes, "size_bytes": r.size_bytes
+                })
+            }).collect::<Vec<_>>());
+            return Ok(row);
+        }
+        result.push(row);
+    }
+    if detail.is_some() {
+        return Err(ApiError::Missing);
+    }
+    let mut page = f.page(result);
+    page["feature"] = availability(
+        c.reader.caps.has_table("indicator_candidates"),
+        "indicators_not_stored",
+    );
+    Ok(page)
+}

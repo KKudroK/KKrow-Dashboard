@@ -1,5 +1,7 @@
 import React, { useId } from 'react';
 import { blocks, contexts, contextFor, functions } from './data';
+import type { DemoBlock, DemoBlockId, DemoProcess } from './data';
+import type { UrlParams } from './live/contracts';
 import { Title, PanelHead, href, go, Facts, BackLink, Empty } from './ui';
 import RecoveredCode from './RecoveredCode';
 import codeIcon from './assets/cfg/code.png';
@@ -7,7 +9,7 @@ import './Cfg.css';
 
 const graphWidth = 793;
 const graphHeight = 597;
-const blockBounds = {
+const blockBounds: Record<DemoBlockId, [number, number, number, number]> = {
   B0: [252, 72, 258, 107],
   B1: [35, 239, 296, 111],
   B2: [437, 239, 299, 111],
@@ -31,7 +33,11 @@ function BlockEdges() {
   </svg>;
 }
 
-function ControlFlow({ process, selected, select }) {
+function ControlFlow({ process, selected, select }: {
+  process: DemoProcess;
+  selected: DemoBlock;
+  select: (id: DemoBlockId) => void;
+}) {
   return <section className="panel cfg-flow-panel">
     <PanelHead title={functions[0].name} sub={[process.name, process.runtime, 'linux-amd64'].join(' / ')}/>
     <div className="cfg-canvas-scroll" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
@@ -61,7 +67,11 @@ function ControlFlow({ process, selected, select }) {
   </section>;
 }
 
-function BlockDetails({ block, pid, codeLink }) {
+function BlockDetails({ block, pid, codeLink }: {
+  block: DemoBlock;
+  pid: number;
+  codeLink: (name: string) => string;
+}) {
   const range = block.endAddress ? block.address + ' – ' + block.endAddress : block.address;
   const called = block.call ? <a className={block.tone} href={codeLink(block.call)}>{block.call}</a> : '—';
   return <section className="panel cfg-inspector">
@@ -83,13 +93,13 @@ function BlockDetails({ block, pid, codeLink }) {
   </section>;
 }
 
-export default function Cfg({ params }) {
+export default function Cfg({ params }: { params: UrlParams }) {
   const { pod, container, process } = contextFor(params.pid) || contexts[0];
   const base = { pid: process.pid };
   const block = blocks.find(item => item.id === params.block) || blocks[0];
   const fn = functions.find(item => item.name === params.fn) || functions[0];
   const graphLink = href('cfg', { ...base, block: block.id });
-  const codeLink = name => href('cfg', { ...base, block: block.id, view: 'code', fn: name });
+  const codeLink = (name: string) => href('cfg', { ...base, block: block.id, view: 'code', fn: name });
   const code = params.view === 'code';
   const supported = process.pid === 18420;
   if (code && supported) {

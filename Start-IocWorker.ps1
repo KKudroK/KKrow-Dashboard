@@ -1,0 +1,47 @@
+param(
+    [Parameter(Mandatory)][string]$CaseDir,
+    [string]$CaseId,
+    [string]$IocDb,
+    [string[]]$ClusterCidr = @(),
+    [string[]]$AllowDomain = @(),
+    [string[]]$ExcludeDomain = @(),
+    [switch]$Prepare,
+    [switch]$Watch
+)
+
+$ErrorActionPreference = 'Stop'
+if ($Prepare -and $Watch) { throw 'Choose Prepare or Watch.' }
+$resultDir = (Resolve-Path -LiteralPath $CaseDir).Path
+$iocPath = if ($IocDb) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($IocDb) }
+$rustTarget = Join-Path (Split-Path -Parent $PSScriptRoot) 'kkudrok_GUI-build/rust'
+$workerArgs = @('--case-dir', $resultDir)
+if ($CaseId) { $workerArgs += @('--case-id', $CaseId) }
+if ($iocPath) { $workerArgs += @('--ioc-db', $iocPath) }
+if ($Prepare) { $workerArgs += '--prepare' }
+if ($Watch) { $workerArgs += '--watch' }
+foreach ($cidr in $ClusterCidr) { $workerArgs += @('--cluster-cidr', $cidr) }
+foreach ($domain in $AllowDomain) { $workerArgs += @('--allow-domain', $domain) }
+foreach ($domain in $ExcludeDomain) { $workerArgs += @('--exclude-domain', $domain) }
+
+Push-Location -LiteralPath $PSScriptRoot
+$originalKey = $env:VIRUSTOTAL_API_KEY
+try {
+    cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml --target-dir $rustTarget
+    if ($LASTEXITCODE -ne 0) { throw 'IoC Worker build failed.' }
+    if (!$Prepare -and !$env:VIRUSTOTAL_API_KEY_FILE -and !$env:VIRUSTOTAL_API_KEY) {
+        $key = Read-Host 'VirusTotal API key' -AsSecureString
+        if ($key.Length -eq 0) { throw 'No VirusTotal API key entered.' }
+        $buffer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
+        try {
+            $env:VIRUSTOTAL_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($buffer)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($buffer)
+            $key.Dispose()
+        }
+    }
+    & (Join-Path $rustTarget 'debug/rrudrok-ioc-worker.exe') @workerArgs
+    if ($LASTEXITCODE -ne 0) { throw 'IoC Worker failed.' }
+} finally {
+    $env:VIRUSTOTAL_API_KEY = $originalKey
+    Pop-Location
+}

@@ -1,5 +1,7 @@
 import React from 'react';
 import { pods, contexts, contextFor } from './data';
+import type { DemoContext, DemoProcess } from './data';
+import type { UrlParams } from './live/contracts';
 import { go, href, Metrics, PanelHead, Title, Facts } from './ui';
 import podIcon from './assets/workload/pod.png';
 import processIcon from './assets/workload/process.png';
@@ -9,13 +11,22 @@ import './Workload.css';
 const nodeHeight = 69;
 const nodeGap = 57;
 const headingHeight = 72;
-const graphGeometry = {
+const graphGeometry: React.CSSProperties & Record<`--${string}`, string> = {
   '--workload-node-height': `${nodeHeight}px`,
   '--workload-node-gap': `${nodeGap}px`,
   '--workload-heading-height': `${headingHeight}px`
 };
 
-function NodeColumn({ label, icon, color, items, selected, onPick }) {
+type WorkloadNode = { name: string; pid?: number; kind?: string };
+
+function NodeColumn<T extends WorkloadNode>({ label, icon, color, items, selected, onPick }: {
+  label: string;
+  icon: React.ReactNode;
+  color: string;
+  items: T[];
+  selected: number;
+  onPick: (item: T) => void;
+}) {
   return <div className={'node-column '+color}><div className="column-label"><span>{label}</span><span>{String(items.length).padStart(2,'0')}</span></div>
     <div className="node-list">{items.map((item,i)=><button type="button" key={item.pid || item.name} className={'node '+(i===selected?'selected':'')}
       aria-pressed={i===selected} onClick={()=>onPick(item)}>
@@ -23,14 +34,14 @@ function NodeColumn({ label, icon, color, items, selected, onPick }) {
         <small className={item.kind === '커널 전용' ? 'workload-kernel' : undefined}>PID {item.pid} / {item.kind}</small>}</span>
     </button>)}</div></div>;
 }
-function Edges({ source, count, color }) {
-  const center = i => nodeHeight / 2 + i * (nodeHeight + nodeGap);
+function Edges({ source, count, color }: { source: number; count: number; color: string }) {
+  const center = (i: number) => nodeHeight / 2 + i * (nodeHeight + nodeGap);
   return <div className={'edges '+color} aria-hidden="true"><svg width="100%" height="322" viewBox="0 0 100 322" preserveAspectRatio="none">
     {Array.from({length:count},(_,i)=><path key={i} d={'M0 '+center(source)+' C50 '+center(source)+' 50 '+center(i)+' 100 '+center(i)} />)}
   </svg></div>;
 }
 
-function ProcessActions({ pod, container, process }) {
+function ProcessActions({ pod, container, process }: DemoContext) {
   if (process.kind === '커널 전용') return null;
   if (container.name === 'istio-proxy') {
     return <div className="bottom-actions">
@@ -43,10 +54,10 @@ function ProcessActions({ pod, container, process }) {
   </div>;
 }
 
-export default function Workload({params}) {
+export default function Workload({params}: { params: UrlParams }) {
   const {pod,container,process} = contextFor(params.pid) || contexts[0];
   const pi=pods.indexOf(pod), ci=pod.containers.indexOf(container);
-  const pick = proc=>go('workload',{pid:proc.pid});
+  const pick = (proc: DemoProcess) => go('workload', { pid: proc.pid });
   return <div className="workload-screen"><Title>Workload Relation</Title><Metrics items={[
     ['Pod',pods.length,'blue'],['컨테이너',pods.flatMap(p=>p.containers).length,'amber'],['프로세스',contexts.length,'purple']
   ]}/>
