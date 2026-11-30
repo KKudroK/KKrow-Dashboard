@@ -54,7 +54,7 @@ function Findings({ item, link, preview = false }: { item: IndicatorDetail; link
   return <div className={className}>
     {preview && <h3>발견 위치</h3>}
     {records.map(record => {
-      const title = record.file_path || record.pod_uid || record.node_name || '발견 근거';
+      const title = record.file_path || record.pod_uid || record.node_name || '관측 근거';
       const meta = [record.kind, record.node_name, record.host_pid == null ? null : 'PID ' + record.host_pid]
         .filter(Boolean).join(' / ');
       const to = record.network_evidence_id ? href('network', {
@@ -77,7 +77,7 @@ function SelectedIndicator({ item, link }: { item: IndicatorDetail; link: Link }
   const score = reputation(item);
   return <div className="indicators-preview">
     <div className="indicators-preview-title">
-      <small>{kindLabel(item.kind)} / 발견 근거 {item.evidence_count}개</small>
+      <small>{kindLabel(item.kind)} / 관측 근거 {item.evidence_count}개</small>
       <p className={'mono' + (item.kind === 'sha256' ? ' indicators-hash' : '')}>
         {item.kind === 'sha256' ? <>{item.value.slice(0, 32)}<wbr/>{item.value.slice(32)}</> : item.value}
       </p>
@@ -97,7 +97,7 @@ function DetailPage({ item, link, back }: { item: IndicatorDetail; link: Link; b
   return <div className="ioc-details">
     <Title end={<a className="btn" href={back}>목록 보기</a>}>Indicator Details</Title>
     <section className="panel ioc-value-summary" aria-label="지표">
-      <div><span className="blue mono">{kindLabel(item.kind)}</span><small>발견 근거 {item.evidence_count}개</small></div>
+      <div><span className="blue mono">{kindLabel(item.kind)}</span><small>관측 근거 {item.evidence_count}개</small></div>
       <p className={'mono' + (item.kind === 'sha256' ? ' ioc-summary-hash' : '')}>{item.value}</p>
     </section>
     <div className="ioc-details-grid">
@@ -114,7 +114,7 @@ function DetailPage({ item, link, back }: { item: IndicatorDetail; link: Link; b
         <section className="panel">
           <PanelHead title="아티팩트 속성"/>
           <div className="ioc-attributes"><Facts items={[
-            ['유형', kindLabel(item.kind)], ['지표 값', item.value], ['발견 근거', item.evidence_count],
+            ['유형', kindLabel(item.kind)], ['지표 값', item.value], ['관측 근거', item.evidence_count],
             ['확인된 워크로드', shown(item.workload_count)], ['조회 상태', statuses[item.status]]
           ]}/></div>
         </section>
@@ -262,14 +262,14 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
         <p className="indicators-ip-note">IP는 VirusTotal에서 악성 또는 의심 신호가 나온 경우만 표시합니다. 내부 IP의 통신 근거는 Network에서 확인할 수 있습니다.</p>
         <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
-            <span>{workloadAvailable ? '워크로드' : '발견 근거'}</span><span/>
+            <span>{workloadAvailable ? '워크로드' : '관측 근거'}</span><span/>
           </div>
           {indicators.map(row => {
             const score = reputation(row);
             return <a className="indicators-row indicators-select" key={row.id} aria-current={row.id === id ? 'true' : undefined}
               href={link({ indicator_id: row.id })}>
               <small className="mono">{kindLabel(row.kind)}</small>
-              <span><b className="mono" title={row.value}>{shortValue(row)}</b><small>발견 근거 {row.evidence_count}개</small></span>
+              <span><b className="mono" title={row.value}>{shortValue(row)}</b><small>관측 근거 {row.evidence_count}개</small></span>
               <span className="indicators-row-status">
                 {(row.stats?.malicious ?? 0) > 0 && <i className="dot amber" aria-hidden="true"/>}{score.text}
               </span>
