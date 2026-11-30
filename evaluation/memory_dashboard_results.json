@@ -1,0 +1,933 @@
+{
+  "gui_main": "d73e6f74bddc8576cc43d47fe911e71e64aa7529",
+  "browser": "158.0.8127.37",
+  "http": {
+    "case": {
+      "main": {
+        "p50_ms": 82.5104,
+        "p95_ms": 107.1981,
+        "samples_ms": [
+          107.1981,
+          73.3772,
+          82.5104,
+          83.6174,
+          92.1571,
+          58.7925,
+          62.6695
+        ]
+      },
+      "candidate": {
+        "p50_ms": 72.8831,
+        "p95_ms": 93.4856,
+        "samples_ms": [
+          85.9226,
+          83.7301,
+          71.4935,
+          57.4967,
+          72.8831,
+          60.6053,
+          93.4856
+        ]
+      }
+    },
+    "workloads": {
+      "main": {
+        "p50_ms": 467.0009,
+        "p95_ms": 595.503,
+        "samples_ms": [
+          548.7813,
+          403.2721,
+          459.9895,
+          595.503,
+          430.8859,
+          467.0009,
+          519.0451
+        ]
+      },
+      "candidate": {
+        "p50_ms": 475.1858,
+        "p95_ms": 676.912,
+        "samples_ms": [
+          475.1858,
+          558.9939,
+          676.912,
+          641.2892,
+          429.8354,
+          469.8539,
+          458.0687
+        ]
+      }
+    },
+    "memory/overview": {
+      "candidate": {
+        "p50_ms": 54.3692,
+        "p95_ms": 71.7007,
+        "samples_ms": [
+          28.4938,
+          61.6736,
+          71.7007,
+          44.8421,
+          54.3692,
+          62.3994,
+          53.9292
+        ]
+      }
+    },
+    "memory/resources": {
+      "candidate": {
+        "p50_ms": 49.344,
+        "p95_ms": 70.6124,
+        "samples_ms": [
+          47.3869,
+          40.854,
+          49.344,
+          66.0969,
+          70.6124,
+          48.7428,
+          51.0281
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "case": "four_lang",
+      "schema_version": 11,
+      "nodes": [
+        {
+          "id": "k3s-falco",
+          "status": "available",
+          "counts": {
+            "filters": 0,
+            "resources": 18,
+            "stacks": 7,
+            "threads": 9
+          },
+          "pagination_and_owner_scope": true,
+          "original_lime_proofs": {
+            "field_reads_matched": 100,
+            "fields": [
+              "eventfd_ctx.count",
+              "eventfd_ctx.flags",
+              "eventfd_ctx.id",
+              "eventpoll.file",
+              "eventpoll.ovflist",
+              "eventpoll.rbr",
+              "eventpoll.rdllist",
+              "eventpoll.user",
+              "file.f_op",
+              "file.private_data",
+              "pipe_inode_info.files",
+              "pipe_inode_info.head",
+              "pipe_inode_info.max_usage",
+              "pipe_inode_info.readers",
+              "pipe_inode_info.ring_size",
+              "pipe_inode_info.tail",
+              "pipe_inode_info.writers"
+            ]
+          }
+        }
+      ],
+      "db_sha256_before_and_after": "95aa91c2547a6794c2ad0b895382a8b5ba41a34d181442578b28444e60761f3d"
+    },
+    {
+      "case": "rs09",
+      "schema_version": 11,
+      "nodes": [
+        {
+          "id": "k8s-worker1",
+          "status": "available",
+          "counts": {
+            "filters": 1,
+            "resources": 21,
+            "stacks": 14,
+            "threads": 9
+          },
+          "pagination_and_owner_scope": true,
+          "original_lime_proofs": {
+            "field_reads_matched": 69,
+            "fields": [
+              "bpf_prog.len",
+              "bpf_prog.tag",
+              "bpf_prog.type",
+              "eventfd_ctx.count",
+              "eventfd_ctx.flags",
+              "eventfd_ctx.id",
+              "eventpoll.file",
+              "eventpoll.ovflist",
+              "eventpoll.rbr",
+              "eventpoll.rdllist",
+              "eventpoll.user",
+              "file.f_op",
+              "file.private_data",
+              "pipe_inode_info.files",
+              "pipe_inode_info.head",
+              "pipe_inode_info.max_usage",
+              "pipe_inode_info.readers",
+              "pipe_inode_info.ring_size",
+              "pipe_inode_info.tail",
+              "pipe_inode_info.writers",
+              "sk_filter.prog",
+              "sock.sk_filter"
+            ]
+          }
+        }
+      ],
+      "db_sha256_before_and_after": "805aeaf7f60d811944e2583209cfeda9895fc80a196a4349ae2e2360016e5fe5"
+    },
+    {
+      "case": "legacy",
+      "schema_version": 10,
+      "nodes": [
+        {
+          "id": "k3s-falco",
+          "status": "unavailable",
+          "counts": {
+            "filters": 0,
+            "resources": 0,
+            "stacks": 0,
+            "threads": 0
+          }
+        }
+      ],
+      "db_sha256_before_and_after": "2f2a01bdb14182392c37bdb906717aca2f1c526c5fe089a6e0d5a7bf20cbd3bf"
+    },
+    {
+      "case": "cluster",
+      "schema_version": 11,
+      "nodes": [
+        {
+          "id": "k3s-falco",
+          "status": "available",
+          "counts": {
+            "filters": 0,
+            "resources": 12,
+            "stacks": 14,
+            "threads": 6
+          },
+          "contradictory_process_node_rejected": true,
+          "pagination_and_owner_scope": true
+        },
+        {
+          "id": "k3s-worker2",
+          "status": "available",
+          "counts": {
+            "filters": 0,
+            "resources": 9,
+            "stacks": 10,
+            "threads": 6
+          },
+          "contradictory_process_node_rejected": true,
+          "pagination_and_owner_scope": true
+        }
+      ],
+      "db_sha256_before_and_after": "31174d78fed0592323622ff3be72bd4dd877c73c764a6b93e2b02660fcfc6c7e"
+    }
+  ],
+  "interactions": {
+    "four_lang": {
+      "process_id": "process_65055f9e00b0588036ce02f6b3298a7f17abfa4f039cd15779b893b62956a59b",
+      "host_pid": 66882,
+      "pod_uid": "fcd88823-0e25-4f9f-b871-73b492a6c461",
+      "proofs": [
+        {
+          "name": "pipe_inode_info.head",
+          "input": "lime:primary",
+          "value": "1",
+          "bytes": "01000000",
+          "spans": [
+            {
+              "length": 4,
+              "physical_address": "0x0000000102422d10",
+              "relative_offset": 0,
+              "source_offset": 373374960
+            }
+          ],
+          "source_file": "memory.lime",
+          "source_matches": true
+        },
+        {
+          "name": "eventfd_ctx.count",
+          "input": "lime:primary",
+          "value": "0",
+          "bytes": "0000000000000000",
+          "spans": [
+            {
+              "length": 8,
+              "physical_address": "0x00000001041555a0",
+              "relative_offset": 0,
+              "source_offset": 403255008
+            }
+          ],
+          "source_file": "memory.lime",
+          "source_matches": true
+        },
+        {
+          "name": "NT_PRSTATUS.rip",
+          "input": "core:66882:6273968",
+          "value": "4228718",
+          "bytes": "6e86400000000000",
+          "spans": [
+            {
+              "length": 8,
+              "physical_address": null,
+              "relative_offset": 0,
+              "source_offset": 321324
+            }
+          ],
+          "source_file": "66882_6273968.core",
+          "source_matches": true
+        },
+        {
+          "name": "NT_PRSTATUS.rsp",
+          "input": "core:66882:6273968",
+          "value": "140725457579272",
+          "bytes": "08ede832fd7f0000",
+          "spans": [
+            {
+              "length": 8,
+              "physical_address": null,
+              "relative_offset": 0,
+              "source_offset": 321348
+            }
+          ],
+          "source_file": "66882_6273968.core",
+          "source_matches": true
+        }
+      ],
+      "object_disclosure": {
+        "input": "core:66882:6273968",
+        "id": "runtime:core:66882:6273968:object:go:5:f0575df6030",
+        "type": "os.File",
+        "address": "00000f0575df6030"
+      },
+      "fd1": {
+        "objects": 3,
+        "types": [
+          "os.file",
+          "os.File",
+          "os.File"
+        ],
+        "target": "pipe_inode_info",
+        "head": "1",
+        "tail": "1",
+        "ring_size": "16"
+      },
+      "fd6": {
+        "target": "eventfd_ctx",
+        "objects": 0,
+        "values": {
+          "count": "0",
+          "id": "15",
+          "flags": "526336"
+        }
+      },
+      "threads": {
+        "visible": 5,
+        "tid": 66882,
+        "instruction": "0x000000000040866e",
+        "stack": "0x00007ffd32e8ed08",
+        "functions": [],
+        "goroutines": []
+      },
+      "stack": {
+        "goroutine": "1",
+        "top": "runtime.gopark",
+        "count": 5,
+        "visible": 5
+      },
+      "deep_link_matches": true,
+      "inspector_reopens": true
+    },
+    "rs09": {
+      "node": "k8s-worker1",
+      "pid": 2200,
+      "fd": 3,
+      "owner": "kworker/u8:2",
+      "family": "AF_PACKET",
+      "length": 28,
+      "proof": {
+        "name": "bpf_prog.len",
+        "input": "lime:primary",
+        "value": "28",
+        "bytes": "1c000000",
+        "spans": [
+          {
+            "length": 4,
+            "physical_address": "0x000000002db6b00c",
+            "relative_offset": 0,
+            "source_offset": 175320684
+          }
+        ],
+        "source_file": "memory.lime",
+        "source_matches": true
+      },
+      "owner_navigation": true
+    },
+    "legacy": {
+      "case_id": "legacy",
+      "status": "unavailable",
+      "shown": "이 분석 DB에는 이 조회에 필요한 메모리 근거가 없습니다."
+    },
+    "cluster": {
+      "case_id": "cluster",
+      "scoped": [
+        {
+          "node": "k3s-falco",
+          "status": "available",
+          "rows": 0
+        },
+        {
+          "node": "k3s-worker2",
+          "status": "available",
+          "rows": 0
+        }
+      ],
+      "rejected": [
+        {
+          "endpoint": "overview",
+          "kind": "contradictory_node",
+          "status": 404
+        },
+        {
+          "endpoint": "overview",
+          "kind": "unknown_process",
+          "status": 404
+        },
+        {
+          "endpoint": "resources",
+          "kind": "contradictory_node",
+          "status": 404
+        },
+        {
+          "endpoint": "resources",
+          "kind": "unknown_process",
+          "status": 404
+        },
+        {
+          "endpoint": "filters",
+          "kind": "contradictory_node",
+          "status": 404
+        },
+        {
+          "endpoint": "filters",
+          "kind": "unknown_process",
+          "status": 404
+        },
+        {
+          "endpoint": "threads",
+          "kind": "contradictory_node",
+          "status": 404
+        },
+        {
+          "endpoint": "threads",
+          "kind": "unknown_process",
+          "status": 404
+        },
+        {
+          "endpoint": "stacks",
+          "kind": "contradictory_node",
+          "status": 404
+        },
+        {
+          "endpoint": "stacks",
+          "kind": "unknown_process",
+          "status": 404
+        }
+      ]
+    }
+  },
+  "interaction_js_errors": [],
+  "visual": {
+    "demo": {
+      "exact": 12,
+      "pages": [
+        {
+          "device": "desktop",
+          "route": "workload",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "cfg",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "network",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "indicators",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "workload",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "cfg",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "network",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "indicators",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "workload",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "cfg",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "network",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "indicators",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        }
+      ]
+    },
+    "live": {
+      "exact": 5,
+      "pages": [
+        {
+          "device": "desktop",
+          "route": "workload",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 31605,
+          "percent": 2.4386574074074074,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "cfg",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "network",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 2298,
+          "percent": 0.17731481481481481,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "desktop",
+          "route": "indicators",
+          "size": [
+            1440,
+            900
+          ],
+          "different_pixels": 1,
+          "percent": 7.716049382716049e-05,
+          "regions": {
+            ".sidebar": {
+              "pixels": 146700,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 57465,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "workload",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 34540,
+          "percent": 4.391988118489583,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "cfg",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "network",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 2298,
+          "percent": 0.292205810546875,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "compact",
+          "route": "indicators",
+          "size": [
+            1024,
+            768
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 110592,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 39600,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "workload",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 34711,
+          "percent": 10.545327500303804,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "cfg",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "network",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 2298,
+          "percent": 0.6981407218374043,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        },
+        {
+          "device": "mobile",
+          "route": "indicators",
+          "size": [
+            390,
+            844
+          ],
+          "different_pixels": 0,
+          "percent": 0.0,
+          "regions": {
+            ".sidebar": {
+              "pixels": 33150,
+              "different": 0
+            },
+            ".topbar": {
+              "pixels": 12480,
+              "different": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

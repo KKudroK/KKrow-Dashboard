@@ -63,11 +63,15 @@ pub struct Filters {
     pub socket_group: Option<String>,
     pub view: Option<String>,
     pub status: Option<String>,
+    pub fd: Option<i64>,
+    pub goroutine_id: Option<String>,
+    pub go_linked: Option<bool>,
 }
 
 impl Filters {
     pub fn validate(&self) -> Result<(), ApiError> {
-        if !(1..=200).contains(&self.limit.unwrap_or(50))
+        if self.fd.is_some_and(|n| n < 0)
+            || !(1..=200).contains(&self.limit.unwrap_or(50))
             || self.offset.unwrap_or(0) > i32::MAX as usize
             || [
                 &self.node,
@@ -82,6 +86,7 @@ impl Filters {
                 &self.socket_group,
                 &self.view,
                 &self.status,
+                &self.goroutine_id,
             ]
             .into_iter()
             .flatten()
@@ -401,6 +406,11 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     };
     let api = Router::new()
         .route("/case", list(repository::case))
+        .route("/memory/overview", list(crate::memory::overview))
+        .route("/memory/resources", list(crate::memory::resources))
+        .route("/memory/filters", list(crate::memory::filters))
+        .route("/memory/threads", list(crate::memory::threads))
+        .route("/memory/stacks", list(crate::memory::stacks))
         .route("/workloads", list(repository::workloads))
         .route("/processes", list(repository::processes))
         .route("/processes/{id}", detail(repository::process))

@@ -3,9 +3,10 @@ import { ArrowRight, ChevronRight, Database } from 'lucide-react';
 import { Empty, Facts, Metrics, PanelHead, Title, go, href, type Fact } from '../ui';
 import { usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type ApiQuery, type LiveScreenProps } from './api';
 import NodeFilter from './NodeFilter';
+import PacketFilters from './PacketFilters';
 import type {
   NetworkEvidence, NetworkEvidencePage, NetworkKind,
-  NetworkPeer, NetworkPeerServiceKind, NetworkScope, NetworkSummary, Page, RouteParams, SocketDistribution, SocketGroup, TcpQueue, TcpQueueBytes, TcpQueuePage, UrlParams
+  FilterEvidence, MemoryPage, NetworkPeer, NetworkPeerServiceKind, NetworkScope, NetworkSummary, Page, RouteParams, SocketDistribution, SocketGroup, TcpQueue, TcpQueueBytes, TcpQueuePage, UrlParams
 } from './contracts';
 import '../Network.css';
 
@@ -451,8 +452,9 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
 
 export default function Network({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
-  const queueView = params.tab === 'queues';
-  const evidenceView = queueView || params.view === 'evidence' || Boolean(params.evidence_id) || (params.tab === 'evidence' && !params.peer_id);
+  const packetView = params.view === 'packet-filters';
+  const queueView = !packetView && params.tab === 'queues';
+  const evidenceView = packetView || queueView || params.view === 'evidence' || Boolean(params.evidence_id) || (params.tab === 'evidence' && !params.peer_id);
   const peerView = Boolean(params.peer_id) && !evidenceView;
   const overview = !evidenceView && !peerView;
   const kind = kinds.find(([key]) => key === params.kind)?.[0] ||
@@ -463,10 +465,11 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
   const selectedGroup = category === 'all-sockets' ? socketGroups.find(([key]) => key === params.socket_group) : undefined;
   const filters = { node: params.node, pod_uid: params.pod_uid, process_id: params.process_id };
   const link: Link = changes => href('network', { ...params, ...changes });
-  const statistics = link({ view: null, tab: null, peer_id: null, peer_address: null, evidence_id: null, queue_socket: null, socket_group: null, page: null });
+  const statistics = link({ view: null, tab: null, peer_id: null, peer_address: null, evidence_id: null, queue_socket: null, socket_group: null, filter_row: null, page: null });
+  const packetLink = href('network', { ...filters, view: 'packet-filters' });
   const evidenceLink = link({ view: 'evidence', tab: 'evidence', kind: overview && scope ? 'all-sockets' : 'socket',
     evidence_id: null, queue_socket: null, page: null });
-  const summary = useApi<NetworkSummary>(peerView || queueView ? null : '/network/summary', filters);
+  const summary = useApi<NetworkSummary>(peerView || queueView || packetView ? null : '/network/summary', filters);
   const peers = useApi<Page<NetworkPeer>>(overview ? '/network/peers' : null, {
     ...filters, limit: 5, offset: (page - 1) * 5, scope
   });
@@ -475,41 +478,46 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
   const queues = useApi<TcpQueuePage>(queueView ? '/network/tcp-queues' : null, {
     ...recordFilters, socket_evidence_id: params.queue_socket, offset: params.queue_socket ? 0 : recordFilters.offset
   });
-  const records = useApi<NetworkEvidencePage>(overview || queueView ? null : '/network/evidence', {
+  const packets = useApi<MemoryPage<FilterEvidence>>(packetView ? '/memory/filters' : null, {
+    ...filters, limit: recordPageSize, offset: (page - 1) * recordPageSize
+  });
+  const records = useApi<NetworkEvidencePage>(overview || queueView || packetView ? null : '/network/evidence', {
     ...recordFilters, kind: peerView ? 'socket' : kind, socket_group: selectedGroup?.[0],
     protocol: !peerView && kind === 'socket' && category !== 'all-sockets' ? 'tcp' : undefined
   });
   const selected = params.evidence_id ? records.data?.items.find(row => row.evidence_id === params.evidence_id) : records.data?.items[0];
   const recordId = params.evidence_id || selected?.evidence_id;
-  const detail = useApi<NetworkEvidence>(evidenceView && !queueView && recordId ? '/network/evidence/' + encodeURIComponent(recordId) : null);
-  if (useScreenPreparation(onPrepared, summary, peers, queues, records, detail)) return null;
+  const detail = useApi<NetworkEvidence>(evidenceView && !queueView && !packetView && recordId ? '/network/evidence/' + encodeURIComponent(recordId) : null);
+  if (useScreenPreparation(onPrepared, summary, peers, queues, records, detail, packets)) return null;
   const nodeFilter = <NodeFilter nodes={activeCase.nodes} selected={params.node} onChange={node => go('network', {
-    ...params, node, pod_uid: null, process_id: null, page: null, evidence_id: null, queue_socket: null
+    ...params, node, pod_uid: null, process_id: null, page: null, evidence_id: null, queue_socket: null, filter_row: null
   })}/>;
   const evidenceTabs: [NetworkKind | 'queues', string][] = [
     ['socket', 'Sockets'], ['queues', 'TCP Queues'], ['arp', 'ARP'],
     ['session', 'HTTP / TLS'], ['control_socket', 'Unix / CRI'], ['pod_relation', 'Pod Diff']
   ];
   const recordControls = <div className="live-actions live-network-filters">{nodeFilter}
-    {params.peer_id && <a className="btn" href={link({ view: null, tab: 'evidence', kind: 'socket', page: !queueView && kind === 'socket' ? params.page : null, evidence_id: null, queue_socket: null })}>연결 소켓</a>}
-    {scope && <a className="btn" href={link({ scope: null, page: null, evidence_id: null, queue_socket: null })}>통신 범위 해제</a>}
-    {selectedGroup && <a className="btn" href={link({ socket_group: null, page: null, evidence_id: null, queue_socket: null })}>소켓 유형 해제</a>}
-    {params.pod_uid && <a className="btn" href={link({ pod_uid: null, page: null, evidence_id: null, queue_socket: null })}>Pod 필터 해제</a>}
-    {params.process_id && <a className="btn" href={link({ process_id: null, page: null, evidence_id: null, queue_socket: null })}>프로세스 필터 해제</a>}
+    {!packetView && params.peer_id && <a className="btn" href={link({ view: null, tab: 'evidence', kind: 'socket', page: !queueView && kind === 'socket' ? params.page : null, evidence_id: null, queue_socket: null })}>연결 소켓</a>}
+    {!packetView && scope && <a className="btn" href={link({ scope: null, page: null, evidence_id: null, queue_socket: null })}>통신 범위 해제</a>}
+    {!packetView && selectedGroup && <a className="btn" href={link({ socket_group: null, page: null, evidence_id: null, queue_socket: null })}>소켓 유형 해제</a>}
+    {params.pod_uid && <a className="btn" href={link({ pod_uid: null, page: null, evidence_id: null, queue_socket: null, filter_row: null })}>Pod 필터 해제</a>}
+    {params.process_id && <a className="btn" href={link({ process_id: null, page: null, evidence_id: null, queue_socket: null, filter_row: null })}>프로세스 필터 해제</a>}
   </div>;
   return <div className="network-screen live-screen">
     <Title sub={params.process_id ? '선택한 프로세스의 통신 근거' : undefined}
       end={evidenceView ? <nav className="tabs network-tabs" aria-label="Evidence 분석 탭">
         <a href={statistics}>Overview</a>
         {evidenceTabs.filter(([key]) => !params.peer_id || key !== 'control_socket').map(([key, label]) => {
-          const active = key === 'queues' ? queueView : !queueView && (key === kind || (key === 'socket' && Boolean(category)));
+          const active = !packetView && (key === 'queues' ? queueView : !queueView && (key === kind || (key === 'socket' && Boolean(category))));
           return <a key={key} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}
             href={link({ view: 'evidence', tab: key === 'queues' ? 'queues' : 'evidence',
-              kind: key === 'queues' ? null : key, socket_group: null, page: null, evidence_id: null, queue_socket: null })}>{label}</a>;
+              kind: key === 'queues' ? null : key, socket_group: null, page: null, evidence_id: null, queue_socket: null, filter_row: null })}>{label}</a>;
         })}
+        <a href={packetLink} className={packetView ? 'active' : undefined} aria-current={packetView ? 'page' : undefined}>패킷 필터</a>
       </nav> : <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
         {peerView && <a className="btn" href={statistics}>통계로 돌아가기</a>}
         {overview && params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}
+        {overview && <a className="btn" href={packetLink}>패킷 필터</a>}
         <a className="btn" href={evidenceLink}>Evidence</a>
       </div>}>Network</Title>
     {overview ? <>
@@ -518,7 +526,8 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
         <PodDistribution query={summary} params={params} scope={scope} link={link}/>
         <PeerList query={peers} link={link} page={page}/>
       </div>
-    </> : peerView ? <PeerSockets query={records} params={params} link={link} page={page} caseId={activeCase.case_id}/>
+    </> : packetView ? <PacketFilters query={packets} params={params} link={link} page={page} activeCase={activeCase} controls={recordControls}/>
+      : peerView ? <PeerSockets query={records} params={params} link={link} page={page} caseId={activeCase.case_id}/>
       : queueView ? <TcpQueues query={queues} params={params} link={link} page={page} caseId={activeCase.case_id} filters={recordControls}/> : <>
       <QueryState query={summary}>{data => <Metrics items={[
         selectedGroup ? [selectedGroup[1], data.socket_groups[selectedGroup[0]]] :

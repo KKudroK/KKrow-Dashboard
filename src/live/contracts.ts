@@ -18,6 +18,84 @@ export interface Availability {
   reason: string | null;
 }
 
+export type MemoryStatus = 'available' | 'partial' | 'unavailable';
+export type MemoryPage<T> = Page<T> & { status: MemoryStatus };
+export interface MemoryOverview extends CaseRef {
+  status: MemoryStatus;
+  counts: { resources: number; filters: number; threads: number; stacks?: number };
+}
+export interface MemoryOwner {
+  node_id: string;
+  node_name: string;
+  process_id: string | null;
+  process_key: string | null;
+  host_pid: number | null;
+  comm: string | null;
+  pod_uid: string | null;
+}
+export interface MemoryField {
+  input_id: string;
+  type: string;
+  member: string;
+  status: string;
+  value: string | number | null;
+  bytes_hex: string | null;
+  address: string | null;
+  bit_width?: number | null;
+  more_spans?: boolean;
+  spans: { source_offset: number; physical_address?: string | null; length: number }[];
+}
+export interface ResourceEvidence extends MemoryOwner {
+  input_id: string;
+  fd_row_id?: number;
+  fd: number;
+  path: string | null;
+  file_address?: string | null;
+  target_type: string | null;
+  target_address: string | null;
+  f_op_symbol: string | null;
+  status: string;
+  go_objects: { object_id: string; type_name: string | null; address: string | null }[];
+  go_object_count: number;
+  fields: MemoryField[];
+}
+export interface ThreadEvidence extends MemoryOwner {
+  input_id: string;
+  note_id: string | number;
+  tid: number;
+  instruction_address: string | null;
+  stack_address: string | null;
+  functions: string[];
+  goroutines: string[];
+  fields: MemoryField[];
+}
+export interface StackEvidence extends MemoryOwner {
+  input_id?: string;
+  goroutine_id: string;
+  status: string | null;
+  wait_reason: string | null;
+  top_function: string | null;
+  top_pc: string | null;
+  stack_low: string | null;
+  stack_high: string | null;
+  frame_count: number | null;
+  frames_status: MemoryStatus;
+  frame_record_id?: string | null;
+  frames: { name: string | null; address: string | null; status?: string | null }[];
+}
+export interface FilterEvidence extends MemoryOwner {
+  fd: number | null;
+  fd_row_id: number | null;
+  file_address: string | null;
+  socket_address: string;
+  family: string | null;
+  filter_address: string | null;
+  program_address: string | null;
+  program_length: number | null;
+  status: string;
+  fields: MemoryField[];
+}
+
 export interface CaseSummary extends CaseRef {
   overall_status: string;
   schema_version: number;

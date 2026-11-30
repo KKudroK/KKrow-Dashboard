@@ -1,7 +1,9 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Facts, Metrics, PanelHead, Title, Empty, go, href } from '../ui';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type LiveScreenProps } from './api';
-import type { Container, Page, Process, RouteParams, Workload as WorkloadRow } from './contracts';
+import type { CaseSummary, Container, MemoryOverview, MemoryPage, Page, Process, ResourceEvidence, RouteParams, Workload as WorkloadRow } from './contracts';
+import { sameCase } from './MemoryEvidence';
+import WorkloadMemory from './WorkloadMemory';
 import NodeFilter from './NodeFilter';
 import podIcon from '../assets/workload/pod.png';
 import processIcon from '../assets/workload/process.png';
@@ -155,6 +157,20 @@ function IdentityValue({ name, label, value }: { name: string; label: string; va
   return <span className="workload-identity">{name}{value && <small>{label} {value}</small>}</span>;
 }
 
+function WorkloadSources({ node, activeCase }: { node?: string; activeCase: CaseSummary }) {
+  const files = useApi<MemoryPage<ResourceEvidence>>('/memory/resources', { node, go_linked: true, limit: 1, offset: 0 });
+  const counts = useApi<MemoryOverview>('/memory/overview', { node });
+  const file = files.data && sameCase(files.data, activeCase) && files.data.status !== 'unavailable'
+    ? files.data.items.find(row => row.process_id && row.go_object_count > 0) : undefined;
+  const filters = counts.data && sameCase(counts.data, activeCase) && counts.data.status !== 'unavailable' && counts.data.counts.filters;
+  if (!file && !filters) return null;
+  return <nav className="memory-shortcuts" aria-label="관측된 메모리 근거">
+    {file && <a href={href('workload', { process_id: file.process_id, evidence: 'resources', fd: file.fd })}>
+      Go 객체 연결 · {file.comm} · FD {file.fd}</a>}
+    {Boolean(filters) && <a href={href('network', { view: 'packet-filters', node })}>패킷 필터 연결 {filters}건</a>}
+  </nav>;
+}
+
 function ProcessDetails({ process: p }: { process: Process }) {
   return <div className="detail-body">
     <h3>{p.comm}</h3><p className="muted">PID {p.host_pid}</p>
@@ -164,8 +180,9 @@ function ProcessDetails({ process: p }: { process: Process }) {
       p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인'],
       ['매칭 상태', shown(p.match_status)]
     ]}/>
-    <div className="bottom-actions" role="group" aria-label="프로세스 관련 화면">
-      <a className="btn primary" href={href('network', { process_id: p.id })}>Network 열기</a>
+    <div className="bottom-actions memory-actions" role="group" aria-label="프로세스 관련 화면">
+      <a className="btn primary" href={href('workload', { process_id: p.id, evidence: 'resources' })}>메모리 근거 보기</a>
+      <a className="btn" href={href('network', { process_id: p.id })}>Network 열기</a>
       {p.target_id && (p.cfg_units ?? 0) > 0 && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>}
     </div>
   </div>;
@@ -195,6 +212,10 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
   const selectedProcess = processId ? processes.find(item => item.id === processId) : processes[0];
   const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && workloads.data
     ? fromProcess : undefined;
+  const evidenceProcess = selectedProcess || standaloneProcess;
+  if (evidenceProcess && ['resources', 'execution', 'stacks'].includes(params.evidence || '')) {
+    return <WorkloadMemory process={evidenceProcess} params={params} activeCase={activeCase}/>;
+  }
   const trail = [pod && podLabel(pod), container && containerLabel(container), selectedProcess?.comm].filter(Boolean).join(' / ');
   const workloadContext = pod ? (pod.node_name || '노드 소속 미확인') + ' / namespace: ' + (pod.namespace || '미확인') :
     activeCase.nodes.find(item => item.id === node)?.name;
@@ -244,7 +265,7 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
                 id: item.id, title: item.comm, sub: 'PID ' + item.host_pid,
                 selected: item.id === selectedProcess?.id, to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
               }))}/>
-            <footer className="trail"><span title={trail}>{trail}</span></footer>
+            <footer className="trail memory-trail"><span title={trail}>{trail}</span><WorkloadSources node={params.node} activeCase={activeCase}/></footer>
             {data.total > data.limit && <PageNav data={data} page={page} go={page => go('workload', { node: params.node, page })}/>}
           </>;
         }}</QueryState>

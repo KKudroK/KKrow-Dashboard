@@ -1,6 +1,7 @@
 mod bootstrap;
 mod config;
 mod ioc_reader;
+mod memory;
 mod network;
 mod repository;
 mod routes;

@@ -1,0 +1,98 @@
+import type { ReactNode } from 'react';
+import { Database } from 'lucide-react';
+import { Empty, PanelHead } from '../ui';
+import { PageNav, QueryState, type ApiQuery } from './api';
+import type { CaseRef, MemoryField, MemoryPage } from './contracts';
+
+export const memoryPageSize = 8;
+
+export function address(value?: string | null) {
+  if (!value) return '—';
+  return /^[\da-f]+$/i.test(value) ? '0x' + value : value;
+}
+
+export function sameCase(result: CaseRef, active: CaseRef) {
+  return result.case_id === active.case_id && result.run_id === active.run_id;
+}
+
+const states: Record<string, string> = {
+  typed_private_data: '커널 자원 확인', file_observed: '파일 확인', ambiguous_fd: 'FD 소유 관계 미확정',
+  observed: '관측됨', read: '읽음', unsupported: '해석 미지원', read_failed: '읽기 실패',
+  partial: '일부 확인', unavailable: '근거 없음', not_captured: '미수집', missing_field: '필드 없음'
+};
+export function observation(value?: string | null) {
+  return value ? states[value] || value : '미확인';
+}
+
+export function FieldProofs({ fields }: { fields: MemoryField[] }) {
+  if (!fields.length) return <p className="memory-note">저장된 필드 읽기 근거가 없습니다.</p>;
+  return <section className="memory-section" aria-label="메모리 필드와 바이트">
+    <h3>필드와 원본 바이트</h3>
+    {fields.map((field, index) => <details className="memory-proof" key={[field.type, field.member, field.address, index].join('/')}>
+      <summary>
+        <span><code>{field.type}.{field.member}</code><small>{field.value == null ? observation(field.status) : String(field.value)}</small></span>
+        <span className="memory-proof-toggle">원본 바이트</span>
+      </summary>
+      <div className="memory-proof-body">
+        <dl>
+          <div><dt>입력</dt><dd>{field.input_id}</dd></div>
+          <div><dt>읽기 상태</dt><dd>{observation(field.status)}</dd></div>
+          {field.bit_width != null && <div><dt>필드 크기</dt><dd>{field.bit_width}비트</dd></div>}
+          {field.address && <div><dt>필드 주소</dt><dd>{address(field.address)}</dd></div>}
+          <div><dt>원본 바이트</dt><dd><code>{field.bytes_hex?.match(/.{1,2}/g)?.join(' ') || '저장된 바이트 없음'}</code></dd></div>
+        </dl>
+        {field.spans.length > 0 && <ul className="memory-spans">{field.spans.map((span, i) => <li key={i}>
+          파일 오프셋 <b>{span.source_offset}</b> · {span.length} B
+          {span.physical_address && <> · 물리 주소 <code>{address(span.physical_address)}</code></>}
+        </li>)}</ul>}
+        {field.more_spans && <small>앞의 {field.spans.length}개 구간을 표시합니다.</small>}
+      </div>
+    </details>)}
+  </section>;
+}
+
+export type MemoryColumn<T> = { label: string; cell: (row: T) => ReactNode };
+
+export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page, changePage, columns,
+  identify, selectedId, preferred, select, render, detailTitle, empty }: {
+  title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; activeCase: CaseRef;
+  page: number; changePage: (page: number) => void; columns: MemoryColumn<T>[];
+  identify: (row: T) => string; selectedId?: string; preferred?: (row: T) => boolean; select: (row: T) => string;
+  render: (row: T) => ReactNode; detailTitle: string; empty: string;
+}) {
+  const data = query.data && sameCase(query.data, activeCase) ? query.data : undefined;
+  const selected = selectedId === undefined ? (preferred && data?.items.find(preferred)) || data?.items[0]
+    : data?.items.find(row => identify(row) === selectedId);
+  return <div className="network-evidence-grid memory-grid">
+    <section className="panel">
+      <PanelHead title={title} sub={sub} end={controls}/>
+      {query.loading && <p className="live-state" role="status">근거를 불러오는 중입니다.</p>}
+      <QueryState query={query}>{result => {
+        if (!data) return <Empty>현재 분석과 조회 결과가 일치하지 않습니다.</Empty>;
+        if (result.status === 'unavailable') return <Empty>이 분석 DB에는 이 조회에 필요한 메모리 근거가 없습니다.</Empty>;
+        return <>
+          {result.status === 'partial' && <p className="memory-note">일부 입력에서만 근거를 조회할 수 있습니다.</p>}
+          {result.items.length ? <div className="network-records"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
+            <table className="network-record-table"><thead><tr>{columns.map(column =>
+              <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
+              <tbody>{result.items.map(row => {
+                const key = identify(row), active = row === selected;
+                return <tr key={key} className={active ? 'network-selected' : undefined}>
+                  {columns.map((column, i) => <td key={column.label}>{i === 0
+                    ? <a href={select(row)} aria-current={active ? 'true' : undefined}>{column.cell(row)}</a> : column.cell(row)}</td>)}
+                </tr>;
+              })}</tbody>
+            </table>
+          </div></div> : <Empty>{empty}</Empty>}
+          {result.total > result.limit && <PageNav data={result} page={page} go={changePage}/>}
+        </>;
+      }}</QueryState>
+      <footer className="network-card-source"><Database size={15} aria-hidden="true"/>{activeCase.case_id} / analysis.db</footer>
+    </section>
+    <section className="panel">
+      <PanelHead title={detailTitle}/>
+      {selected ? <div className="memory-detail" key={identify(selected)}>{render(selected)}</div>
+        : <Empty>{selectedId !== undefined && data ? '현재 조회 범위에서 선택한 기록을 찾을 수 없습니다.' : '표시할 상세 기록이 없습니다.'}</Empty>}
+    </section>
+  </div>;
+}
