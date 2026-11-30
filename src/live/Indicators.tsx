@@ -4,6 +4,8 @@ import { Empty, Facts, Metrics, PanelHead, Title, go, href } from '../ui';
 import { EngineBar, OutcomeCounts } from '../IndicatorDetails';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type LiveScreenProps } from './api';
 import type { Indicator, IndicatorActivity, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams } from './contracts';
+import FilterMenu from './FilterMenu';
+import VirusTotalSettings from './VirusTotalSettings';
 import '../Indicators.css';
 import '../IndicatorDetails.css';
 
@@ -11,7 +13,10 @@ const statuses: Record<LookupStatus, string> = {
   not_started: '미조회', pending: '대기', running: '조회 중', completed: '완료', retry_wait: '재시도 대기',
   rate_limited: '조회 한도', configuration_error: '설정 오류', failed: '실패', local_only: '로컬 전용', excluded: '제외'
 };
+const indicatorStatuses: LookupStatus[] = ['not_started', 'completed', 'local_only', 'excluded'];
+const activityStatuses: LookupStatus[] = ['pending', 'running', 'completed', 'retry_wait', 'rate_limited', 'configuration_error', 'failed'];
 const kinds: [Indicator['kind'], string][] = [['ip', 'IP'], ['domain', 'DOMAIN'], ['sha256', 'SHA-256'], ['url', 'URL']];
+const kindOptions = kinds.map(([id, name]) => ({ id, name }));
 const kindLabel = (kind: Indicator['kind']) => kinds.find(([key]) => key === kind)?.[1] || kind;
 type Link = (changes: RouteParams) => string;
 
@@ -180,10 +185,12 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const activity = params.view === 'activity';
   const full = Boolean(params.indicator_id && (params.view === 'detail' || params.view === 'file'));
-  const filtered = Boolean(params.kind || params.status);
+  const allowedStatuses = activity ? activityStatuses : indicatorStatuses;
+  const status = allowedStatuses.find(value => value === params.status);
+  const filtered = Boolean(params.kind || status);
   const refreshMs = onPrepared ? 0 : 5000;
   const list = useApi<IndicatorPage>(full ? null : '/indicators', {
-    view: activity ? 'activity' : 'list', kind: params.kind, status: params.status,
+    view: activity ? 'activity' : 'list', kind: params.kind, status,
     limit: pageSize, offset: (page - 1) * pageSize
   }, refreshMs);
   const totals = useApi<IndicatorPage>(!full && (activity || filtered) ? '/indicators' : null, { limit: 1 }, refreshMs);
@@ -195,16 +202,17 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   const detail = useApi<IndicatorDetail>(!activity && id ? '/indicators/' + encodeURIComponent(id) : null, {}, refreshMs);
   if (useScreenPreparation(onPrepared, list, totals, detail)) return null;
   const link: Link = changes => href('indicators', { ...params, ...changes });
-  const overview = link({ view: null, from: null, finding_id: null, page: null });
+  const overview = link({ view: null, from: null, finding_id: null, page: null, status: null });
   const detailLink = link({ view: 'detail', indicator_id: id, finding_id: null });
   const updateFilter = (changes: RouteParams) => go('indicators', { ...params, ...changes, page: null, indicator_id: null });
+  const availableStatuses = list.data?.available_statuses ?? [];
+  const statusOptions = allowedStatuses.filter(value => activity || value === status || availableStatuses.includes(value));
+  const showStatus = activity || Boolean(status) || (availableStatuses.length > 1 && statusOptions.length > 0);
   const filters = <div className="live-actions live-indicator-filters">
-    <label className="live-filter">유형<select value={params.kind || ''} onChange={e => updateFilter({ kind: e.target.value })}>
-      <option value="">전체</option>{kinds.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label>
-    <label className="live-filter">상태<select value={params.status || ''} onChange={e => updateFilter({ status: e.target.value })}>
-      <option value="">전체</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label>
+    <FilterMenu name="유형" options={kindOptions} selected={params.kind}
+      onChange={kind => updateFilter({ kind, status: activity ? status : null })}/>
+    {showStatus && <FilterMenu name="상태" options={statusOptions.map(id => ({ id, name: statuses[id] }))}
+      selected={status} onChange={status => updateFilter({ status })}/>}
   </div>;
   const pager = list.data && list.data.total > list.data.limit && <PageNav page={page} data={list.data}
     go={next => go('indicators', { ...params, page: next, indicator_id: null })}/>;
@@ -247,8 +255,27 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   }
 
   const workloadAvailable = indicators.some(row => row.workload_count != null);
+  const showEmptyOverview = !filtered && page === 1 && !params.indicator_id &&
+    list.data?.total === 0 && summary?.jobs?.targets === 0 && list.data.feature?.available !== false;
   return <div className="indicators-screen live-screen">
-    <Title end={<a className="btn" href={link({ view: 'activity', page: null, indicator_id: null })}>조회 현황</a>}>Indicators</Title>
+    <Title end={<a className="btn" href={link({ view: 'activity', page: null, indicator_id: null, status: null })}>조회 현황</a>}>Indicators</Title>
+    <VirusTotalSettings targetCount={summary?.jobs?.targets} compact={showEmptyOverview}/>
+    {showEmptyOverview ? <>
+      <div className="indicators-zero-summary">
+        <Metrics items={[
+          ['자동 조회 대상', '0'], ['조회 완료', '0 / 0'], ['악성 또는 의심', '판정 없음']
+        ]}/>
+      </div>
+      <section className="panel indicators-zero-panel">
+        <PanelHead title="VirusTotal 지표" end={<small>0개</small>}/>
+        <div className="indicators-zero-body">
+          <Empty>조회할 외부 지표가 없습니다</Empty>
+          <p>내부 IP는 이 목록에서 제외합니다.<br/>통신 기록은 Network에서 확인할 수 있습니다.</p>
+          <a className="text-link indicators-zero-link" href={href('network')}>Network에서 보기</a>
+        </div>
+        <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>
+      </section>
+    </> : <>
     <Metrics items={[
       ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
       ['자동 조회 대상', shown(summary?.jobs?.targets)],
@@ -289,5 +316,6 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
         <QueryState query={detail}>{item => <SelectedIndicator item={item} link={link}/>}</QueryState>
       </section>
     </div>
+    </>}
   </div>;
 }

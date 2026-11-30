@@ -3,16 +3,17 @@ use crate::{
     config::Config,
     ioc_reader, network,
     repository::{self, Catalog},
+    vt_control::WorkerControl,
 };
 use axum::{
     extract::{
-        rejection::{PathRejection, QueryRejection},
-        Path, Query, Request, State,
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+        DefaultBodyLimit, Json, Path, Query, Request, State,
     },
     http::{header, Method, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,7 @@ struct App {
     config: Arc<Config>,
     reads: Arc<Semaphore>,
     startup: Option<Arc<str>>,
+    worker: Arc<WorkerControl>,
 }
 
 #[derive(Debug)]
@@ -58,6 +60,7 @@ pub struct Filters {
     pub socket_evidence_id: Option<String>,
     pub kind: Option<String>,
     pub scope: Option<String>,
+    pub socket_group: Option<String>,
     pub view: Option<String>,
     pub status: Option<String>,
 }
@@ -76,6 +79,7 @@ impl Filters {
                 &self.socket_evidence_id,
                 &self.kind,
                 &self.scope,
+                &self.socket_group,
                 &self.view,
                 &self.status,
             ]
@@ -154,7 +158,12 @@ fn run(
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let catalog = Catalog::open(&config)?;
-                response_body(&case_response(&catalog, &filters, id.as_deref(), operation)?)
+                response_body(&case_response(
+                    &catalog,
+                    &filters,
+                    id.as_deref(),
+                    operation,
+                )?)
             })
             .await?
         }
@@ -254,9 +263,21 @@ fn local_host_required(app: &App) -> Response {
 }
 
 async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
+    let key_write = request.method() == Method::POST
+        && matches!(
+            request.uri().path(),
+            "/virustotal/key" | "/api/v1/virustotal/key"
+        );
     let response = if !is_local(&request) {
         local_host_required(&app)
-    } else if request.method() == Method::GET {
+    } else if key_write && !same_origin(&request) {
+        reply(
+            &app,
+            StatusCode::FORBIDDEN,
+            "origin_required",
+            "Use this Dashboard page to save the key.",
+        )
+    } else if request.method() == Method::GET || key_write {
         next.run(request).await
     } else {
         let mut response = reply(
@@ -267,10 +288,69 @@ async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Res
         );
         response
             .headers_mut()
-            .insert(header::ALLOW, "GET".parse().unwrap());
+            .insert(header::ALLOW, "GET, POST".parse().unwrap());
         response
     };
     private_response(response)
+}
+
+fn same_origin(request: &Request) -> bool {
+    let Some(host) = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        == Some(format!("http://{host}").as_str())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VirusTotalKey {
+    key: String,
+}
+
+async fn save_virustotal_key(
+    State(app): State<App>,
+    payload: Result<Json<VirusTotalKey>, JsonRejection>,
+) -> Response {
+    let Ok(Json(payload)) = payload else {
+        return reply(
+            &app,
+            StatusCode::BAD_REQUEST,
+            "invalid_key",
+            "Enter a valid API key.",
+        );
+    };
+    if payload.key.trim().is_empty()
+        || payload.key.len() > 256
+        || !payload.key.is_ascii()
+        || payload.key.chars().any(char::is_control)
+    {
+        return reply(
+            &app,
+            StatusCode::BAD_REQUEST,
+            "invalid_key",
+            "Enter a valid API key.",
+        );
+    }
+    match app.worker.save_and_start(&payload.key) {
+        Ok(()) => axum::Json(app.worker.status()).into_response(),
+        Err(error) => {
+            eprintln!("VirusTotal setup failed: {error:#}");
+            reply(
+                &app,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "setup_failed",
+                "Could not save the key or start IoC Worker.",
+            )
+        }
+    }
 }
 
 fn private_response(mut response: Response) -> Response {
@@ -312,10 +392,12 @@ async fn not_found(State(app): State<App>) -> Response {
 
 pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     let gui_dir = config.gui_dir.clone();
+    let worker = Arc::new(WorkerControl::new(config.clone()));
     let app = App {
         config,
         reads: Arc::new(Semaphore::new(6)),
         startup: startup.map(Arc::from),
+        worker,
     };
     let api = Router::new()
         .route("/case", list(repository::case))
@@ -331,6 +413,14 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
         .route("/network/evidence/{id}", detail(network::evidence))
         .route("/indicators", list(ioc_reader::indicators))
         .route("/indicators/{id}", detail(ioc_reader::indicators))
+        .route(
+            "/virustotal/status",
+            get(|State(app): State<App>| async move { axum::Json(app.worker.status()) }),
+        )
+        .route(
+            "/virustotal/key",
+            post(save_virustotal_key).layer(DefaultBodyLimit::max(1024)),
+        )
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), api_policy))
         .with_state(app.clone());

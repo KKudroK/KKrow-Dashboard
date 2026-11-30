@@ -2,9 +2,9 @@
 
 ## 결정된 범위
 
-이 문서는 CLI가 이미 만든 분석 결과를 GUI에서 읽는 계약이다. KernelDump와 PodDump가 수집하고 rrudrok CLI가 분석한다. Dashboard API는 완료된 결과를 조회해 JSON으로 바꾼다. 브라우저의 분석 시작, 덤프 수집, 보고서 생성, VirusTotal 재조회 명령은 포함하지 않는다. HTTP API는 GET만 제공한다. MITRE ATT&CK 화면과 경로도 포함하지 않는다.
+이 문서는 CLI가 이미 만든 분석 결과를 GUI에서 읽는 계약이다. KernelDump와 PodDump가 수집하고 rrudrok CLI가 분석한다. Dashboard API는 완료된 결과를 조회해 JSON으로 바꾼다. 브라우저의 분석 시작, 덤프 수집, 보고서 생성, VirusTotal 재조회 명령은 포함하지 않는다. 증거 조회 API는 GET이며, VirusTotal 키 등록과 Worker 실행은 별도 로컬 POST 경로에서만 허용한다. MITRE ATT&CK 화면과 경로도 포함하지 않는다.
 
-GUI 설계의 기술 선택에 맞춰 백엔드는 Rust, Axum, Serde를 사용하고 rrudrok-storage의 AnalysisReader를 호출한다. 백엔드는 AnalysisReader::open_for_dashboard로 완료된 조회 뷰만 연다. IoC Worker는 별도 프로세스로 analysis.db에서 후보를 읽고 ioc.db에 작업과 평판을 기록한다. Dashboard API는 VirusTotal과 통신하지 않는다.
+GUI 설계의 기술 선택에 맞춰 백엔드는 Rust, Axum, Serde를 사용하고 rrudrok-storage의 AnalysisReader를 호출한다. 백엔드는 AnalysisReader::open_for_dashboard로 완료된 조회 뷰만 연다. IoC Worker는 별도 프로세스로 analysis.db에서 후보를 읽고 ioc.db에 작업과 평판을 기록한다. Dashboard API는 키를 로컬에서 저장하고 Worker를 시작하지만 VirusTotal과 직접 통신하지 않는다.
 
     KernelDump / PodDump → rrudrok CLI → 완료된 analysis.db
                                       ↓
@@ -65,7 +65,7 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 | 응답 | 필수 필드 | 선택 또는 null 가능 필드 |
 | --- | --- | --- |
 | /case | case_id, run_id, overall_status, schema_version, counts, capture_windows, features | 분석 결과에 없는 노드 정보 |
-| /workloads의 Pod | id, node_id, pod_uid, containers, processes_unattributed | pod_name, namespace, pod_ip |
+| /workloads의 Pod | id, node_id, pod_uid, containers, processes_unattributed | pod_name, namespace, pod_ip, observation_ids |
 | 컨테이너 | id, container_id, processes | container_name. 이름이 여러 값으로 관측된 그룹의 이름은 null |
 | 프로세스 | id, process_key, host_pid, comm, match_status | target_id, runtime_family, runtime_version, container_id, container_name, pod_uid |
 | /functions의 함수 | id, unit_id, target_id, name, representations | start_addr, end_addr, source_file, source_line |
@@ -86,7 +86,9 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 
 ### Workload Relation
 
-Pod 항목의 ID는 node_id와 pod_uid를 결합한다. 컨테이너는 container_id가 있을 때만 실제 컨테이너로 묶는다. 소속을 확인하지 못한 프로세스는 별도 미확인 그룹에 남긴다. 프로세스에는 process_id, process_key, host_pid, comm, runtime_family, runtime_version, match_status, target_id를 제공한다. PID만으로 노드 전체에서 프로세스를 찾지 않는다.
+Pod 목록과 집계는 UID별로 중복을 제거한다. 로컬 프로세스나 런타임 근거가 한 노드에서만 확인되면 해당 노드의 컨테이너와 프로세스를 연결한다. 근거가 없거나 여러 노드에서 확인되면 node_id와 node_name은 null이며 전체 노드 목록에서 확인할 수 있다. 소속이 확인된 Pod의 ID는 node_id와 pod_uid를 결합하고, 소속 미확인 Pod의 ID는 pod_uid에서 만든다. observation_ids는 같은 UID의 예전 관측 ID를 담는다.
+
+프로세스는 container_id를 기준으로 컨테이너에 묶는다. 컨테이너 소속을 확인할 수 없는 프로세스와 Pod UID가 없는 프로세스는 각각 별도 그룹에 표시한다. 프로세스에는 process_id, process_key, host_pid, comm, runtime_family, runtime_version, match_status, target_id를 제공한다. 프로세스 조회는 노드와 저장된 프로세스 키를 결합한 ID를 사용한다.
 
 ### CFG
 
@@ -96,7 +98,7 @@ Pod 항목의 ID는 node_id와 pod_uid를 결합한다. 컨테이너는 containe
 
 /network/peers의 socket_count는 정규화된 목적지 IP와 포트 조합별 소켓 레코드 수다. 포트가 저장되지 않은 소켓은 port=null 그룹에 속한다. scope는 loop, cluster, external_candidate, unknown 중 하나다.
 
-/network/tcp-queues는 같은 노드와 네트워크 네임스페이스의 소켓 주소로 저장된 TCP 상태를 연결한다. socket_evidence_id를 전달하면 선택한 소켓의 큐만 읽는다. queue와 queue_totals는 receive_unread_bytes, send_not_sent_bytes, send_unacknowledged_bytes를 제공한다. 저장된 0은 숫자 0으로, 저장되지 않은 값은 null로 반환한다. queue_totals는 페이지를 나누기 전에 필터 범위 안에서 저장된 값만 더한다.
+/network/tcp-queues는 같은 노드와 네트워크 네임스페이스의 소켓 주소로 저장된 TCP 상태를 연결한다. socket_evidence_id를 전달하면 선택한 소켓의 큐만 읽는다. LISTEN 소켓은 큐 목록과 합계에서 제외한다. queue와 queue_totals는 receive_unread_bytes, send_not_sent_bytes, send_unacknowledged_bytes를 제공한다. 저장된 0은 숫자 0으로, 해당 범위에 저장된 값이 없으면 null로 반환한다. queue_totals는 페이지를 나누기 전에 필터 범위 안에서 저장된 값만 더한다.
 
 상대별 통신 근거는 저장된 목적지 IP와 포트가 모두 일치할 때 peer_match=endpoint로 표시한다. conntrack은 원래 방향의 목적지를 비교한다. ARP는 같은 노드에서 IP만 일치할 때 peer_match=address_only로 표시하며 port는 null이다. 이 일치는 근거 탐색을 위한 필터이며 소켓 소유권이나 같은 통신에 속한다는 판정을 뜻하지 않는다. 포트를 구분할 수 없는 기존 IPv6 문자열은 상대 ID 연결에 사용하지 않는다.
 
@@ -119,4 +121,4 @@ Dashboard API와 IoC Worker는 별도 패키지로 빌드한다. 두 패키지�
 
 ## 실행과 구현 범위
 
-Start-Dashboard.ps1에 결과 폴더를 전달하면 기본 주소 http://127.0.0.1:8765/에서 정적 GUI와 Dashboard API를 함께 제공한다. Node.js와 Cargo가 PATH에 있으면 소스에서 빌드하고, 둘 중 하나가 없으면 기존 빌드 파일로 시작한다. GET 이외의 API 요청은 405를 반환한다. 이전 버전 결과에도 Workload, CFG, Network가 저장된 범위에서 표시된다. 조회 가능한 지표 후보와 평판은 각 저장소의 가용 상태를 따른다.
+Start-Dashboard.ps1에 결과 폴더를 전달하면 기본 주소 http://127.0.0.1:8765/에서 정적 GUI와 Dashboard API를 함께 제공한다. Node.js와 Cargo가 PATH에 있으면 GUI, Dashboard, IoC Worker를 소스에서 빌드하고, 둘 중 하나가 없으면 기존 빌드 파일로 시작한다. 키 등록 경로를 제외한 POST 요청은 405를 반환한다. 이전 버전 결과에도 Workload, CFG, Network가 저장된 범위에서 표시된다. 조회 가능한 지표 후보와 평판은 각 저장소의 가용 상태를 따른다.

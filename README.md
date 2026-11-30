@@ -35,6 +35,13 @@ $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 
 프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm dev를 사용하면 Vite가 조회 요청을 전달합니다.
 
+Linux에서는 Node.js, pnpm, Rust와 rrudrok 저장소 접근 권한을 준비한 뒤 아래처럼 실행합니다. 이 스크립트는 GUI와 Dashboard, IoC Worker를 빌드하고 결과 폴더를 엽니다. Indicators에서 API 키를 등록하면 다음 실행부터 같은 Linux 사용자 계정에서 자동으로 읽습니다.
+
+~~~bash
+pnpm install --frozen-lockfile
+bash ./Start-Dashboard.sh /path/to/analysis --port 8765
+~~~
+
 ## 화면별 사용법
 
 프로세스에서 시작하면 **Workload Relation**, 상대 IP와 포트에서 시작하면 **Network**, 관측된 지표에서 시작하면 **Indicators**를 엽니다. 선택한 프로세스, 필터, 상세 근거가 주소에 반영되므로 주소를 복사해 같은 화면을 다시 열 수 있습니다.
@@ -85,22 +92,30 @@ $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 
 ## VirusTotal IoC Worker
 
-GUI 저장소의 최상위 폴더에서 별도 PowerShell을 열고 Dashboard API와 같은 결과 폴더를 지정합니다. 별도 평판 DB를 사용한다면 두 실행 스크립트에 동일한 -IocDb 경로를 전달합니다. 기본 위치는 결과 폴더의 ioc.db입니다. -CaseId를 사용 중이면 Worker에도 같은 값을 전달합니다.
+실제 분석 결과의 Indicators 화면에서 VirusTotal API 키를 한 번 등록하면 현재 사건의 IoC Worker가 자동으로 시작됩니다. Windows에서는 현재 사용자 영역에 DPAPI로 암호화해 저장합니다. Linux에서는 XDG_STATE_HOME/kkudrok/virustotal-key 또는 HOME/.local/state/kkudrok/virustotal-key에 저장하며, 디렉터리는 0700, 파일은 0600으로 제한합니다. Linux 파일 자체는 암호화되지 않으므로 디스크 암호화가 필요하면 운영체제에서 설정해야 합니다. 두 운영체제 모두 GUI 저장소나 브라우저 저장소에는 키를 두지 않습니다. 다음에 Dashboard를 실행할 때도 등록된 키로 Worker를 자동 시작합니다. 별도 평판 DB를 지정했다면 Dashboard가 그 경로를 Worker에도 전달합니다.
+
+PowerShell에서 따로 Worker를 실행할 때도 같은 등록 키를 사용할 수 있습니다. GUI 저장소의 최상위 폴더에서 다음 명령으로 등록하거나 변경합니다.
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Set-VirusTotalKey.ps1
+~~~
+
+별도 PowerShell에서 Worker를 직접 실행할 때는 Dashboard API와 같은 결과 폴더를 지정합니다. 별도 평판 DB를 사용한다면 두 실행 스크립트에 동일한 -IocDb 경로를 전달합니다. 기본 위치는 결과 폴더의 ioc.db입니다. -CaseId를 사용 중이면 Worker에도 같은 값을 전달합니다.
 
 ~~~powershell
 $caseDir = Read-Host 'Dashboard에서 사용한 분석 결과 폴더 경로'
 .\Start-IocWorker.ps1 -CaseDir $caseDir -Prepare
 ~~~
 
-Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합니다. 실제 조회를 시작하려면 Prepare를 Watch로 바꿉니다. [VirusTotal 계정에서 발급받은 API 키](https://www.virustotal.com/gui/my-apikey)를 PowerShell의 가려진 입력에 넣습니다.
+Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합니다. 실제 조회를 시작하려면 Prepare를 Watch로 바꿉니다. API 키는 [VirusTotal 계정에서 발급](https://www.virustotal.com/gui/my-apikey)받습니다.
 
 ~~~powershell
 .\Start-IocWorker.ps1 -CaseDir $caseDir -Watch
 ~~~
 
-이미 프로세스 환경의 VIRUSTOTAL_API_KEY 또는 VIRUSTOTAL_API_KEY_FILE이 설정되어 있으면 Worker가 이를 사용합니다. 키 파일은 UTF-8 텍스트입니다. Dashboard API에는 키 설정이 필요하지 않습니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
+Worker는 환경 변수 VIRUSTOTAL_API_KEY_FILE, VIRUSTOTAL_API_KEY, 위에서 등록한 사용자 키 순서로 사용합니다. Windows에서 키를 등록하지 않았다면 기존처럼 실행 시 가려진 입력창에서 한 번 입력할 수 있습니다. 외부 키 파일은 UTF-8 텍스트이며 암호화되지 않으므로 저장소 밖에 두어야 합니다. Dashboard API에는 키 설정이 필요하지 않습니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
 
-사건 폴더를 매번 지정하지 않으려면 결과 상위 폴더를 감시합니다. Worker는 완료된 분석 결과를 발견하면 지표를 선별하고 사건별 ioc.db에 VirusTotal 조회 결과를 저장합니다. API 키 입력은 감시 프로세스를 시작할 때 한 번만 필요하며 모든 사건이 같은 요청 한도를 사용합니다. Dashboard API는 보여줄 사건의 CaseDir을 계속 지정합니다.
+사건 폴더를 매번 지정하지 않으려면 결과 상위 폴더를 감시합니다. Worker는 완료된 분석 결과를 발견하면 지표를 선별하고 사건별 ioc.db에 VirusTotal 조회 결과를 저장합니다. 사용자 키를 등록했다면 감시 프로세스를 다시 시작해도 키 입력이 필요하지 않으며, 모든 사건이 같은 요청 한도를 사용합니다. Dashboard API는 보여줄 사건의 CaseDir을 계속 지정합니다.
 
 ~~~powershell
 $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 경로'

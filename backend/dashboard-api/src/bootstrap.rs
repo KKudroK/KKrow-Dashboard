@@ -138,11 +138,11 @@ fn prepare_cfg_targets(responses: &mut Vec<PreparedResponse>, catalog: &Catalog)
     };
     let mut entries = HashMap::<String, Vec<String>>::new();
     for unit in units {
-        if unit
-            .representations
-            .iter()
-            .any(|kind| kind.starts_with("control_flow:") || kind.starts_with("pseudocode:"))
-        {
+        if unit.representations.iter().any(|kind| {
+            kind.starts_with("control_flow:")
+                || kind.starts_with("pseudocode:")
+                || kind.starts_with("rust_like:")
+        }) {
             let functions = entries.entry(repository::code_target_id(unit)).or_default();
             if matches!(unit.name.as_str(), "main" | "main.main") {
                 functions.push(repository::function_id(catalog, unit));
@@ -167,7 +167,7 @@ fn prepare_cfg_targets(responses: &mut Vec<PreparedResponse>, catalog: &Catalog)
         link.pseudocode = true;
         prepare_cfg(responses, catalog, &link);
         for id in functions {
-            prepare_function(responses, catalog, id);
+            prepare_function(responses, catalog, id, Some(target));
         }
         prepared_processes.push(process_id);
     }
@@ -210,69 +210,92 @@ fn prepare_cfg(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, link: &
         )
         .and_then(|data| data["target_id"].as_str().map(str::to_owned))
     });
-    let target = link.target_id.clone().or(process_target).or_else(|| {
-        if link.process_id.is_none() {
-            default_target
-        } else {
-            None
-        }
-    });
+    if link.process_id.is_some()
+        && (process_target.is_none()
+            || link
+                .target_id
+                .as_ref()
+                .is_some_and(|target| Some(target) != process_target.as_ref()))
+    {
+        return;
+    }
+    let function_only = link
+        .function_id
+        .as_deref()
+        .filter(|_| link.target_id.is_none() && link.process_id.is_none());
+    let target = match function_only {
+        Some(id) => prepare_function(responses, catalog, id, None),
+        None => link.target_id.clone().or(process_target).or(default_target),
+    };
+    let Some(target) = target else { return };
     let representation = if link.pseudocode {
         "pseudocode:"
     } else {
         "control_flow:"
     };
-    let default_function = target
-        .and_then(|target_id| {
-            read(
-                responses,
-                catalog,
-                "/functions",
-                Filters {
-                    target_id: Some(target_id),
-                    ..page_at(link.page)
-                },
-                None,
-                repository::functions,
-            )
-        })
-        .and_then(|data| {
-            let functions = items(data);
-            functions
-                .iter()
-                .find(|row| {
-                    row["representations"]
-                        .as_array()
-                        .is_some_and(|representations| {
-                            representations
-                                .iter()
-                                .filter_map(Value::as_str)
-                                .any(|kind| kind.starts_with(representation))
-                        })
-                })
-                .or_else(|| functions.first())
-                .and_then(|row| row["id"].as_str().map(str::to_owned))
-        });
-    if let Some(id) = link.function_id.as_deref().or(default_function.as_deref()) {
-        prepare_function(responses, catalog, id);
+    let default_function = read(
+        responses,
+        catalog,
+        "/functions",
+        Filters {
+            target_id: Some(target.clone()),
+            ..page_at(link.page)
+        },
+        None,
+        repository::functions,
+    )
+    .and_then(|data| {
+        let functions = items(data);
+        functions
+            .iter()
+            .find(|row| {
+                row["representations"]
+                    .as_array()
+                    .is_some_and(|representations| {
+                        representations
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .any(|kind| {
+                                kind.starts_with(representation)
+                                    || (link.pseudocode && kind.starts_with("rust_like:"))
+                            })
+                    })
+            })
+            .or_else(|| functions.first())
+            .and_then(|row| row["id"].as_str().map(str::to_owned))
+    });
+    if function_only.is_none() {
+        if let Some(id) = link.function_id.as_deref().or(default_function.as_deref()) {
+            prepare_function(responses, catalog, id, Some(&target));
+        }
     }
 }
 
-fn prepare_function(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, id: &str) {
+fn prepare_function(
+    responses: &mut Vec<PreparedResponse>,
+    catalog: &Catalog,
+    id: &str,
+    target: Option<&str>,
+) -> Option<String> {
     let path = format!("/functions/{id}");
-    for view in ["cfg", "pseudocode"] {
-        read(
-            responses,
-            catalog,
-            &path,
-            Filters {
-                view: Some(view.into()),
-                ..Filters::default()
-            },
-            Some(id),
-            repository::function,
-        );
-    }
+    ["cfg", "pseudocode"]
+        .into_iter()
+        .filter_map(|view| {
+            let data = read(
+                responses,
+                catalog,
+                &path,
+                Filters {
+                    view: Some(view.into()),
+                    target_id: target.map(str::to_owned),
+                    ..Filters::default()
+                },
+                Some(id),
+                repository::function,
+            )?;
+            data["target_id"].as_str().map(str::to_owned)
+        })
+        .last()
 }
 
 fn prepare_network(

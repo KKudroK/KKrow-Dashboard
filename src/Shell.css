@@ -3,7 +3,7 @@
   --shell-text: #e0e5e8;
   --shell-muted: #a9b5be;
   --nav-blue: #0664ff;
-  min-height: 100vh;
+  min-height: var(--layout-height);
   position: relative;
   isolation: isolate;
   background: #171c22;
@@ -124,7 +124,7 @@
   white-space: pre;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1024px) {
   .brand { margin-left: 13px; }
   .main-nav { padding-inline: 10px; }
   .nav-item { gap: 8px; }
@@ -132,18 +132,18 @@
   .topbar { padding-inline: 22px; }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 896px) {
   .brand { justify-content: center; margin-inline: 0; }
   .brand strong, .nav-item span { display: none; }
   .nav-item { justify-content: center; padding-inline: 0; }
   .sidebar::after { inset-inline: 8px; }
 }
 
-@media (max-height: 400px) {
+@media (max-height: 320px) {
   .sidebar { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
 }
 
-@media (width < 420px), (max-width: 640px) and (hover: none), (max-width: 640px) and (pointer: coarse) {
+@media (width < 336px), (max-width: 512px) and (hover: none), (max-width: 512px) and (pointer: coarse) {
   :root { --sidebar: 0px }
   .sidebar { position: static; width: 100%; border-right: none; overflow-y: visible; }
   .sidebar::after { content: none; }

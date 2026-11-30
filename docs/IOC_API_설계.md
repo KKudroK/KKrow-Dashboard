@@ -2,7 +2,7 @@
 
 ## 역할과 데이터 흐름
 
-rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard API는 GET 요청만 처리하며, 분석 실행이나 VirusTotal 조회를 시작하지 않는다.
+rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard API의 증거 조회는 GET 요청으로 처리한다. VirusTotal 키 등록 요청은 로컬 POST 경로로 분리하고, 별도 IoC Worker를 시작한다.
 
 1. IoC Worker가 읽기 전용 AnalysisReader의 indicator_candidates에서 지표와 근거 위치를 읽는다.
 2. Worker가 지표를 정규화하고 외부 조회 가능 여부를 결정한다.
@@ -10,7 +10,7 @@ rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard 
 4. Worker가 지표, 근거 연결, 작업 상태, 조회 이력과 평판 요약을 ioc.db에 저장한다.
 5. Dashboard API가 analysis.db와 ioc.db의 저장된 값을 읽어 GUI에 JSON으로 제공한다. GET 요청 자체는 외부 조회를 발생시키지 않는다.
 
-이 문서의 대상은 기존 보고서 조회다. 파일 업로드, URL 제출, 재분석 요청은 포함하지 않는다. API 키는 Worker에만 두고 브라우저와 Dashboard API 응답에 넣지 않는다.
+이 문서의 대상은 기존 보고서 조회다. 파일 업로드, URL 제출, 재분석 요청은 포함하지 않는다. 사용자가 GUI에 입력한 API 키는 로컬 Dashboard API가 받아 Windows에서는 DPAPI로 암호화해, Linux에서는 사용자 전용 파일 권한(디렉터리 0700, 파일 0600)으로 저장한 뒤 Worker에 전달한다. Linux 저장 파일 자체는 암호화되지 않는다. 키 원문은 Dashboard API 응답, ioc.db, Git 저장소에 넣지 않는다.
 
 ## VirusTotal 조회 계약
 
@@ -68,14 +68,16 @@ Dashboard API가 읽는 Worker 뷰의 열은 다음과 같다. 시간은 ISO 860
 
 case_indicators에는 사건과 실행, 종류와 값의 조합마다 한 행을 넣는다. job_id는 문자열이다. 서버는 기본으로 결과 폴더의 ioc.db를 조회하며 시작 옵션으로 다른 파일을 마운트할 수 있다.
 
-## Dashboard API의 GET 계약
+## Dashboard API의 조회와 키 설정 계약
 
-기본 경로는 /api/v1이며 현재 마운트한 사건 하나를 조회한다. 두 경로 모두 application/json을 반환한다.
+기본 경로는 /api/v1이며 현재 마운트한 사건 하나를 조회한다. 응답은 application/json이다.
 
 | 경로 | 쿼리 | 응답 |
 | --- | --- | --- |
 | GET /api/v1/indicators | kind, status, view=list 또는 activity, limit, offset | 목록은 items, total, limit, offset을 반환한다. 각 지표에는 id, kind, value, status, report_status와 요약 판정 건수를 넣는다. activity는 작업 ID, 상태와 최근 시도 시각을 반환한다. |
 | GET /api/v1/indicators/{id} | 없음 | id, kind, value, status, report_status, stats, vt_analyzed_at, looked_up_at, evidence 목록을 반환한다. |
+| GET /api/v1/virustotal/status | 없음 | 키 등록 여부, 저장 가능 여부와 방식, 이 Dashboard가 시작한 Worker의 실행 여부와 오류 상태를 반환한다. 키 원문은 반환하지 않는다. |
+| POST /api/v1/virustotal/key | JSON의 key | 같은 로컬 Dashboard 출처에서만 허용한다. Windows에서는 DPAPI로 암호화하고 Linux에서는 사용자 전용 파일 권한으로 저장한 뒤 현재 사건의 Worker를 시작한다. |
 
 lookup_status는 not_started, pending, running, completed, retry_wait, rate_limited, configuration_error, failed, local_only, excluded 중 하나다. ioc.db가 아직 없으면 로컬 후보는 not_started로 표시한다. report_status는 found, no_report 또는 null이다. 조회 중 상태와 보고서 유무를 한 필드에 섞지 않는다. stats는 VirusTotal이 제공한 판정 범주별 건수이며, 보고서가 없거나 조회하지 않았으면 null이다. vt_analyzed_at과 looked_up_at은 서로 다른 시각이다.
 
@@ -87,6 +89,6 @@ lookup_status는 not_started, pending, running, completed, retry_wait, rate_limi
 
 실제 Indicators 화면은 위 두 GET 응답을 5초마다 읽어 Worker가 커밋한 조회 상태와 평판을 표시한다. Worker 시작 시 조회 대상과 작업을 등록한다. 평판 데이터가 없는 경우에도 저장된 지표 후보와 원본 근거를 조회할 수 있다.
 
-Worker는 backend/ioc-worker에서 별도 빌드하고 Windows에서는 Start-IocWorker.ps1로 실행한다. Dashboard API와 Worker는 backend/ioc-candidates의 후보 읽기 코드를 공유한다. Prepare는 후보를 저장하고 종료한다. Watch는 자체 대기열을 계속 처리한다. Docker 등에서 배포할 때도 사용자가 제공하는 키를 Worker에만 주입할 수 있도록 VIRUSTOTAL_API_KEY_FILE을 지원한다.
+Worker는 backend/ioc-worker에서 별도 빌드하고 Dashboard가 현재 사건의 Watch 프로세스를 자동 시작한다. PowerShell에서 직접 실행할 때는 Start-IocWorker.ps1을 사용한다. Dashboard API와 Worker는 backend/ioc-candidates의 후보 읽기 코드와 backend/ioc-credentials의 로컬 키 저장 코드를 공유한다. Prepare는 후보를 저장하고 종료한다. Watch는 자체 대기열을 계속 처리한다. Docker 등에서 배포할 때는 VIRUSTOTAL_API_KEY_FILE도 사용할 수 있다.
 
 이 계약에는 MITRE ATT&CK 조회가 없다.

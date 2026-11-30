@@ -66,18 +66,6 @@ fn next_utc_day(at: i64) -> i64 {
     (at.div_euclid(86400) + 1) * 86400
 }
 
-fn api_key() -> Result<String> {
-    let raw = if let Some(path) = env::var_os("VIRUSTOTAL_API_KEY_FILE") {
-        fs::read_to_string(path).context("Could not read the VirusTotal key file")?
-    } else {
-        env::var("VIRUSTOTAL_API_KEY")
-            .context("Set VIRUSTOTAL_API_KEY or VIRUSTOTAL_API_KEY_FILE")?
-    };
-    let key = raw.trim().trim_start_matches('\u{feff}').trim();
-    ensure!(!key.is_empty(), "VirusTotal API key is empty");
-    Ok(key.into())
-}
-
 fn rate_path(given: Option<PathBuf>) -> Result<PathBuf> {
     let path = match given {
         Some(path) => path,
@@ -126,7 +114,7 @@ async fn main() -> Result<()> {
     let auth = if args.prepare {
         None
     } else {
-        let key = api_key()?;
+        let key = rrudrok_ioc_credentials::load_key()?;
         let fingerprint = hex::encode(Sha256::digest(key.as_bytes()));
         Some((VirusTotal::new(&key)?, fingerprint))
     };
@@ -141,7 +129,7 @@ async fn main() -> Result<()> {
     let Some((client, fingerprint)) = auth else {
         return Ok(());
     };
-    if eligible == 0 {
+    if eligible == 0 && !args.watch {
         return Ok(());
     }
     let mut gate = RateGate::open(
@@ -279,7 +267,7 @@ async fn run_root(args: &Args, root: &Path) -> Result<()> {
     let auth = if args.prepare {
         None
     } else {
-        let key = api_key()?;
+        let key = rrudrok_ioc_credentials::load_key()?;
         let fingerprint = hex::encode(Sha256::digest(key.as_bytes()));
         Some((VirusTotal::new(&key)?, fingerprint))
     };
@@ -348,7 +336,11 @@ async fn process_ready(
         return Ok(false);
     };
     let at = now();
-    if due > at || gate.reserve(at)?.is_some() || !store.claim(&job, at)? {
+    if due > at || !store.claim(&job, at)? {
+        return Ok(false);
+    }
+    if let Some(until) = gate.reserve(at)? {
+        store.defer_for_budget(&job, at, until)?;
         return Ok(false);
     }
     let reply = client.lookup(&job.kind, &job.value).await;
@@ -389,16 +381,17 @@ async fn process(
             wait(due - at).await;
             continue;
         }
+        if !store.claim(&job, at)? {
+            wait(1).await;
+            continue;
+        }
         if let Some(until) = gate.reserve(at)? {
+            store.defer_for_budget(&job, at, until)?;
             if !watch && until - at > 60 {
                 println!("Provider budget is paused; queued work has been saved.");
                 return Ok(());
             }
             wait(until - at).await;
-            continue;
-        }
-        if !store.claim(&job, at)? {
-            wait(1).await;
             continue;
         }
         let reply = client.lookup(&job.kind, &job.value).await;

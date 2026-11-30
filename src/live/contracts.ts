@@ -57,11 +57,12 @@ export interface Container {
 
 export interface Workload {
   id: string;
-  node_id: string;
-  node_name: string;
+  node_id: string | null;
+  node_name: string | null;
   pod_uid: string | null;
   pod_name: string | null;
   namespace: string | null;
+  observation_ids?: string[];
   containers: Container[];
   processes_unattributed: Process[];
 }
@@ -99,7 +100,7 @@ export interface RecoveredPseudocode {
   line_map?: { line: number; pcs?: string[] }[];
 }
 
-export type FunctionDetail = (CaseRef & { id: string; name: string; start_addr?: string | null; execution_history: false }) & (
+export type FunctionDetail = (CaseRef & { id: string; target_id: string; name: string; start_addr?: string | null; execution_history: false }) & (
   | { available: false; view: 'cfg' | 'pseudocode'; reason: string }
   | { available: true; view: 'cfg'; cfg: ControlFlow }
   | { available: true; view: 'pseudocode'; pseudocode: RecoveredPseudocode }
@@ -107,6 +108,16 @@ export type FunctionDetail = (CaseRef & { id: string; name: string; start_addr?:
 
 export type NetworkKind = 'socket' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation';
 export type NetworkScope = 'loop' | 'cluster' | 'external_candidate' | 'unknown';
+export type NetworkPeerServiceKind = 'kubernetes_api' | 'node_host_service';
+export interface NetworkPeerService {
+  kind: NetworkPeerServiceKind;
+  node_name: string;
+  process_name: string;
+  host_pid: number;
+  listener_id: string;
+  connected_socket_id: string | null;
+}
+export type SocketGroup = 'unix' | 'netlink' | 'tcp_listen' | 'no_peer';
 export interface NetworkEndpoint { address: string; port: number | null }
 
 export interface NetworkPeer {
@@ -115,6 +126,7 @@ export interface NetworkPeer {
   port: number | null;
   scope: NetworkScope;
   socket_count: number;
+  peer_service_kind?: NetworkPeerServiceKind | null;
 }
 
 export interface NetworkPodOwner {
@@ -131,6 +143,7 @@ export interface NetworkEvidence {
   details: Record<string, unknown>;
   local?: NetworkEndpoint | string | null;
   peer?: NetworkEndpoint | string | null;
+  peer_service?: NetworkPeerService | null;
   peer_match?: 'endpoint' | 'address_only';
   state?: string | null;
   owner_process_ids?: string[];
@@ -138,6 +151,7 @@ export interface NetworkEvidence {
   pod_uids?: string[];
   owner_pods?: NetworkPodOwner[];
   scope?: NetworkScope;
+  socket_group?: SocketGroup;
   related_indicator_ids?: string[];
 }
 
@@ -169,7 +183,9 @@ export interface SocketDistribution {
 export type NetworkSummary = CaseRef & {
   counts: Record<NetworkKind, number>;
   tcp_socket_count?: number;
+  socket_peer_count: number;
   socket_scopes?: Record<NetworkScope, number>;
+  socket_groups: Record<SocketGroup, number>;
   socket_pods?: SocketDistribution[];
 };
 
@@ -221,4 +237,8 @@ export interface IndicatorSummary {
   malicious: number | null;
 }
 
-export type IndicatorPage = Page<Indicator | IndicatorActivity> & { feature?: Availability; summary?: IndicatorSummary };
+export type IndicatorPage = Page<Indicator | IndicatorActivity> & {
+  feature?: Availability;
+  summary?: IndicatorSummary;
+  available_statuses?: LookupStatus[];
+};

@@ -34,14 +34,18 @@ try {
     cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml --target-dir $rustTarget
     if ($LASTEXITCODE -ne 0) { throw 'IoC Worker build failed.' }
     if (!$Prepare -and !$env:VIRUSTOTAL_API_KEY_FILE -and !$env:VIRUSTOTAL_API_KEY) {
-        $key = Read-Host 'VirusTotal API key' -AsSecureString
-        if ($key.Length -eq 0) { throw 'No VirusTotal API key entered.' }
-        $buffer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
-        try {
-            $env:VIRUSTOTAL_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($buffer)
-        } finally {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($buffer)
-            $key.Dispose()
+        $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+        $savedKey = if ($localAppData) { Join-Path $localAppData 'KKudroK/virustotal-key.dpapi' }
+        if (!$savedKey -or !(Test-Path -LiteralPath $savedKey -PathType Leaf)) {
+            $key = Read-Host 'VirusTotal API key (run Set-VirusTotalKey.ps1 to save it)' -AsSecureString
+            if ($key.Length -eq 0) { throw 'No VirusTotal API key entered.' }
+            $buffer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
+            try {
+                $env:VIRUSTOTAL_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($buffer)
+            } finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($buffer)
+                $key.Dispose()
+            }
         }
     }
     & (Join-Path $rustTarget 'debug/rrudrok-ioc-worker.exe') @workerArgs

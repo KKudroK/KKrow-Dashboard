@@ -4,6 +4,7 @@ mod ioc_reader;
 mod network;
 mod repository;
 mod routes;
+mod vt_control;
 
 use anyhow::{ensure, Context, Result};
 use clap::Parser;

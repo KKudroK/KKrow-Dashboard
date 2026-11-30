@@ -1,7 +1,8 @@
 import React from 'react';
+import { X } from 'lucide-react';
 import { functions } from './data';
 import type { DemoFunction } from './data';
-import { BackLink } from './ui';
+import { BackLink, Empty } from './ui';
 import './RecoveredCode.css';
 
 const tokenPattern = /(\/\/.*|\b(?:func|if|goto|return|uintptr)\b|\bmain\.\w+|\bloc_[0-9a-fA-F]+\b|\b\d+\b)/g;
@@ -32,17 +33,17 @@ function FunctionLabel({ name }: { name: string }) {
 }
 
 function moveTab(event: React.KeyboardEvent<HTMLAnchorElement>) {
-  const tab = event.currentTarget;
-  const list = tab.parentElement;
-  if (!list) return;
+  const tab = event.currentTarget.parentElement;
+  const list = tab?.parentElement;
+  if (!tab || !list) return;
   const targets: Partial<Record<string, Element | null>> = {
     ArrowLeft: tab.previousElementSibling || list.lastElementChild,
     ArrowRight: tab.nextElementSibling || list.firstElementChild,
     Home: list.firstElementChild,
     End: list.lastElementChild
   };
-  const target = targets[event.key];
-  if (!(target instanceof HTMLElement)) return;
+  const target = targets[event.key]?.querySelector<HTMLAnchorElement>('[role="tab"]');
+  if (!target) return;
   event.preventDefault();
   target.focus();
   target.click();
@@ -71,36 +72,68 @@ function useOpenedFunctions(targetId: string | null | undefined, selected?: Reco
       return items.some(item => item.id === id) ? previous : new Map(previous).set(targetId, [...items, { id, name, address }]);
     });
   }, [targetId, id, name, address, setOpened]);
-  return selected && !tabs.some(item => item.id === selected.id) ? [...tabs, selected] : tabs;
+  const close = (id: string) => {
+    if (!targetId) return;
+    setOpened(previous => {
+      const items = previous.get(targetId);
+      if (!items?.some(item => item.id === id)) return previous;
+      const remaining = items.filter(item => item.id !== id);
+      const next = new Map(previous);
+      if (remaining.length) next.set(targetId, remaining);
+      else next.delete(targetId);
+      return next;
+    });
+  };
+  return { tabs: selected && !tabs.some(item => item.id === selected.id) ? [...tabs, selected] : tabs, close };
 }
 
-export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source, controls, state, total }: {
+export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source, assembly = false, controls, state, total }: {
   processName: string;
   targetId?: string | null;
   entries: readonly RecoveredFunction[];
   selectedId?: string;
   selected?: RecoveredFunction;
-  codeLink: (id: string) => string;
+  codeLink: (id?: string) => string;
   graphLink: string;
   source?: readonly string[];
+  assembly?: boolean;
   controls?: React.ReactNode;
   state?: React.ReactNode;
   total: number;
 }) {
-  const tabs = useOpenedFunctions(targetId, selected);
+  const { tabs, close } = useOpenedFunctions(targetId, selected);
   const current = selected ?? tabs.find(tab => tab.id === selectedId);
+  const editor = React.useRef<HTMLDivElement>(null);
+  const focusAfterClose = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (!focusAfterClose.current) return;
+    focusAfterClose.current = false;
+    editor.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .recovered-source')?.focus();
+  }, [selectedId]);
+  const closeTab = (index: number) => {
+    if (focusAfterClose.current) return;
+    const item = tabs[index];
+    close(item.id);
+    if (item.id === selectedId) {
+      const next = tabs[index + 1] ?? tabs[index - 1];
+      focusAfterClose.current = true;
+      window.location.replace(codeLink(next?.id));
+    } else {
+      editor.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+  };
   const parts = current?.name.split('.') || [];
   const shortName = parts.pop();
   const path = [processName, parts.join('.'), shortName].filter(Boolean);
   const body = React.useMemo(() => source && <ol>{source.map((line, index) =>
-    <li key={index}><span className="source-number" aria-hidden="true">{index + 1}</span><code><CodeLine text={line}/></code></li>
-  )}</ol>, [source]);
+    <li key={index}><span className="source-number" aria-hidden="true">{index + 1}</span><code>{assembly ? line : <CodeLine text={line}/>}</code></li>
+  )}</ol>, [source, assembly]);
   return <div className={'recovered' + (controls ? ' recovered-live' : '')}>
     <header className="recovered-heading">
-      <h1>Recovered Pseudocode</h1>
+      <h1>{assembly ? 'Assembly Listing' : 'Recovered Pseudocode'}</h1>
       <BackLink to={graphLink}>함수 제어 흐름도</BackLink>
     </header>
-    <section className="recovered-editor" aria-label="복원 의사코드 편집기">
+    <section className="recovered-editor" aria-label={assembly ? '어셈블리 목록 편집기' : '복원 의사코드 편집기'}>
       <nav className="function-explorer" aria-label="함수 탐색기">
         <div className="explorer-summary"><span>탐색기</span><span>{total}</span></div>
         <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join('　/　')}</div>
@@ -111,21 +144,25 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
           </a>
         )}</div>
       </nav>
-      <div className="recovered-document">
+      <div className="recovered-document" ref={editor}>
         {!!tabs.length && <div className="function-tabs" role="tablist" aria-label="열린 함수">
-          {tabs.map((item, index) =>
-            <a key={item.id} id={'tab-' + item.id} role="tab" aria-controls="recovered-source" title={item.name}
+          {tabs.map((item, index) => <div className="function-tab" role="presentation" key={item.id}>
+            <a id={'tab-' + item.id} role="tab" aria-controls="recovered-source" title={item.name}
               aria-selected={item.id === selectedId} tabIndex={item.id === current?.id || (!current && index === 0) ? 0 : -1}
               href={codeLink(item.id)} onKeyDown={moveTab}>
               <FunctionLabel name={item.name}/>
             </a>
-          )}
+            <button className="function-tab-close" type="button" aria-label={item.name + ' 탭 닫기'}
+              title={item.name + ' 탭 닫기'} onClick={() => closeTab(index)}>
+              <X size={14} aria-hidden="true"/>
+            </button>
+          </div>)}
         </div>}
         <div className="source-path">{path.join('　/　')}</div>
         <div key={selectedId} id="recovered-source" role="tabpanel"
           aria-labelledby={current && 'tab-' + current.id}
           className="recovered-source" tabIndex={0}>
-          {body ?? state}
+          {body ?? state ?? <Empty>탐색기에서 함수를 선택하세요.</Empty>}
         </div>
       </div>
       <footer className="source-status">{source && <><span>{current?.address || '—'}</span><span>/</span><span>{source.length}줄</span></>}</footer>
@@ -137,11 +174,11 @@ const demoFunctions = functions.map(fn => ({ id: fn.name, name: fn.name, address
 
 export default function RecoveredCode({ processName, fn, codeLink, graphLink }: {
   processName: string;
-  fn: DemoFunction;
-  codeLink: (name: string) => string;
+  fn?: DemoFunction;
+  codeLink: (name?: string) => string;
   graphLink: string;
 }) {
-  return <RecoveredEditor processName={processName} targetId={processName} entries={demoFunctions} selectedId={fn.name}
-    selected={demoFunctions.find(item => item.id === fn.name)}
-    codeLink={codeLink} graphLink={graphLink} source={fn.text} total={functions.length}/>;
+  return <RecoveredEditor processName={processName} targetId={processName} entries={demoFunctions} selectedId={fn?.name}
+    selected={demoFunctions.find(item => item.id === fn?.name)}
+    codeLink={codeLink} graphLink={graphLink} source={fn?.text} total={functions.length}/>;
 }

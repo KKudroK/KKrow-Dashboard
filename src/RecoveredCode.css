@@ -19,7 +19,7 @@
   display: grid;
   grid-template-columns: 245px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) 33px;
-  height: max(460px, calc(100dvh - 189px));
+  height: max(460px, calc(var(--layout-dynamic-height) - 189px));
   overflow: hidden;
   border: 1px solid var(--editor-edge);
   border-radius: 9px;
@@ -69,19 +69,42 @@
   background: var(--editor-chrome);
   scrollbar-width: thin;
 }
-.function-tabs a {
+.function-tab {
+  display: flex;
+  align-items: center;
   flex: 0 0 184px;
-  gap: 10px;
-  padding-inline: 12px;
+  min-width: 0;
   border-right: 1px solid var(--editor-edge);
+}
+.function-tab a {
+  flex: 1 1 auto;
+  gap: 10px;
+  padding-inline: 12px 4px;
   color: #aeb8c5;
 }
-.function-tabs a[aria-selected="true"] {
-  color: var(--editor-foreground);
+.function-tab:has(a[aria-selected="true"]) {
   background: var(--editor-face);
   box-shadow: inset 0 1px var(--editor-accent);
+}
+.function-tab a[aria-selected="true"] {
+  color: var(--editor-foreground);
   font-weight: 700;
 }
+.function-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #aeb8c5;
+}
+.function-tab-close:hover { background: #344150; color: var(--editor-foreground); }
+.function-tab-close:focus-visible { outline-offset: -2px; }
 .source-path { flex: none; padding: 12px 18px 11px; border-bottom: 1px solid var(--editor-edge); color: #abb4c0; font-size: 14px; line-height: 17px; overflow-wrap: anywhere }
 .recovered-source { flex: 1; min-height: 0; padding-block: 12px; overflow: auto; overscroll-behavior-inline: contain }
 .recovered-source ol { list-style: none; padding: 0; margin: 0; width: max-content; min-width: 100% }
@@ -104,18 +127,19 @@
 .live-code-controls .pager { min-height: 34px; margin-top: 3px; padding: 2px 0; }
 .recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
 .recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
-@media (max-width: 1100px) {
+@media (max-width: 880px) {
   .recovered-editor { grid-template-columns: 192px minmax(0, 1fr) }
-  .function-tabs a { flex-basis: 150px }
+  .function-tab { flex-basis: 150px }
 }
-@media (max-width: 700px) {
+@media (max-width: 560px) {
   .recovered-heading { flex-wrap: wrap }
   .recovered-heading .btn { min-width: 0 }
-  .recovered-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 33px; height: max(490px, calc(100dvh - 260px)) }
+  .recovered-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 33px; height: max(490px, calc(var(--layout-dynamic-height) - 260px)) }
   .function-explorer { border-right: 0; border-bottom: 1px solid var(--editor-edge); padding-bottom: 5px }
   .explorer-root { margin-top: 6px }
   .explorer-items { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; margin-top: 10px }
   .explorer-items a { height: 35px; padding-inline: 10px }
-  .function-tabs a { flex: 1 0 auto; gap: 6px; padding-inline: 8px; font-size: 12px }
+  .function-tab { flex: 1 0 auto; max-width: 100%; }
+  .function-tab a { gap: 6px; padding-inline: 8px 4px; font-size: 12px }
   .source-number { width: 38px; padding-right: 8px }
 }

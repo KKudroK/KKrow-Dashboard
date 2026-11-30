@@ -83,17 +83,17 @@
 .workload-screen .inspector .bottom-actions .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
 .workload-screen .trail { background: linear-gradient(93deg, #21272d -4%, #1f252a 22%, #1b2228 82%); }
 
-@media (min-width: 921px) {
+@media (min-width: 736.8px) {
   .workload-screen .page-title, .workload-screen .metrics { margin-bottom: 19px; }
-  .workload-screen .work-grid { min-height: max(572px, calc(100vh - 264px)); }
+  .workload-screen .work-grid { min-height: max(572px, calc(var(--layout-height) - 264px)); }
   .workload-screen .panel-head { padding-inline: 21px; }
   .workload-screen .detail-body { padding: 21px 19px 19px; }
-  .workload-screen .facts { margin-top: clamp(38px, calc(6vh - 6px), 66px); }
+  .workload-screen .facts { margin-top: clamp(38px, calc(var(--layout-height) * .06 - 6px), 66px); }
   .workload-screen .facts div { grid-template-columns: minmax(82px, 28.6%) minmax(0, 1fr); min-height: 56px; }
   .workload-screen .trail { min-height: 65px; gap: 11px; font-size: 16px; }
 }
 
-@media (min-width: 1281px) {
+@media (min-width: 1024.8px) {
   /* Match the three card widths and two connector gaps of the 1440px Figma frame. */
   .workload-screen .graph {
     --workload-card-offset: 1px;
@@ -104,11 +104,11 @@
   .workload-screen .node b { font-size: 16px; letter-spacing: -.018em; }
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1024px) {
   .workload-node-icon { width: 16px; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 512px) {
   .workload-screen .panel-head { min-height: 63px; }
   .workload-screen .metrics { margin-bottom: 14px; }
 }

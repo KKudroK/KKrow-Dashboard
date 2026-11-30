@@ -7,3 +7,7 @@ target/
 /.env.*
 /secrets/
 /virustotal-api-key.txt
+virustotal-key.dpapi
+virustotal-key
+.virustotal-key-*
+ioc-worker.log

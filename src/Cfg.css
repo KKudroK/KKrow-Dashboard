@@ -7,7 +7,7 @@
   color: var(--fg);
 }
 .cfg-screen .page-title { min-height: 76px; align-items: flex-start; margin-bottom: 25px; }
-.cfg-screen h1 { font-size: clamp(27px, 2.5vw, 36px); font-weight: 600; }
+.cfg-screen h1 { font-size: clamp(27px, calc(var(--layout-width) * .025), 36px); font-weight: 600; }
 .cfg-screen h2 { letter-spacing: -.015em; font-weight: 650; }
 .cfg-screen .page-title p { color: #c2cbd0; margin-top: 9px; font: 15px var(--font-family); word-spacing: .3em; }
 .cfg-screen .cfg-code-link.primary {
@@ -90,7 +90,7 @@
 }
 .cfg-block-title { display: flex; gap: 16px; align-items: center; min-height: 35px; padding: 7px 12px; width: 100%; border-bottom: 1px solid var(--border); font-size: 13px; }
 .cfg-block-error .cfg-block-title { color: var(--amber); }
-.cfg-block code { display: grid; padding: 10px 12px; font-size: clamp(10px, 1vw, 14px); line-height: 20px; white-space: pre; }
+.cfg-block code { display: grid; padding: 10px 12px; font-size: clamp(10px, calc(var(--layout-width) * .01), 14px); line-height: 20px; white-space: pre; }
 .cfg-block code > span { display: grid; grid-template-columns: min(67px, 29%) minmax(0, 1fr); }
 
 .cfg-detail-content {
@@ -134,8 +134,17 @@
 }
 
 .live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 597px; }
-.live-cfg-graph { max-height: max(440px, calc(100dvh - 325px)); overflow: auto; }
+.live-cfg-graph { max-height: max(440px, calc(var(--layout-dynamic-height) - 325px)); overflow: auto; }
 .live-cfg-graph .cfg-canvas { min-width: 615px; }
+.live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
+.live-cfg-graph .cfg-branch-label {
+  transform: translateX(-50%);
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #1b2229;
+  font-size: 12px;
+}
+.live-cfg-graph .cfg-branch-label[data-incomplete] { color: var(--amber); }
 .live-cfg-graph .cfg-block-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-cfg-graph .cfg-block code { width: 100%; padding-block: 6px; line-height: 18px; }
 .live-cfg-graph .cfg-block code > span > span:first-child { text-transform: uppercase; }
@@ -156,11 +165,11 @@
 .live-cfg-options .live-filter select { min-width: 0; flex: 0 1 77%; max-width: 77%; }
 .live-cfg-options .pager { min-height: 36px; padding: 1px 4px; }
 
-@media (max-width: 940px) {
+@media (max-width: 752px) {
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }
   .live-cfg-flow { min-height: 440px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 512px) {
   .cfg-screen .page-title { margin-bottom: 18px; }
   .cfg-layout .panel-head { min-height: 64px; }
   .cfg-block-title { min-height: 28px; padding-block: 5px; }

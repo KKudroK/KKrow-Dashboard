@@ -225,6 +225,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             .push(row);
     }
     let mut result = Vec::new();
+    let mut available_statuses = BTreeSet::new();
     for ((kind, value), evidence) in groups {
         if detail.is_none() && !visible_in_overview(&kind, &value, &cache) {
             continue;
@@ -234,6 +235,11 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },
             "report_status": null, "stats": null, "vt_analyzed_at": null, "looked_up_at": null
         }));
+        if detail.is_none() {
+            if let Some(status) = row["lookup_status"].as_str() {
+                available_statuses.insert(status.to_owned());
+            }
+        }
         if f.status
             .as_deref()
             .is_some_and(|status| row["lookup_status"] != status)
@@ -273,6 +279,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         None
     };
     let mut page = f.page(result);
+    page["available_statuses"] = json!(available_statuses);
     if let Some(summary) = summary {
         page["summary"] = summary;
     }

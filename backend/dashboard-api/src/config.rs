@@ -1,8 +1,16 @@
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use axum::{extract::Query, http::Uri};
 use clap::Parser;
 use ipnet::IpNet;
-use std::{collections::HashMap, path::PathBuf, str::FromStr};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs,
+    io::ErrorKind,
+    net::IpAddr,
+    path::PathBuf,
+    str::FromStr,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct CfgStartupLink {
@@ -57,6 +65,8 @@ pub struct Config {
     /// Network ranges known to belong to the captured cluster. Repeat as needed.
     #[arg(long)]
     pub cluster_cidr: Vec<IpNet>,
+    #[arg(skip)]
+    pub service_ips: BTreeSet<IpAddr>,
     /// Dashboard CFG link to preload at startup. Repeat as needed.
     #[arg(long, value_name = "LINK")]
     pub preload_cfg: Vec<CfgStartupLink>,
@@ -91,6 +101,23 @@ impl Config {
             self.case_dir.is_dir(),
             "The result directory does not exist"
         );
+        #[derive(Deserialize)]
+        struct CaseScope {
+            #[serde(default)]
+            service_ips: Vec<IpAddr>,
+        }
+        let scope_path = self.case_dir.join("case_scope.json");
+        match fs::read(&scope_path) {
+            Ok(bytes) => {
+                let scope: CaseScope = serde_json::from_slice(&bytes)
+                    .with_context(|| format!("Invalid case scope {}", scope_path.display()))?;
+                self.service_ips = scope.service_ips.iter().map(IpAddr::to_canonical).collect();
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("Read {}", scope_path.display()))
+            }
+        }
         if self.ioc_db.is_none() {
             self.ioc_db = Some(self.case_dir.join("ioc.db"));
         }

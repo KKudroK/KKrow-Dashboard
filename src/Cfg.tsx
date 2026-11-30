@@ -97,9 +97,9 @@ export default function Cfg({ params }: { params: UrlParams }) {
   const { pod, container, process } = contextFor(params.pid) || contexts[0];
   const base = { pid: process.pid };
   const block = blocks.find(item => item.id === params.block) || blocks[0];
-  const fn = functions.find(item => item.name === params.fn) || functions[0];
+  const fn = params.empty === '1' && !params.fn ? undefined : functions.find(item => item.name === params.fn) || functions[0];
   const graphLink = href('cfg', { ...base, block: block.id });
-  const codeLink = (name: string) => href('cfg', { ...base, block: block.id, view: 'code', fn: name });
+  const codeLink = (name?: string) => href('cfg', { ...base, block: block.id, view: 'code', fn: name, empty: name ? null : 1 });
   const code = params.view === 'code';
   const supported = process.pid === 18420;
   if (code && supported) {

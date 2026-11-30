@@ -163,6 +163,15 @@ impl Store {
         )? == 1)
     }
 
+    pub fn defer_for_budget(&self, job: &Job, at: i64, until: i64) -> Result<()> {
+        ensure!(self.db.execute(
+            "UPDATE lookup_jobs SET state='rate_limited',due=?3,attempted=NULL,lease_until=NULL
+             WHERE id=?1 AND attempted=?2 AND state='running'",
+            params![job.id, at, until],
+        )? == 1, "Lookup lease expired before budget wait");
+        Ok(())
+    }
+
     pub fn finish(&mut self, job: &Job, attempted: i64, reply: Reply) -> Result<&'static str> {
         let tx = self
             .db

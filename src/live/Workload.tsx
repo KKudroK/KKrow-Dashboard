@@ -1,8 +1,8 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Facts, Metrics, PanelHead, Title, Empty, go, href } from '../ui';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type LiveScreenProps } from './api';
-import type { CaseSummary, Container, Page, Process, RouteParams, Workload as WorkloadRow } from './contracts';
+import type { Container, Page, Process, RouteParams, Workload as WorkloadRow } from './contracts';
+import NodeFilter from './NodeFilter';
 import podIcon from '../assets/workload/pod.png';
 import processIcon from '../assets/workload/process.png';
 import '../Workload.css';
@@ -21,8 +21,9 @@ function Column({ name, color, icon, items, count = items.length }: {
     if (!list || !card) return;
     const area = list.getBoundingClientRect();
     const selected = card.getBoundingClientRect();
-    if (selected.top < area.top) list.scrollTop += selected.top - area.top;
-    else if (selected.bottom > area.bottom) list.scrollTop += selected.bottom - area.bottom;
+    const zoom = list.currentCSSZoom || Number(getComputedStyle(document.documentElement).zoom) || 1;
+    if (selected.top < area.top) list.scrollTop += Math.floor((selected.top - area.top) / zoom);
+    else if (selected.bottom > area.bottom) list.scrollTop += Math.ceil((selected.bottom - area.bottom) / zoom);
   }, [selectedId]);
   return <div className={'node-column ' + color}>
     <div className="column-label"><span>{name}</span><span>{count}</span></div>
@@ -62,60 +63,8 @@ function containerSubtext(container: ContainerChoice) {
   return processNames.size ? '프로세스 ' + [...processNames].join(', ') : undefined;
 }
 
-function NodeFilter({ nodes, selected, onChange }: {
-  nodes: CaseSummary['nodes']; selected?: string; onChange: (value: string) => void;
-}) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
-  const options = [{ id: '', name: '전체 노드' }, ...nodes];
-  const label = options.find(option => option.id === (selected || ''))?.name || '전체 노드';
-
-  useEffect(() => {
-    const closeOutside = (event: PointerEvent) => {
-      const menu = details.current;
-      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, []);
-
-  const close = () => {
-    if (details.current) details.current.open = false;
-    trigger.current?.focus();
-  };
-
-  return <div className="live-node-control">
-    <span>노드</span>
-    <details className="live-node-filter" ref={details}
-      onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }}
-      onKeyDown={event => {
-        if (event.key === 'Escape' && event.currentTarget.open) {
-          event.preventDefault();
-          close();
-        }
-      }}>
-      <summary className="btn live-node-trigger" ref={trigger} aria-label={'노드 선택, ' + label}>
-        <span>{label}</span><ChevronDown aria-hidden="true"/>
-      </summary>
-      <div className="live-node-options" role="group" aria-label="노드 필터">
-        {options.map(option => {
-          const active = option.id === (selected || '');
-          return <button type="button" key={option.id} aria-pressed={active} onClick={() => {
-            close();
-            if (!active) onChange(option.id);
-          }}>
-            <span>{option.name}</span>{active && <Check size={15} aria-hidden="true"/>}
-          </button>;
-        })}
-      </div>
-    </details>
-  </div>;
-}
-
-function RelationshipGraph({ pods, containers, containerCount, processes, relations }: {
-  pods: WorkloadCard[]; containers: WorkloadCard[]; containerCount: number;
+function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations }: {
+  pods: WorkloadCard[]; podCount: number; containers: WorkloadCard[]; containerCount: number;
   processes: WorkloadCard[]; relations: Relation[];
 }) {
   const graphRef = useRef<HTMLDivElement>(null);
@@ -185,7 +134,7 @@ function RelationshipGraph({ pods, containers, containerCount, processes, relati
   return <div className="graph-scroll" role="region" tabIndex={0} aria-label="워크로드 계층">
     <div className="graph live-workload-graph" ref={graphRef}>
       {!!relations.length && <canvas ref={canvasRef} className="live-workload-relations" aria-hidden="true"/>}
-      <Column name="POD" color="blue" items={pods}
+      <Column name="POD" color="blue" items={pods} count={podCount}
         icon={<img className="workload-node-icon" src={podIcon} width="20" height="20" alt=""/>}/>
       <div>
         <Column key={pods.find(pod => pod.selected)?.id} name="CONTAINER" color="amber"
@@ -217,34 +166,37 @@ function ProcessDetails({ process: p }: { process: Process }) {
     ]}/>
     <div className="bottom-actions" role="group" aria-label="프로세스 관련 화면">
       <a className="btn primary" href={href('network', { process_id: p.id })}>Network 열기</a>
-      {p.target_id && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>}
+      {p.target_id && (p.cfg_units ?? 0) > 0 && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>}
     </div>
   </div>;
 }
 
 export default function Workload({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
-  const process = useApi<Process>(params.process_id && '/processes/' + encodeURIComponent(params.process_id));
-  const fromProcess = params.process_id && !params.pod ? process.data : undefined;
+  const { pod: podId, container: containerId, process_id: processId } = params;
+  const process = useApi<Process>(!podId && processId ? '/processes/' + encodeURIComponent(processId) : null);
+  const fromProcess = process.data;
   const node = params.node || fromProcess?.node_id;
   const workloads = useApi<Page<WorkloadRow>>('/workloads', { node, pod_uid: fromProcess?.pod_uid, limit: pageSize, offset: (page - 1) * pageSize });
   if (useScreenPreparation(onPrepared, process, workloads)) return null;
   const link = (changes: RouteParams) => href('workload', { ...params, ...changes });
   const items = workloads.data?.items || [];
-  const pod = items.find(item => item.id === params.pod || (fromProcess &&
-    item.pod_uid === fromProcess.pod_uid && item.node_id === fromProcess.node_id)) ||
-    items.find(item => item.pod_uid && item.containers.length > 0) || items[0];
+  const pod = podId ? items.find(item => item.id === podId || item.observation_ids?.includes(podId)) :
+    fromProcess ? items.find(item => item.pod_uid === fromProcess.pod_uid && item.node_id === fromProcess.node_id) :
+    !processId ? items.find(item => item.pod_uid && item.containers.length > 0) || items[0] : undefined;
   const containers: ContainerChoice[] = pod ? [
     ...pod.containers,
     ...(pod.processes_unattributed.length > 0 ?
       [{ id: 'unattributed', container_id: null, processes: pod.processes_unattributed }] : [])
   ] : [];
-  const container = containers.find(item => item.id === params.container ||
-    (fromProcess && item.processes.some(p => p.id === params.process_id))) || containers[0];
+  const container = containerId ? containers.find(item => item.id === containerId) :
+    processId ? containers.find(item => item.processes.some(p => p.id === processId)) : containers[0];
   const processes = container?.processes || [];
-  const selectedProcess = process.data || (!params.process_id ? processes[0] : undefined);
+  const selectedProcess = processId ? processes.find(item => item.id === processId) : processes[0];
+  const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && workloads.data
+    ? fromProcess : undefined;
   const trail = [pod && podLabel(pod), container && containerLabel(container), selectedProcess?.comm].filter(Boolean).join(' / ');
-  const workloadContext = pod ? pod.node_name + ' / namespace: ' + (pod.namespace || '미확인') :
+  const workloadContext = pod ? (pod.node_name || '노드 소속 미확인') + ' / namespace: ' + (pod.namespace || '미확인') :
     activeCase.nodes.find(item => item.id === node)?.name;
   const relations: Relation[] = [];
   if (pod?.pod_uid) {
@@ -264,12 +216,13 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
         <PanelHead title="워크로드 탐색" sub={workloadContext}
           end={<NodeFilter nodes={activeCase.nodes} selected={node} onChange={value => go('workload', { node: value })}/>}/>
         <QueryState query={workloads}>{data => {
-          if (!pod) return <Empty>저장된 워크로드가 없습니다.</Empty>;
+          if (!data.items.length) return <Empty>저장된 워크로드가 없습니다.</Empty>;
           return <>
-            <RelationshipGraph relations={relations} containerCount={pod.containers.length}
+            <RelationshipGraph relations={relations} containerCount={pod?.containers.length ?? 0}
+              podCount={data.items.filter(item => item.pod_uid).length}
               pods={data.items.map(item => {
                 const title = podLabel(item);
-                const sub = [item.namespace, item.node_name].filter(Boolean).join(' / ');
+                const sub = [item.namespace, item.node_name || '노드 소속 미확인'].filter(Boolean).join(' / ');
                 return {
                   id: item.id, title, sub, selected: item === pod,
                   withoutRelations: !item.containers.length && !item.processes_unattributed.length,
@@ -284,12 +237,12 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
                 return {
                   id: item.id, title, sub, selected: item === container,
                   tooltip: [item.container_name || fullId || title, item.container_name ? fullId : sub].filter(Boolean).join('\n'),
-                  to: link({ pod: pod.id, container: item.id, process_id: null })
+                   to: link({ pod: pod?.id, container: item.id, process_id: null })
                 };
               })}
               processes={processes.map(item => ({
                 id: item.id, title: item.comm, sub: 'PID ' + item.host_pid,
-                selected: item.id === selectedProcess?.id, to: link({ pod: pod.id, container: container?.id, process_id: item.id })
+                selected: item.id === selectedProcess?.id, to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
               }))}/>
             <footer className="trail"><span title={trail}>{trail}</span></footer>
             {data.total > data.limit && <PageNav data={data} page={page} go={page => go('workload', { node: params.node, page })}/>}
@@ -298,9 +251,14 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
       </section>
       <section className="panel inspector">
         <PanelHead title="프로세스 상세"/>
-        {params.process_id ? <QueryState query={process}>{p => <ProcessDetails process={p}/>}</QueryState> :
-          selectedProcess ? <ProcessDetails process={selectedProcess}/> :
-            !workloads.loading && <Empty>소속이 확인된 프로세스가 없습니다.</Empty>}
+        {selectedProcess ? <ProcessDetails process={selectedProcess}/> :
+          standaloneProcess ? <>
+            <Empty>현재 워크로드 범위에서 이 프로세스의 소속을 확인할 수 없습니다.</Empty>
+            <ProcessDetails process={standaloneProcess}/>
+          </> : process.error ? <QueryState query={process}>{() => null}</QueryState> :
+            !process.loading && !workloads.loading && !workloads.error && <Empty>{processId ?
+              '선택한 워크로드에 해당 프로세스가 없습니다.' : podId && !pod ?
+                '현재 노드 범위에서 선택한 Pod를 찾을 수 없습니다.' : '소속이 확인된 프로세스가 없습니다.'}</Empty>}
       </section>
     </div>
   </div>;

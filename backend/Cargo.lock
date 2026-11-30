@@ -1336,6 +1336,7 @@ dependencies = [
  "hex",
  "ipnet",
  "rrudrok-ioc-candidates",
+ "rrudrok-ioc-credentials",
  "rrudrok-storage",
  "rusqlite",
  "serde",
@@ -1355,6 +1356,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rrudrok-ioc-credentials"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rrudrok-ioc-worker"
 version = "0.1.0"
 dependencies = [
@@ -1366,6 +1375,7 @@ dependencies = [
  "psl",
  "reqwest",
  "rrudrok-ioc-candidates",
+ "rrudrok-ioc-credentials",
  "rrudrok-storage",
  "rusqlite",
  "serde_json",
