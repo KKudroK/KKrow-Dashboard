@@ -45,7 +45,7 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 | 화면 | GET 경로 | 입력 | 핵심 응답과 원천 |
 | --- | --- | --- | --- |
 | 공통 헤더 | /api/v1/case | 없음 | case_id, run_id, overall_status, capture_windows, counts, features. AnalysisReader.summary와 nodes 사용. |
-| Workload Relation | /api/v1/workloads | node, pod_uid, limit, offset | Pod, 컨테이너, 프로세스 계층과 각 안정 ID. pods와 processes를 결합한다. |
+| Workload Relation | /api/v1/workloads | node, pod_uid, limit, offset | Pod, 컨테이너, 프로세스 계층과 각 안정 ID. pods와 processes를 결합한다. 전체 관계가 확인된 Pod를 먼저 배치한 뒤 페이지를 나눈다. |
 | 프로세스 상세 | /api/v1/processes/{id} | 노드와 process_key로 만든 ID | PID, 런타임, Pod UID, 컨테이너 ID, 분석 상태. 저장된 프로세스 키와 정확히 일치하는 행을 사용한다. |
 | 프로세스 목록 | /api/v1/processes | node, pod_uid, has_target, limit, offset | 저장된 프로세스 식별자와 소속. CFG 대상 선택에는 has_target=true를 사용한다. |
 | CFG 함수 목록 | /api/v1/functions | target_id 필수, limit, offset | unit_id, 이름, 주소, 복원 표현 가용 상태. 프로세스 응답의 target_id로 대상을 지정한다. |
@@ -66,8 +66,8 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 | --- | --- | --- |
 | /case | case_id, run_id, overall_status, schema_version, counts, capture_windows, features | 분석 결과에 없는 노드 정보 |
 | /workloads의 Pod | id, node_id, pod_uid, containers, processes_unattributed | pod_name, namespace, pod_ip |
-| 컨테이너 | id, processes | container_id가 확인되지 않은 경우 별도 미확인 그룹 사용 |
-| 프로세스 | id, process_key, host_pid, comm, match_status | target_id, runtime_family, runtime_version, container_id, pod_uid |
+| 컨테이너 | id, container_id, processes | container_name. 이름이 여러 값으로 관측된 그룹의 이름은 null |
+| 프로세스 | id, process_key, host_pid, comm, match_status | target_id, runtime_family, runtime_version, container_id, container_name, pod_uid |
 | /functions의 함수 | id, unit_id, target_id, name, representations | start_addr, end_addr, source_file, source_line |
 | /functions/{id} | id, view, available, execution_history | cfg, pseudocode, reason 중 해당하는 값 |
 | /network/peers의 상대 | id, address, socket_count, scope, evidence_ids | pod_uid, attribution_status |

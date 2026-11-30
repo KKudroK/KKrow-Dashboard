@@ -59,31 +59,14 @@
 }
 .workload-screen .node b { font-weight: 450; }
 .workload-screen .node.selected {
-  background: var(--node-selection);
+  background:
+    linear-gradient(var(--tone), var(--tone)) left / 3px 100% no-repeat padding-box,
+    var(--node-selection) padding-box,
+    var(--node-selection-edge) border-box;
   border-color: transparent;
   box-shadow: 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
 }
-.workload-screen .node.selected::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: var(--node-selection-edge);
-  mask: linear-gradient(#fff, #fff) content-box, linear-gradient(#fff, #fff);
-  mask-composite: exclude;
-  pointer-events: none;
-}
-.workload-screen .node.selected::before {
-  top: 50%;
-  bottom: auto;
-  left: -1px;
-  width: 3px;
-  height: var(--workload-marker-height, 36px);
-  transform: translateY(-50%);
-  z-index: 1;
-}
-.workload-screen .graph:has(.node.selected .workload-kernel) { --workload-marker-height: 50px; }
+.workload-screen .node.selected::before { content: none; }
 .workload-node-icon, .workload-path-icon {
   flex: none;
   width: 20px;

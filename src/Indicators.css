@@ -85,6 +85,7 @@
   background: #399dff;
 }
 .indicators-active-filters { padding: 8px 18px; display: flex; gap: 14px; align-items: center; }
+.indicators-ip-note { margin: 0; padding: 0 18px 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .indicators-active-filters .btn { min-height: 32px; }
 .indicators-footer {
   display: flex;
@@ -185,6 +186,7 @@
 .indicators-context-reputation .btn.primary:not(:hover) { background: #0664ff; border-color: #0664ff; box-shadow: none; }
 .indicators-file-info { padding-block: 2px 25px; }
 .indicators-file-info .facts div { grid-template-columns: minmax(108px, 20.8%) minmax(0, 1fr); min-height: 49px; }
+.indicators-hash-note { margin-top: 14px; font-size: 12px; line-height: 1.6; }
 .indicators-file-bottom { margin-top: auto; padding-top: 21px; }
 .indicators-file-bottom p { font-size: 14px; margin: 16px 0 29px; }
 .indicators-file-links { display: flex; gap: 10px; flex-wrap: wrap; }

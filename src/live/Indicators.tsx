@@ -25,6 +25,12 @@ function utc(value?: string | null) {
   return time ? date.slice(5).replace('-', '.') + ' ' + time.slice(0, 5) + ' UTC' : value;
 }
 
+function hashCoverage(value?: string | null) {
+  if (value === 'complete') return '전체 파일 해시';
+  if (value === 'partial') return '부분 복원 데이터 해시';
+  return '확인 불가';
+}
+
 function reputation(item: Indicator) {
   const stats = item.stats;
   if (item.report_status === 'found' && stats && Object.keys(stats).length > 0) {
@@ -132,10 +138,16 @@ function FilePage({ item, finding, back }: { item: IndicatorDetail; finding?: st
           <div className="indicators-preview indicators-file-info">
             <Facts items={[
               ['증거 ID', shown(record.source_record_id ?? record.id)], ['노드', shown(record.node_name)],
-              ['Pod UID', shown(record.pod_uid)], ['PID', shown(record.host_pid)], ['해시 범위', shown(record.hash_coverage)],
+              ['Pod UID', shown(record.pod_uid)], ['PID', shown(record.host_pid)], ['해시 해석', hashCoverage(record.hash_coverage)],
               ['파일 크기', bytes(record.size_bytes)], ['복원 크기', bytes(record.recovered_bytes)]
             ]}/>
-            <div className="indicators-file-bottom"><small>{kindLabel(item.kind)}</small><p className="mono">{item.value}</p></div>
+            {record.hash_coverage === 'partial' && <small className="indicators-hash-note">
+              이 해시만으로는 원본 파일이나 악성코드 종류를 식별할 수 없어 VirusTotal 조회에서 제외합니다.
+            </small>}
+            <div className="indicators-file-bottom">
+              <small>{record.hash_coverage === 'partial' ? '부분 데이터 SHA-256, 파일 식별 불가' : kindLabel(item.kind)}</small>
+              <p className="mono">{item.value}</p>
+            </div>
           </div>
         </section>
         <section className="panel"><PanelHead title="VirusTotal"/>
@@ -238,7 +250,7 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   return <div className="indicators-screen live-screen">
     <Title end={<a className="btn" href={link({ view: 'activity', page: null, indicator_id: null })}>조회 현황</a>}>Indicators</Title>
     <Metrics items={[
-      ['고유 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
+      ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
       ['자동 조회 대상', shown(summary?.jobs?.targets)],
       ['조회 완료', summary?.jobs ? summary.jobs.completed + ' / ' + summary.jobs.targets : '—'],
       ['악성 판정 지표', shown(summary?.malicious)]
@@ -247,6 +259,7 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
       <section className="panel">
         <PanelHead title="관측 지표" end={<small>{list.data ? list.data.total + '개' : ''}</small>}/>
         <div className="indicators-active-filters">{filters}</div>
+        <p className="indicators-ip-note">IP는 VirusTotal에서 악성 또는 의심 신호가 나온 경우만 표시합니다. 내부 IP의 통신 근거는 Network에서 확인할 수 있습니다.</p>
         <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
             <span>{workloadAvailable ? '워크로드' : '발견 근거'}</span><span/>

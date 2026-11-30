@@ -49,7 +49,11 @@ pub fn worker_available(c: &Catalog) -> anyhow::Result<bool> {
 }
 
 fn candidate_rows(c: &Catalog, kind: Option<&str>) -> anyhow::Result<Vec<IndicatorCandidate>> {
-    rrudrok_ioc_candidates::read(&c.reader, kind)
+    let mut rows = rrudrok_ioc_candidates::read(&c.reader, kind)?;
+    rows.retain(|row| {
+        row.indicator_kind != "sha256" || rrudrok_ioc_candidates::is_complete_file_hash(row)
+    });
+    Ok(rows)
 }
 
 fn key(kind: &str, value: &str) -> String {
@@ -80,9 +84,14 @@ pub fn indicators_for_evidence(c: &Catalog, id: &str) -> anyhow::Result<Vec<Stri
     if !id.starts_with("socket_") && !id.starts_with("session_") {
         return Ok(vec![]);
     }
+    let worker_db = worker(c)?;
+    let cache = cached(c, worker_db.as_ref())?;
     let ids: std::collections::BTreeSet<_> = candidate_rows(c, None)?
         .iter()
-        .filter(|r| candidate_source(r).2.as_deref() == Some(id))
+        .filter(|r| {
+            candidate_source(r).2.as_deref() == Some(id)
+                && visible_in_overview(&r.indicator_kind, &r.indicator_value, &cache)
+        })
         .map(|r| key(&r.indicator_kind, &r.indicator_value))
         .collect();
     Ok(ids.into_iter().take(100).collect())
@@ -123,6 +132,18 @@ fn cached(c: &Catalog, db: Option<&Connection>) -> anyhow::Result<HashMap<String
         );
     }
     Ok(cache)
+}
+
+fn visible_in_overview(kind: &str, value: &str, cache: &HashMap<String, Value>) -> bool {
+    if kind != "ip" {
+        return true;
+    }
+    let Some(report) = cache.get(&key(kind, value)) else {
+        return false;
+    };
+    report["report_status"] == "found"
+        && (report["stats"]["malicious"].as_u64().unwrap_or(0) > 0
+            || report["stats"]["suspicious"].as_u64().unwrap_or(0) > 0)
 }
 
 fn activity(c: &Catalog, f: &Filters, db: Option<&Connection>) -> ApiResult {
@@ -205,6 +226,9 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     }
     let mut result = Vec::new();
     for ((kind, value), evidence) in groups {
+        if detail.is_none() && !visible_in_overview(&kind, &value, &cache) {
+            continue;
+        }
         let key = key(&kind, &value);
         let mut row = cache.get(&key).cloned().unwrap_or_else(|| json!({
             "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },

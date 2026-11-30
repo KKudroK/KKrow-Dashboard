@@ -5,9 +5,10 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use rrudrok_storage::{
-    reader::{CodeUnitView, FdView, NetView, PodView, ProcessView},
+    reader::{CodeUnitView, DbCapabilities, FdView, NetView, PodView, ProcessView},
     AnalysisReader, QueryFilter,
 };
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,6 +23,7 @@ pub struct Catalog<'a> {
     pub run_id: String,
     nodes: HashMap<String, String>,
     processes: OnceCell<Vec<ProcessView>>,
+    container_names: OnceCell<HashMap<String, String>>,
     pods: OnceCell<Vec<PodView>>,
     code: OnceCell<Vec<CodeUnitView>>,
     network: OnceCell<NetView>,
@@ -49,6 +51,7 @@ impl<'a> Catalog<'a> {
             run_id,
             nodes,
             processes: OnceCell::new(),
+            container_names: OnceCell::new(),
             pods: OnceCell::new(),
             code: OnceCell::new(),
             network: OnceCell::new(),
@@ -105,16 +108,45 @@ impl<'a> Catalog<'a> {
         id("process", (self.node_id(&p.node_name), &p.process_key))
     }
 
-    pub fn process_row(&self, p: &ProcessView) -> Value {
-        json!({
+    pub fn process_row(&self, p: &ProcessView) -> anyhow::Result<Value> {
+        let container_names = self.read_once(&self.container_names, || {
+            read_container_names(&self.reader.conn, &self.reader.caps)
+        })?;
+        Ok(json!({
             "id": self.process_id(p), "process_key": p.process_key, "node_id": self.node_id(&p.node_name),
             "node_name": p.node_name, "host_pid": p.host_pid, "host_tgid": p.host_tgid, "ppid": p.ppid,
             "comm": p.comm, "target_id": p.target_id, "pod_uid": p.pod_uid, "pod_name": p.pod_name,
             "namespace": p.pod_namespace, "container_id": p.container_id,
+            "container_name": container_names.get(&p.process_key),
             "match_status": p.match_status, "runtime_family": p.runtime_family, "runtime_version": p.runtime_version,
             "pid": p.host_pid, "node": p.node_name, "runtime": p.runtime_family
-        })
+        }))
     }
+}
+
+fn read_container_names(
+    conn: &Connection,
+    caps: &DbCapabilities,
+) -> anyhow::Result<HashMap<String, String>> {
+    if !caps.has_col("processes", "container_name") {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT process_key, container_name FROM processes
+         WHERE container_id IS NOT NULL AND container_name IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut names = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let Ok(name) = row.get_ref(1)?.as_str() else {
+            continue;
+        };
+        let name = name.trim();
+        if !name.is_empty() {
+            names.insert(row.get(0)?, name.to_owned());
+        }
+    }
+    Ok(names)
 }
 
 pub fn id(prefix: &str, fields: impl Serialize) -> String {
@@ -169,7 +201,11 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
     let containers = c
         .processes()?
         .iter()
-        .filter_map(|p| p.container_id.as_deref().map(|key| (p.node_name.as_str(), key)))
+        .filter_map(|p| {
+            p.container_id
+                .as_deref()
+                .map(|key| (p.node_name.as_str(), key))
+        })
         .collect::<std::collections::HashSet<_>>()
         .len();
     let reputation = match ioc_reader::worker_available(c) {
@@ -203,6 +239,20 @@ struct Workload {
     unattributed: Vec<Value>,
 }
 
+impl Workload {
+    fn display_priority(&self) -> u8 {
+        if self.row["pod_uid"].is_null() {
+            3
+        } else if !self.containers.is_empty() {
+            0
+        } else if !self.unattributed.is_empty() {
+            1
+        } else {
+            2
+        }
+    }
+}
+
 fn workload(
     c: &Catalog,
     node: &str,
@@ -218,6 +268,19 @@ fn workload(
         containers: BTreeMap::new(),
         unattributed: Vec::new(),
     }
+}
+
+fn workload_container(pod_id: &Value, container_id: &str, processes: Vec<Value>) -> Value {
+    let mut names = processes
+        .iter()
+        .filter_map(|p| p["container_name"].as_str());
+    let name = names
+        .next()
+        .filter(|first| names.all(|other| other == *first));
+    json!({
+        "id": id("container", (pod_id, container_id)),
+        "container_id": container_id, "container_name": name, "processes": processes
+    })
 }
 
 pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
@@ -257,31 +320,29 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                     p.pod_namespace.as_deref(),
                 )
             });
-        let row = c.process_row(p);
+        let row = c.process_row(p)?;
         if let Some(cid) = &p.container_id {
             group.containers.entry(cid.clone()).or_default().push(row);
         } else {
             group.unattributed.push(row);
         }
     }
-    let mut rows = Vec::with_capacity(groups.len());
-    for (
-        _,
-        Workload {
-            mut row,
-            containers,
-            unattributed,
-        },
-    ) in groups
+    let mut ordered = groups.into_values().collect::<Vec<_>>();
+    ordered.sort_by_key(Workload::display_priority);
+    let mut rows = Vec::with_capacity(ordered.len());
+    for Workload {
+        mut row,
+        containers,
+        unattributed,
+    } in ordered
     {
-        row["containers"] = json!(containers.into_iter().map(|(cid, processes)| {
-            json!({"id": id("container", (&row["id"], &cid)), "container_id": cid, "processes": processes})
-        }).collect::<Vec<_>>());
+        row["containers"] = json!(containers
+            .into_iter()
+            .map(|(cid, processes)| { workload_container(&row["id"], &cid, processes) })
+            .collect::<Vec<_>>());
         row["processes_unattributed"] = json!(unattributed);
         rows.push(row);
     }
-    // Present actual Pods before the groups of host processes without attribution.
-    rows.sort_by_key(|row| row["pod_uid"].is_null());
     Ok(f.page(rows))
 }
 
@@ -292,7 +353,11 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             let target = code_target_id(unit);
             let (units, graphs) = code_counts.entry(target).or_default();
             *units += 1;
-            *graphs += usize::from(unit.representations.iter().any(|r| r.starts_with("control_flow:")));
+            *graphs += usize::from(
+                unit.representations
+                    .iter()
+                    .any(|r| r.starts_with("control_flow:")),
+            );
         }
     }
     let rows = c
@@ -307,16 +372,20 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                     .is_none_or(|required| p.target_id.is_some() == required)
         })
         .map(|p| {
-            let mut row = c.process_row(p);
+            let mut row = c.process_row(p)?;
             if f.has_target == Some(true) {
-                let (units, graphs) = p.target_id.as_ref().and_then(|key| code_counts.get(key))
-                    .copied().unwrap_or_default();
+                let (units, graphs) = p
+                    .target_id
+                    .as_ref()
+                    .and_then(|key| code_counts.get(key))
+                    .copied()
+                    .unwrap_or_default();
                 row["code_units"] = json!(units);
                 row["cfg_units"] = json!(graphs);
             }
-            row
+            Ok(row)
         })
-        .collect();
+        .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(f.page(rows))
 }
 
@@ -329,7 +398,7 @@ pub fn find_process(c: &Catalog, process_id: &str) -> Result<ProcessView, ApiErr
 }
 
 pub fn process(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult {
-    Ok(c.process_row(&find_process(c, selected(id)?)?))
+    Ok(c.process_row(&find_process(c, selected(id)?)?)?)
 }
 
 pub(crate) fn code_target_id(code: &CodeUnitView) -> String {
@@ -380,21 +449,35 @@ fn representation<'a>(detail: &'a Value, kind: &str) -> Option<&'a Value> {
 }
 
 fn code_address(value: &str) -> Option<u64> {
-    let hex = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
+    let hex = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+        .unwrap_or(value);
     u64::from_str_radix(hex, 16).ok()
 }
 
-fn cfg_details(c: &Catalog, unit: &CodeUnitView, detail: &Value, cfg: &mut Value) -> anyhow::Result<()> {
+fn cfg_details(
+    c: &Catalog,
+    unit: &CodeUnitView,
+    detail: &Value,
+    cfg: &mut Value,
+) -> anyhow::Result<()> {
     let reader = &c.reader;
-    let source = unit.source_node_id.as_ref().and_then(|id| reader.sub_nodes.iter().find(|node| &node.node_id == id));
-    let (conn, caps) = source.map_or((&reader.conn, &reader.caps), |node| (&node.conn, &node.caps));
+    let source = unit
+        .source_node_id
+        .as_ref()
+        .and_then(|id| reader.sub_nodes.iter().find(|node| &node.node_id == id));
+    let (conn, caps) = source.map_or((&reader.conn, &reader.caps), |node| {
+        (&node.conn, &node.caps)
+    });
 
     if caps.has_col("code_representations", "record_id") {
         let mut stmt = conn.prepare(
             "SELECT DISTINCT record_id FROM code_representations
               WHERE unit_id = ?1 AND kind = 'control_flow' AND record_id IS NOT NULL LIMIT 2",
         )?;
-        let ids = stmt.query_map([&unit.unit_id], |row| row.get::<_, String>(0))?
+        let ids = stmt
+            .query_map([&unit.unit_id], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if let [id] = ids.as_slice() {
             cfg["record_id"] = json!(id);
@@ -403,7 +486,9 @@ fn cfg_details(c: &Catalog, unit: &CodeUnitView, detail: &Value, cfg: &mut Value
 
     let mut goroutines = BTreeMap::<u64, Vec<String>>::new();
     if caps.has_col("goroutines", "top_pc") {
-        let mut stmt = conn.prepare("SELECT top_pc, goid FROM goroutines WHERE target_id = ?1 AND top_pc IS NOT NULL")?;
+        let mut stmt = conn.prepare(
+            "SELECT top_pc, goid FROM goroutines WHERE target_id = ?1 AND top_pc IS NOT NULL",
+        )?;
         let mut rows = stmt.query([&unit.target_id])?;
         while let Some(row) = rows.next()? {
             if let Some(pc) = code_address(&row.get::<_, String>(0)?) {
@@ -412,18 +497,28 @@ fn cfg_details(c: &Catalog, unit: &CodeUnitView, detail: &Value, cfg: &mut Value
         }
     }
 
-    let disassembly = representation(detail, "disassembly").and_then(|value| value.get("instructions"));
+    let disassembly =
+        representation(detail, "disassembly").and_then(|value| value.get("instructions"));
     attach_cfg_blocks(cfg, disassembly, &goroutines);
     Ok(())
 }
 
-fn attach_cfg_blocks(cfg: &mut Value, disassembly: Option<&Value>, goroutines: &BTreeMap<u64, Vec<String>>) {
-    let assembly = disassembly.and_then(Value::as_array).into_iter().flatten().filter_map(|insn| {
-        let pc = code_address(insn["pc"].as_str()?)?;
-        let mnemonic = insn["mnemonic"].as_str()?;
-        let operands = insn["op_str"].as_str().unwrap_or_default();
-        Some((pc, (mnemonic, operands)))
-    }).collect::<BTreeMap<_, _>>();
+fn attach_cfg_blocks(
+    cfg: &mut Value,
+    disassembly: Option<&Value>,
+    goroutines: &BTreeMap<u64, Vec<String>>,
+) {
+    let assembly = disassembly
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|insn| {
+            let pc = code_address(insn["pc"].as_str()?)?;
+            let mnemonic = insn["mnemonic"].as_str()?;
+            let operands = insn["op_str"].as_str().unwrap_or_default();
+            Some((pc, (mnemonic, operands)))
+        })
+        .collect::<BTreeMap<_, _>>();
     let Some(blocks) = cfg.get_mut("blocks").and_then(Value::as_array_mut) else {
         return;
     };
@@ -431,18 +526,28 @@ fn attach_cfg_blocks(cfg: &mut Value, disassembly: Option<&Value>, goroutines: &
         let Some(start) = block["start"].as_str().and_then(code_address) else {
             continue;
         };
-        let last = block["end"].as_str().and_then(code_address).and_then(|end| end.checked_sub(1)).unwrap_or(start);
+        let last = block["end"]
+            .as_str()
+            .and_then(code_address)
+            .and_then(|end| end.checked_sub(1))
+            .unwrap_or(start);
         if last < start {
             continue;
         }
-        let mut snippet = assembly.range(start..=last).rev().take(2)
+        let mut snippet = assembly
+            .range(start..=last)
+            .rev()
+            .take(2)
             .map(|(_, &(mnemonic, operands))| json!({"mnemonic": mnemonic, "operands": operands}))
             .collect::<Vec<_>>();
         if !snippet.is_empty() {
             snippet.reverse();
             block["assembly"] = json!(snippet);
         }
-        let goids = goroutines.range(start..=last).flat_map(|(_, ids)| ids).collect::<BTreeSet<_>>();
+        let goids = goroutines
+            .range(start..=last)
+            .flat_map(|(_, ids)| ids)
+            .collect::<BTreeSet<_>>();
         if !goids.is_empty() {
             block["goroutine_ids"] = json!(goids);
         }
@@ -502,6 +607,84 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workload_priority_keeps_complete_relations_above_unattributed_and_empty_groups() {
+        let group = |pod_uid: Option<&str>, has_container: bool, has_unattributed: bool| Workload {
+            row: json!({ "pod_uid": pod_uid }),
+            containers: if has_container {
+                BTreeMap::from([(
+                    "container-id".to_owned(),
+                    vec![json!({ "id": "process-a" })],
+                )])
+            } else {
+                BTreeMap::new()
+            },
+            unattributed: if has_unattributed {
+                vec![json!({ "id": "process-b" })]
+            } else {
+                Vec::new()
+            },
+        };
+        let mut groups = [
+            group(None, true, false),
+            group(Some("residual"), false, false),
+            group(Some("pod-and-process"), false, true),
+            group(Some("complete"), true, true),
+        ];
+        groups.sort_by_key(Workload::display_priority);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| group.row["pod_uid"].as_str())
+                .collect::<Vec<_>>(),
+            [
+                Some("complete"),
+                Some("pod-and-process"),
+                Some("residual"),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn workload_names_use_stored_process_metadata() -> anyhow::Result<()> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE processes (process_key TEXT PRIMARY KEY, container_id TEXT)",
+        )?;
+        assert!(read_container_names(&conn, &DbCapabilities::inspect(&conn)?)?.is_empty());
+
+        conn.execute_batch(
+            "ALTER TABLE processes ADD COLUMN container_name TEXT;
+             INSERT INTO processes VALUES ('worker-a:p1', 'abc', ' report-api '),
+                 ('worker-a:p2', 'abc', NULL), ('worker-b:p1', 'abc', 'web'),
+                 ('worker-a:p3', 'abc', ' '), ('worker-a:p4', NULL, 'unattributed');",
+        )?;
+        let names = read_container_names(&conn, &DbCapabilities::inspect(&conn)?)?;
+        assert_eq!(names.len(), 2);
+        let process = |key| json!({ "container_name": names.get(key) });
+        let pod = json!("pod_worker_a");
+        let container = workload_container(
+            &pod,
+            "abc",
+            vec![process("worker-a:p1"), process("worker-a:p2")],
+        );
+        assert_eq!(container["container_name"], "report-api");
+        assert_eq!(
+            workload_container(&pod, "abc", vec![process("worker-a:p2")])["container_name"],
+            Value::Null
+        );
+        assert_eq!(
+            workload_container(
+                &pod,
+                "abc",
+                vec![process("worker-a:p1"), process("worker-b:p1")]
+            )["container_name"],
+            Value::Null
+        );
+        Ok(())
+    }
 
     #[test]
     fn cfg_previews_match_only_addresses_inside_each_block() {

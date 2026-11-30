@@ -92,18 +92,10 @@ pub fn classify(row: &IndicatorCandidate, scope: &LookupScope<'_>) -> Candidate 
             Some(value) => (value, Some("domain_not_approved")),
             _ => (raw.into(), Some("non_public_domain")),
         },
-        "sha256" => {
-            let complete = row.hash_coverage.as_deref() == Some("complete")
-                && row
-                    .recovered_bytes
-                    .zip(row.size_bytes)
-                    .is_some_and(|(actual, expected)| actual == expected && actual > 0);
-            let valid = raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit());
-            (
-                raw.to_ascii_lowercase(),
-                (!(complete && valid)).then_some("incomplete_file_hash"),
-            )
-        }
+        "sha256" => (
+            raw.to_ascii_lowercase(),
+            (!rrudrok_ioc_candidates::is_complete_file_hash(row)).then_some("incomplete_file_hash"),
+        ),
         "url" => (raw.into(), Some("url_local_only")),
         _ => (raw.into(), Some("unsupported_indicator")),
     };

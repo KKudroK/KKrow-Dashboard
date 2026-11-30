@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { RecoveredEditor } from '../RecoveredCode';
-import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type ApiQuery, type LiveScreenProps } from './api';
+import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import codeIcon from '../assets/cfg/code.png';
 import '../Cfg.css';
@@ -190,7 +190,7 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
   if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
   const nonempty = (value: string | null | undefined): value is string => Boolean(value);
   const header = activeProcess ? [
-    activeProcess.pod_name, activeProcess.container_id && activeProcess.container_id.slice(0, 12),
+    activeProcess.pod_name, activeProcess.container_name || (activeProcess.container_id && 'ID ' + shortContainerId(activeProcess.container_id)),
     activeProcess.comm + ' (PID ' + activeProcess.pid + ')'
   ].filter(nonempty).join(' / ') : undefined;
   const runtime = activeProcess && [

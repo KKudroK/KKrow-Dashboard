@@ -210,6 +210,10 @@ export function PageNav({ page, data, go }: { page: number; data: Page<unknown>;
   return <Pager page={page} size={data.limit} total={data.total} onChange={go}/>;
 }
 
+export function shortContainerId(id: string): string {
+  return id.replace(/^[\w-]+:\/\//, '').slice(0, 12);
+}
+
 export function shown(value: unknown): string {
   if (value == null || value === '') return '—';
   if (typeof value === 'boolean') return value ? '예' : '아니요';

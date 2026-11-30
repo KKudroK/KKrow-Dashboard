@@ -104,8 +104,25 @@
 .live-workload-relations { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 .live-workload-empty { color: var(--muted); font-size: 13px; line-height: 1.5; padding: 8px 0 }
 .live-workload-graph .node { padding: 8px 12px; color: var(--fg); min-width: 0; overflow: hidden }
-.live-workload-graph .node b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.live-workload-graph .node span { min-width: 0 }
+.workload-screen .live-workload-graph .node.without-relations {
+  background: #242a30;
+  border-color: #444d56;
+  color: var(--muted);
+  box-shadow: none;
+}
+.workload-screen .live-workload-graph .node.without-relations:is(:hover, .selected) {
+  background: #2b323a;
+  border-color: #68747f;
+  filter: none;
+}
+.live-workload-graph .node.without-relations .workload-node-icon { filter: grayscale(1); opacity: .7 }
+.live-workload-graph .node.without-relations:focus-visible { outline-color: var(--muted) }
+.live-workload-graph .workload-card-label { flex: 1; min-width: 0 }
+.live-workload-graph .workload-card-label :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.live-workload-graph .workload-card-label small { color: var(--muted); margin-top: 3px }
+.workload-screen .workload-identity { display: grid; gap: 3px }
+.workload-screen .workload-identity small { color: var(--muted); font-size: 11px }
+.workload-screen.live-screen .trail > span { min-width: 0; overflow-wrap: anywhere }
 .live-field { font: 13px/1.6 ui-monospace, monospace; overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
 .live-field { max-height: 240px }
 @media (max-width: 850px) {

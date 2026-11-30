@@ -1,6 +1,20 @@
 use rrudrok_storage::{AnalysisReader, IndicatorCandidate};
 use url::{Host, Url};
 
+pub fn is_complete_file_hash(row: &IndicatorCandidate) -> bool {
+    row.indicator_kind == "sha256"
+        && row.hash_coverage.as_deref() == Some("complete")
+        && row
+            .recovered_bytes
+            .zip(row.size_bytes)
+            .is_some_and(|(recovered, size)| recovered == size && size > 0)
+        && row.indicator_value.len() == 64
+        && row
+            .indicator_value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+}
+
 pub fn read(
     reader: &AnalysisReader,
     kind: Option<&str>,

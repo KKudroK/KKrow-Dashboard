@@ -39,6 +39,7 @@ export interface Process {
   pod_name: string | null;
   namespace: string | null;
   container_id: string | null;
+  container_name?: string | null;
   runtime: string | null;
   runtime_family: string | null;
   runtime_version: string | null;
@@ -50,6 +51,7 @@ export interface Process {
 export interface Container {
   id: string;
   container_id: string;
+  container_name?: string | null;
   processes: Process[];
 }
 
