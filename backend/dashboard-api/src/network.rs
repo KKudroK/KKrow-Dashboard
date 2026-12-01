@@ -212,7 +212,12 @@ impl<'a, 'config> Network<'a, 'config> {
         }
     }
 
-    fn rows(&self, kind: Option<&str>, include_fds: bool) -> Result<(Vec<Value>, Value), ApiError> {
+    fn rows(
+        &self,
+        kind: Option<&str>,
+        include_fds: bool,
+        detail_id: Option<&str>,
+    ) -> Result<(Vec<Value>, Value), ApiError> {
         let c = self.catalog;
         let wants = |category: &str| kind.is_none_or(|k| k == category);
         let mut rows = Vec::new();
@@ -399,11 +404,13 @@ impl<'a, 'config> Network<'a, 'config> {
                 if !self.matches(node, &pods, &owners) {
                     continue;
                 }
+                let id = evidence_id("session", None, &t.session_id);
+                let selected = detail_id == Some(id.as_str());
                 let mut item = row(
                     c,
                     "session",
                     node,
-                    evidence_id("session", None, &t.session_id),
+                    id,
                     json!(t.session_id),
                     json!({
                         "protocol": t.protocol, "direction": t.direction, "source_kind": t.source_kind,
@@ -411,6 +418,12 @@ impl<'a, 'config> Network<'a, 'config> {
                         "method_or_status": t.method_or_status, "peer_pod_uid": t.peer_pod_uid
                     }),
                 );
+                if selected {
+                    let observed = &mut item["observed"];
+                    observed["path_or_uri"] = json!(t.path_or_uri);
+                    observed["preview_utf8"] = json!(t.preview_utf8);
+                    observed["preview_hex"] = json!(t.preview_hex);
+                }
                 item["local"] = json!(t.local_endpoint);
                 self.set_peer(
                     &mut item,
@@ -556,7 +569,7 @@ fn public_address(ip: IpAddr) -> bool {
 }
 
 pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    let (rows, features) = Network::new(c, f)?.rows(None, false)?;
+    let (rows, features) = Network::new(c, f)?.rows(None, false, None)?;
     let mut counts: BTreeMap<&str, usize> = KINDS.iter().map(|&kind| (kind, 0)).collect();
     let empty_scopes = || {
         SCOPES
@@ -622,7 +635,7 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 
 pub fn peers(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     Filters::require_values(f.scope.as_deref(), SCOPES)?;
-    let (rows, _) = Network::new(c, f)?.rows(Some("socket"), false)?;
+    let (rows, _) = Network::new(c, f)?.rows(Some("socket"), false, None)?;
     let mut groups = BTreeMap::<Peer, (Value, Vec<Value>, BTreeSet<String>)>::new();
     for r in rows {
         let Some(peer) =
@@ -777,7 +790,7 @@ pub fn tcp_queues(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let mut items = Vec::new();
     if by_node.values().any(|saved| !saved.is_empty()) {
         let network = Network::new(c, f)?;
-        let (rows, _) = network.rows(Some("socket"), true)?;
+        let (rows, _) = network.rows(Some("socket"), true, None)?;
         for mut row in rows {
             if !is_tcp_socket(&row)
                 || is_listening(row["state"].as_str())
@@ -844,7 +857,7 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         return Err(ApiError::Invalid);
     }
     let network = Network::new(c, f)?;
-    let (mut rows, features) = network.rows(kind, id.is_some() || tcp_only)?;
+    let (mut rows, features) = network.rows(kind, id.is_some() || tcp_only, id)?;
     if tcp_only {
         rows.retain(is_tcp_socket);
     }
@@ -862,7 +875,7 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         // node for this address-only match, without attributing the ARP entry to a socket.
         let arp_sources = if kind.is_none_or(|k| k == "arp") {
             network
-                .rows(Some("socket"), false)?
+                .rows(Some("socket"), false, None)?
                 .0
                 .into_iter()
                 .filter(|r| r["peer_id"] == peer_id)

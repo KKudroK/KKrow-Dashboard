@@ -165,8 +165,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
         }) : block.terminator === 'return' ? '함수 종료' : '—'],
-        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">관측 PC 없음</span>],
-        ['원본 레코드', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">관측 PC 없음</span>]
       ]}/>
       <div className="cfg-snippet">
         <h4>복원 의사코드</h4>

@@ -4,9 +4,10 @@ import { Empty, Facts, Metrics, PanelHead, Title, go, href, type Fact } from '..
 import { usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type ApiQuery, type LiveScreenProps } from './api';
 import NodeFilter from './NodeFilter';
 import PacketFilters from './PacketFilters';
+import { MemoryLocations } from './MemoryEvidence';
 import type {
   NetworkEvidence, NetworkEvidencePage, NetworkKind,
-  FilterEvidence, MemoryPage, NetworkPeer, NetworkPeerServiceKind, NetworkScope, NetworkSummary, Page, RouteParams, SocketDistribution, SocketGroup, TcpQueue, TcpQueueBytes, TcpQueuePage, UrlParams
+  FilterEvidence, MemoryPage, NetworkPeer, NetworkPeerServiceKind, NetworkScope, NetworkSummary, Page, RouteParams, SocketDistribution, SocketGroup, TcpQueueBytes, TcpQueuePage, UrlParams
 } from './contracts';
 import '../Network.css';
 
@@ -26,15 +27,12 @@ function socketCategory(kind: NetworkKind, selection?: string) {
 const socketColumns: Record<SocketCategory, readonly string[]> = {
   socket: ['로컬 주소', '상대 주소', '상대 서비스', 'FD', '상태'],
   'all-sockets': ['로컬 주소 / 경로', '상대 주소', '상대 서비스', '프로토콜', '상태'],
-  timewait: ['로컬 주소', '상대 주소', '레코드'],
-  conntrack: ['원본 목적지', '응답 출발지', 'conntrack'],
-  external: ['로컬 주소', '상대 주소', '상대 서비스', '소켓']
+  timewait: ['로컬 주소', '상대 주소'],
+  conntrack: ['원본 목적지', '응답 출발지', '프로토콜'],
+  external: ['로컬 주소', '상대 주소', '상대 서비스', '상태']
 };
 const socketDetailTitles: Record<SocketCategory, string> = {
   socket: 'Socket Detail', 'all-sockets': 'Socket Detail', timewait: 'TIME_WAIT Detail', conntrack: 'Conntrack Detail', external: 'Candidate Detail'
-};
-const socketSources: Record<SocketCategory, string> = {
-  socket: 'kernel_sockets', 'all-sockets': 'kernel_sockets', timewait: 'kernel_timewait_sockets', conntrack: 'kernel_conntrack', external: 'kernel_sockets'
 };
 const scopes: [NetworkScope, string][] = [
   ['cluster', '클러스터 내부'], ['external_candidate', '외부 후보'], ['loop', '루프백'], ['unknown', '범위 미확인']
@@ -47,7 +45,8 @@ const labels: Record<string, string> = {
   owner_pids: '소유 PID', descriptors: '파일 디스크립터', payload_recovered_bytes: '복원 바이트',
   status_bits: '상태 비트', reply_source: '응답 출발지', reply_destination: '응답 목적지',
   mac: 'MAC 주소', interface: '인터페이스', direction: '방향', source_kind: '근거 유형',
-  host_pid: '호스트 PID', fd: '파일 디스크립터', byte_length: '바이트', method_or_status: '메서드 또는 응답 상태',
+  host_pid: '호스트 PID', fd: '파일 디스크립터', byte_length: '기록된 바이트 수', method_or_status: '메서드 또는 응답 상태',
+  path_or_uri: '요청 경로',
   peer_pod_uid: '상대 Pod UID', paths: '후보 경로', holders: '소유 프로세스', facts: '관측값',
   reasons: '제약', calls: '저장된 호출', relation_kind: '관계 유형', tier: '근거 등급',
   flow_category: '흐름 유형', source_node: '출발 노드', destination_node: '목적 노드',
@@ -63,10 +62,12 @@ function endpoint(value: unknown) {
 }
 
 function evidenceTitle(row: NetworkEvidence) {
-  if (row.peer) return endpoint(row.peer);
+  const peer = endpoint(row.peer);
+  if (peer !== '—') return peer;
   const paths = Array.isArray(row.details.paths) ? row.details.paths : [];
-  return [row.details.unix_path, paths[0], row.details.socket_address, row.source_record_id]
-    .find(value => typeof value === 'string' || typeof value === 'number')?.toString() || '저장된 통신 근거';
+  return [row.details.unix_path, paths[0], row.details.protocol]
+    .find((value): value is string => typeof value === 'string' && value.length > 0)
+    || kinds.find(([key]) => key === row.kind)?.[1] || '저장된 통신 근거';
 }
 
 const scopeTone: Record<NetworkScope, string> = {
@@ -187,11 +188,6 @@ function PeerList({ query, link, page }: { query: ApiQuery<Page<NetworkPeer>>; l
   </section>;
 }
 
-function sourceName(row: NetworkEvidence) {
-  if (row.source_record_id != null) return row.kind === 'socket' ? '#' + row.source_record_id : String(row.source_record_id);
-  return typeof row.details.socket_address === 'string' ? row.details.socket_address : evidenceTitle(row);
-}
-
 function owners(row: NetworkEvidence) {
   return row.owner_pods?.map(pod => pod.name || pod.pod_uid).join(', ') || row.pod_uids?.join(', ') || '—';
 }
@@ -210,12 +206,16 @@ function socketOwnerLabel(row: NetworkEvidence) {
 
 function recordCells(row: NetworkEvidence, category?: SocketCategory) {
   const local = endpoint(row.local), peer = endpoint(row.peer);
-  if (category === 'conntrack') return [endpoint(row.details.original_destination ?? row.peer), endpoint(row.details.reply_source), sourceName(row)];
-  if (category === 'timewait') return [local, peer, sourceName(row)];
-  if (category === 'external') return [local, peer, socketServiceLabel(row), sourceName(row)];
-  if (category === 'socket') return [local, peer, socketServiceLabel(row), fds(row), shown(row.state)];
+  const localLink = local === '—' ? '미확인' : local;
+  if (category === 'conntrack') {
+    const destination = endpoint(row.details.original_destination ?? row.peer);
+    return [destination === '—' ? '미확인' : destination, endpoint(row.details.reply_source), shown(row.details.protocol)];
+  }
+  if (category === 'timewait') return [localLink, peer];
+  if (category === 'external') return [localLink, peer, socketServiceLabel(row), shown(row.state)];
+  if (category === 'socket') return [localLink, peer, socketServiceLabel(row), fds(row), shown(row.state)];
   if (category === 'all-sockets') return [local === '—' ? evidenceTitle(row) : local, peer, socketServiceLabel(row), shown(row.details.protocol), shown(row.state)];
-  return [sourceName(row), local, evidenceTitle(row), row.peer_match === 'address_only' ? 'IP 일치' : row.state || row.node_name];
+  return [evidenceTitle(row), local, row.node_name, row.peer_match === 'address_only' ? 'IP 일치' : shown(row.state)];
 }
 
 function PeerSockets({ query, params, link, page, caseId }: {
@@ -235,13 +235,14 @@ function PeerSockets({ query, params, link, page, caseId }: {
       <QueryState query={query}>{data => <>
         {data.items.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="상대별 소켓 표">
           <table className="network-linked-table">
-            <thead><tr>{['소켓', '로컬 IP:포트', '상대 서비스', '소유 Pod', 'PID', 'FD', 'conntrack', 'NAT 변환 목적지'].map(label =>
+            <thead><tr>{['로컬 IP:포트', '상태', '상대 서비스', '소유 Pod', 'PID', 'FD'].map(label =>
               <th key={label} scope="col">{label}</th>)}</tr></thead>
             <tbody>{data.items.map(row => <tr key={row.evidence_id}>
-              <td className="mono"><a href={link({ view: 'evidence', kind: 'socket', evidence_id: row.evidence_id })}>{sourceName(row)}</a></td>
-              <td className="mono">{endpoint(row.local)}</td><td>{socketServiceLabel(row)}</td><td>{owners(row)}</td>
+              <td className="mono"><a href={link({ view: 'evidence', kind: 'socket', evidence_id: row.evidence_id })}>
+                {row.local ? endpoint(row.local) : '미확인'}</a></td>
+              <td>{shown(row.state)}</td><td>{socketServiceLabel(row)}</td><td>{owners(row)}</td>
               <td className="mono">{Array.isArray(row.details.owner_pids) ? row.details.owner_pids.join(', ') || '—' : '—'}</td>
-              <td className="mono">{fds(row)}</td><td>—</td><td>—</td>
+              <td className="mono">{fds(row)}</td>
             </tr>)}</tbody>
           </table>
         </div> : <Empty>이 상대의 저장된 소켓이 없습니다.</Empty>}
@@ -260,7 +261,8 @@ function socketFacts(row: NetworkEvidence, category: SocketCategory, link: Link)
     ['상태 비트', shown(row.details.status_bits)]
   ];
   const addresses: Fact[] = [['로컬 주소', endpoint(row.local)], ['상대 주소', endpoint(row.peer)]];
-  if (category === 'timewait') return [...addresses, ['netns', shown(row.details.netns)], ['커널 주소', sourceName(row)]];
+  if (row.details.netns != null) addresses.push(['네트워크 네임스페이스', shown(row.details.netns)]);
+  if (category === 'timewait') return addresses;
   if (row.peer) {
     addresses.push(['상대 서비스', socketServiceLabel(row)]);
     const service = row.peer_service;
@@ -276,11 +278,44 @@ function socketFacts(row: NetworkEvidence, category: SocketCategory, link: Link)
       addresses.push(['서비스 식별 근거', '저장된 수신 측 기록으로 서비스 유형을 확인할 수 없습니다.']);
     }
   }
-  if (category === 'external') return [...addresses, ['소유 프로세스', socketOwnerLabel(row)], ['netns', shown(row.details.netns)]];
+  if (category === 'external') return [...addresses, ['소유 프로세스', socketOwnerLabel(row)]];
   if (category === 'all-sockets' && row.details.unix_path) addresses.push(['Unix 경로', shown(row.details.unix_path)]);
   const fd = fds(row);
-  return [...addresses, ['파일 디스크립터', fd === '—' ? fd : 'FD ' + fd], ['소켓 주소', shown(row.details.socket_address)],
-    ['netns', shown(row.details.netns)], ['conntrack', shown(row.details.conntrack)]];
+  return [...addresses, ['파일 번호', fd === '—' ? fd : 'FD ' + fd]];
+}
+
+function sessionFacts(row: NetworkEvidence): Fact[] {
+  const { protocol, method_or_status: operation, path_or_uri: route, host_pid: pid, fd } = row.details;
+  const local = endpoint(row.local), peer = endpoint(row.peer);
+  const facts: Fact[] = [];
+  if (typeof protocol === 'string' && protocol) facts.push(['프로토콜', protocol.toUpperCase()]);
+  if (typeof operation === 'string' && operation) facts.push(['요청 방식 또는 응답 상태', operation]);
+  if (typeof route === 'string' && route) facts.push(['경로', route]);
+  if (local !== '—') facts.push(['로컬 주소', local]);
+  if (peer !== '—') facts.push(['상대 주소', peer]);
+  if (typeof pid === 'number') facts.push(['프로세스', 'PID ' + pid]);
+  if (typeof fd === 'number') facts.push(['파일 번호', 'FD ' + fd]);
+  return facts;
+}
+
+function SessionPreview({ row }: { row: NetworkEvidence }) {
+  const { preview_utf8: text, preview_hex: hex, byte_length: total } = row.details;
+  if (!text && !hex) return <p>저장된 세션 미리보기가 없습니다.</p>;
+  const bytes = typeof hex === 'string' && hex.length % 2 === 0 && /^[\da-f]+$/i.test(hex) ? hex.length / 2 : null;
+  return <section className="network-session-preview" aria-label="저장된 세션 미리보기">
+    {typeof text === 'string' && text && <>
+      <h4>{row.details.source_kind === 'go_http_client' ? '메모리에서 복원한 요청 요약' : '저장된 텍스트 미리보기'}</h4>
+      <pre className="live-field">{text}</pre>
+    </>}
+    {typeof hex === 'string' && hex && <details className="memory-proof">
+      <summary><span>저장된 바이트 미리보기{bytes != null && ` · ${bytes} B`}</span>
+        <span className="memory-proof-toggle" aria-hidden="true"/></summary>
+      <div className="memory-proof-body">
+        {typeof total === 'number' && bytes != null && bytes < total && <p>기록된 {total}바이트 중 {bytes}바이트가 미리보기에 남았습니다.</p>}
+        <pre className="live-field">{bytes != null ? hex.match(/../g)?.join(' ') : hex}</pre>
+      </div>
+    </details>}
+  </section>;
 }
 
 function EvidenceDetails({ query, selected, category: selectedCategory, link }: {
@@ -295,15 +330,18 @@ function EvidenceDetails({ query, selected, category: selectedCategory, link }: 
       const socket = row.kind === 'socket';
       const protocol = typeof row.details.protocol === 'string' ? row.details.protocol.toUpperCase() : undefined;
       const isTcp = socket && protocol === 'TCP';
-      const title = socket ? 'Socket ' + sourceName(row) : category === 'conntrack' ? 'Conntrack ' + sourceName(row) :
-        category === 'timewait' ? 'TIME_WAIT ' + sourceName(row) : evidenceTitle(row);
+      const title = socket ? [protocol, '소켓'].filter(Boolean).join(' ') :
+        category === 'conntrack' ? '추적된 연결' : category === 'timewait' ? 'TIME_WAIT' : evidenceTitle(row);
       const owner = socket ? socketOwnerLabel(row) : '—';
       const sub = owner !== '—' && (category === 'socket' || category === 'all-sockets') ? owner :
-        [row.node_name, category ? protocol : sourceName(row)].filter(Boolean).join(' / ');
-      const facts: Fact[] = category ? socketFacts(row, category, link) : [
+        row.node_name;
+      const location = socket ? row.details.socket_address :
+        category === 'timewait' || category === 'conntrack' ? row.source_record_id : null;
+      const facts: Fact[] = category ? socketFacts(row, category, link) : row.kind === 'session' ? sessionFacts(row) : [
         ['유형', kinds.find(([key]) => key === row.kind)?.[1] || row.kind],
         ['출발지', endpoint(row.local)], ['상대', endpoint(row.peer)], ['상태', shown(row.state)],
-        ...Object.entries(row.details).filter(([, value]) => value != null).map(([key, value]): [string, React.ReactNode, string] =>
+        ...Object.entries(row.details).filter(([key, value]) => value != null && key !== 'preview_utf8' && key !== 'preview_hex')
+          .map(([key, value]): [string, React.ReactNode, string] =>
           [labels[key] || key, typeof value === 'object' ?
             <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : shown(value), key])
       ];
@@ -312,7 +350,9 @@ function EvidenceDetails({ query, selected, category: selectedCategory, link }: 
         <h3>{title}</h3>
         <p className="mono">{sub}</p>
         {selected?.peer_match === 'address_only' && <p>IP 일치 / 포트 없음</p>}
+        {row.kind === 'session' && <SessionPreview row={row}/>}
         <Facts items={facts}/>
+        {typeof location === 'string' && <MemoryLocations locations={[["커널 기록", location]]}/>}
         {hasLinks && <div className={category ? 'network-record-links' : 'network-detail-actions'}>
           {row.owner_process_ids?.map((id, i) =>
             <a key={id} className={category ? 'text-link' : 'btn'} href={href('workload', { process_id: id })}>소유 프로세스 {i + 1}</a>)}
@@ -344,10 +384,6 @@ function TcpQueues({ query, params, link, page, caseId, filters }: {
   const data = query.data;
   const selected = data?.items.find(row => row.evidence_id === params.evidence_id) || data?.items[0];
   const max = Math.max(1, ...queueMetrics.map(([key]) => data?.queue_totals[key] ?? 0));
-  const socketLabel = (row: TcpQueue) => {
-    const fd = fds(row);
-    return sourceName(row) + (fd === '—' ? '' : ' / FD ' + fd);
-  };
 
   return <div className="network-queue-view">
     <Metrics items={[
@@ -367,13 +403,14 @@ function TcpQueues({ query, params, link, page, caseId, filters }: {
           <QueryState query={query}>{result => <>
             <div className="table-wrap" role="region" aria-label="TCP 큐 기록" tabIndex={0}>
               <table className="network-record-table network-queue-table">
-                <thead><tr>{['소켓 / FD', '로컬 포트', ...queueMetrics.map(([, , label]) => label)].map(label =>
+                <thead><tr>{['로컬 주소', 'FD', ...queueMetrics.map(([, , label]) => label)].map(label =>
                   <th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>{result.items.map(row => {
                   const active = selected?.evidence_id === row.evidence_id;
                   return <tr key={row.evidence_id} className={active ? 'network-selected' : undefined}>
-                    <td><a href={link({ evidence_id: row.evidence_id })} aria-current={active ? 'true' : undefined}>{socketLabel(row)}</a></td>
-                    <td>{shown(typeof row.local === 'object' ? row.local?.port : undefined)}</td>
+                    <td><a href={link({ evidence_id: row.evidence_id })} aria-current={active ? 'true' : undefined}>
+                      {row.local ? endpoint(row.local) : '미확인'}</a></td>
+                    <td>{fds(row)}</td>
                     {queueMetrics.map(([key]) => <td key={key}>{queueBytes(row.queue[key])}</td>)}
                   </tr>;
                 })}</tbody>
@@ -391,7 +428,7 @@ function TcpQueues({ query, params, link, page, caseId, filters }: {
         <PanelHead title="Queue Detail"/>
         <div className="network-detail">
           {selected ? <>
-            <h3>Socket {socketLabel(selected)}</h3>
+            <h3>TCP 소켓</h3>
             <p className="mono">{endpoint(selected.local)} → {endpoint(selected.peer)}</p>
             <Facts items={[
               ['소유 프로세스', socketOwnerLabel(selected)],
@@ -414,11 +451,11 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
   query: ApiQuery<NetworkEvidencePage>; detail: ApiQuery<NetworkEvidence>; params: UrlParams; link: Link; kind: NetworkKind; category?: SocketCategory;
   page: number; selected?: NetworkEvidence; caseId: string; filters: React.ReactNode;
 }) {
-  const columns = category ? socketColumns[category] : ['기록', '로컬/출발지', '상대/대상', '상태'];
+  const columns = category ? socketColumns[category] : ['상대 또는 대상', '로컬 주소', '노드', '상태'];
   return <div className={'network-evidence-grid' + (category ? ' network-socket-records' : '')}>
     <section className="panel">
       <PanelHead title={category ? 'Socket Records' : kinds.find(([key]) => key === kind)?.[1]}
-        sub={params.peer_address ? '상대 주소 / ' + params.peer_address : category && socketSources[category]} end={filters}/>
+        sub={params.peer_address && '상대 주소 / ' + params.peer_address} end={filters}/>
       <div className="network-records">
         {category && <nav className="network-categories" aria-label="소켓 근거 유형">
           {socketCategories.map(([key, label]) => <a key={key} className="btn"

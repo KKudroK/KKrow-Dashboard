@@ -124,6 +124,13 @@
 .network-linked-table td.blue { color: #399dff; }
 .network-linked-table td a { color: inherit; }
 .network-linked-table td a:hover, .network-linked-table td a:focus-visible { color: var(--blue); text-decoration: underline; }
+.network-screen.live-screen .network-linked-table { min-width: 600px; }
+.network-screen.live-screen .network-linked-table th:nth-child(1) { width: 25%; }
+.network-screen.live-screen .network-linked-table th:nth-child(2) { width: 16%; }
+.network-screen.live-screen .network-linked-table th:nth-child(3) { width: 19%; }
+.network-screen.live-screen .network-linked-table th:nth-child(4) { width: 24%; }
+.network-screen.live-screen .network-linked-table th:nth-child(5),
+.network-screen.live-screen .network-linked-table th:nth-child(6) { width: 8%; }
 .network-linked-pod { font-family: var(--font-family); }
 .network-linked .network-source {
   min-height: 42px;
@@ -152,6 +159,9 @@
 .network-detail { flex: 1; display: flex; flex-direction: column; padding: 19px 18px; }
 .network-detail h3 { font-size: 24px; }
 .network-detail > p { margin-top: 7px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.network-session-preview { margin-top: 14px; }
+.network-session-preview h4 { margin-bottom: 6px; font-size: 13px; }
+.network-session-preview > pre { border: 1px solid var(--border); border-radius: 6px; }
 .network-detail .facts { margin: 8px 0 20px; }
 .network-detail .facts div { grid-template-columns: minmax(90px, 35%) minmax(0, 1fr); min-height: 46px; border-color: var(--subtle); }
 .network-detail .facts dt, .network-detail .facts dd { font-size: 12px; }

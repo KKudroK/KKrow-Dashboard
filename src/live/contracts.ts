@@ -64,6 +64,20 @@ export interface RequestProvenance extends Omit<MemoryOwner, 'process_key'> {
   peer_pod_uid: string | null;
   peer_pod_name: string | null;
   peer_node: string | null;
+  message?: {
+    source: 'go_request_fields';
+    host: string | null;
+    request_remote: string | null;
+    headers: { name: string; value: string }[];
+    body_status: 'empty' | 'unavailable';
+    body: string | null;
+    wire: string | null;
+  };
+  process_observations?: {
+    open_files: { fd: number; path: string }[];
+    file_actions: { operation: string; fd: number | null; path: string | null; source: string }[];
+    more_open_files: boolean;
+  };
   core: ProvenanceCapture | null;
   kernel: ProvenanceCapture | null;
   basis: {
@@ -79,6 +93,26 @@ export interface RequestProvenancePage {
   run_id?: string;
   status: 'available' | 'unavailable';
   items: RequestProvenance[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+export interface ProvenanceActivity {
+  id: string;
+  kind: string;
+  label: string;
+  subject: string | null;
+  node: string | null;
+  pod: string | null;
+  process: string | null;
+  detail: string | null;
+  facts: { label: string; value: string }[];
+}
+export interface ProvenanceActivityPage {
+  case_id: string;
+  run_id?: string;
+  status: 'available' | 'unavailable';
+  items: ProvenanceActivity[];
   total: number;
   limit: number;
   offset: number;

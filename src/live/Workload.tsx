@@ -61,8 +61,7 @@ function containerLabel(container: ContainerChoice) {
 }
 
 function containerSubtext(container: ContainerChoice) {
-  if (!container.container_id) return '프로세스 ' + container.processes.length + '개';
-  if (container.container_name?.trim()) return 'ID ' + shortContainerId(container.container_id);
+  if (!container.container_id || container.container_name?.trim()) return '프로세스 ' + container.processes.length + '개';
   const processNames = new Set(container.processes.map(process => process.comm).filter(Boolean));
   return processNames.size ? '프로세스 ' + [...processNames].join(', ') : undefined;
 }
@@ -155,10 +154,6 @@ function RelationshipGraph({ pods, podCount, containers, containerCount, process
   </div>;
 }
 
-function IdentityValue({ name, label, value }: { name: string; label: string; value: string | null }) {
-  return <span className="workload-identity">{name}{value && <small>{label} {value}</small>}</span>;
-}
-
 function WorkloadSources({ node, activeCase }: { node?: string; activeCase: CaseSummary }) {
   const files = useApi<MemoryPage<ResourceEvidence>>('/memory/resources', { node, go_linked: true, limit: 1, offset: 0 });
   const counts = useApi<MemoryOverview>('/memory/overview', { node });
@@ -174,14 +169,23 @@ function WorkloadSources({ node, activeCase }: { node?: string; activeCase: Case
 }
 
 function ProcessDetails({ process: p }: { process: Process }) {
+  const podName = p.pod_name?.trim(), containerName = p.container_name?.trim();
+  const identifiers = [
+    ...(podName && p.pod_uid ? [['Pod UID', p.pod_uid] as const] : []),
+    ...(containerName && p.container_id ? [['컨테이너 ID', p.container_id] as const] : [])
+  ];
   return <div className="detail-body">
     <h3>{p.comm}</h3><p className="muted">PID {p.host_pid}</p>
     <Facts items={[
       ['노드', p.node_name], ['런타임', [p.runtime_family, p.runtime_version].filter(Boolean).join(' ') || '—'],
-      p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
-      p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인'],
+      podName ? ['Pod', podName] : ['Pod UID', shown(p.pod_uid)],
+      containerName ? ['컨테이너', containerName] : ['컨테이너 ID', p.container_id || '미확인'],
       ['매칭 상태', shown(p.match_status)]
     ]}/>
+    {identifiers.length > 0 && <details className="workload-identifiers">
+      <summary>Pod·컨테이너 식별자</summary>
+      <Facts items={identifiers}/>
+    </details>}
     <div className="bottom-actions memory-actions" role="group" aria-label="프로세스 관련 화면">
       <a className="btn primary" href={href('workload', { process_id: p.id, evidence: 'resources' })}>메모리 근거 보기</a>
       <a className="btn" href={href('network', { process_id: p.id })}>Network 열기</a>
@@ -254,18 +258,18 @@ function WorkloadExplorer({ params, activeCase, onPrepared }: LiveScreenProps) {
                 return {
                   id: item.id, title, sub, selected: item === pod,
                   withoutRelations: !item.containers.length && !item.processes_unattributed.length,
-                  tooltip: [title, sub, item.pod_uid && 'Pod UID ' + item.pod_uid].filter(Boolean).join('\n'),
+                  tooltip: [title, sub, !item.pod_name?.trim() && item.pod_uid && 'Pod UID ' + item.pod_uid].filter(Boolean).join('\n'),
                   to: link({ pod: item.id, container: null, process_id: null })
                 };
               })}
               containers={containers.map(item => {
                 const title = containerLabel(item);
                 const sub = containerSubtext(item);
-                const fullId = item.container_id && '컨테이너 ID ' + item.container_id;
+                const fullId = !item.container_name?.trim() && item.container_id && '컨테이너 ID ' + item.container_id;
                 return {
                   id: item.id, title, sub, selected: item === container,
-                  tooltip: [item.container_name || fullId || title, item.container_name ? fullId : sub].filter(Boolean).join('\n'),
-                   to: link({ pod: pod?.id, container: item.id, process_id: null })
+                  tooltip: [fullId || title, sub].filter(Boolean).join('\n'),
+                  to: link({ pod: pod?.id, container: item.id, process_id: null })
                 };
               })}
               processes={processes.map(item => ({

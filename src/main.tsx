@@ -1,10 +1,5 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import Workload from './Workload';
-import Cfg from './Cfg';
-import Network from './Network';
-import Indicators, { useLookupQueue } from './Indicators';
-import IndicatorContext from './IndicatorContext';
 import { FunctionTabsProvider } from './RecoveredCode';
 import LiveWorkload from './live/Workload';
 import LiveCfg from './live/Cfg';
@@ -23,23 +18,22 @@ import './Shell.css';
 import './live/live.css';
 
 const screens = [
-  { id: 'workload', name: 'Workload Relation', icon: workloadIcon, view: Workload, live: LiveWorkload },
-  { id: 'cfg', name: 'CFG', icon: cfgIcon, view: Cfg, live: LiveCfg },
-  { id: 'network', name: 'Network', icon: networkIcon, view: Network, live: LiveNetwork },
-  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon, view: Indicators, live: LiveIndicators }
+  { id: 'workload', name: 'Workload Relation', icon: workloadIcon, live: LiveWorkload },
+  { id: 'cfg', name: 'CFG', icon: cfgIcon, live: LiveCfg },
+  { id: 'network', name: 'Network', icon: networkIcon, live: LiveNetwork },
+  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon, live: LiveIndicators }
 ];
 
 type Screen = (typeof screens)[number];
 type LiveRoute = { key: string; screen: Screen; params: UrlParams };
-const defaultRoutes: LiveRoute[] = screens.map(screen => ({ key: href(screen.id), screen, params: {} }));
 
 function Sidebar({ current }: { current: string }) {
   return <aside className="sidebar">
-    <a className="brand" href={href('workload')} aria-label="KKudroK 홈">
+    <a className="brand" href={href('workload')} aria-label="KKudroK Home">
       <img src={logo} alt="" width="48" height="48"/>
       <strong>KKudroK</strong>
     </a>
-    <nav className="main-nav" aria-label="주 탐색">
+    <nav className="main-nav" aria-label="Main navigation">
       {screens.map(({ id, name, icon }) => <a
         key={id}
         className="nav-item"
@@ -55,19 +49,13 @@ function Sidebar({ current }: { current: string }) {
   </aside>;
 }
 
-function DemoView({ page, params, screen }: { page: string; params: UrlParams; screen: Screen }) {
-  const queue = useLookupQueue();
-  const View = (page === 'network' || page === 'files') && params.indicator ? IndicatorContext : screen.view;
-  return <View params={params} queue={queue}/>;
-}
-
 function DashboardShell({ current, caseId, children }: { current: string; caseId: string; children: React.ReactNode }) {
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
   return <div className="app">
     <a className="skip" href="#main" onClick={event => {
       event.preventDefault();
       document.getElementById('main')?.focus();
-    }}>본문으로 이동</a>
+    }}>Skip to content</a>
     <Sidebar current={current}/>
     <div className="workspace">
       <header className="topbar">
@@ -87,39 +75,24 @@ function PrepareView({ route, activeCase, onReady }: { route: LiveRoute; activeC
 
 function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params: UrlParams; activeCase: CaseSummary }) {
   const requested = useMemo<LiveRoute>(() => ({ key: href(screen.id, params), screen, params }), [screen, params]);
-  const [preparedDefaults, setPreparedDefaults] = useState<ReadonlySet<string>>(() => new Set());
   const [visible, setVisible] = useState<LiveRoute>();
-  const markDefault = useCallback((key: string) => {
-    setPreparedDefaults(ready => ready.has(key) ? ready : new Set(ready).add(key));
-  }, []);
   const showRequested = useCallback(() => setVisible(requested), [requested]);
-  const defaultsReady = preparedDefaults.size === defaultRoutes.length;
-  const initialRouteReady = defaultsReady && !visible && preparedDefaults.has(requested.key);
-  useLayoutEffect(() => {
-    if (initialRouteReady) showRequested();
-  }, [initialRouteReady, showRequested]);
 
   const View = visible?.screen.live;
   return <>
     {visible && View && <DashboardShell current={visible.screen.id} caseId={activeCase.case_id}>
       <View params={visible.params} activeCase={activeCase}/>
     </DashboardShell>}
-    {!defaultsReady && defaultRoutes.map(route =>
-      <PrepareView key={route.key} route={route} activeCase={activeCase} onReady={markDefault}/>)}
-    {defaultsReady && !initialRouteReady && visible?.key !== requested.key &&
+    {visible?.key !== requested.key &&
       <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested}/>}
   </>;
 }
 
 function Dashboard() {
   const { page, params } = useRoute();
-  const demo = new URLSearchParams(location.search).get('demo') === '1';
-  const active = useApi<CaseSummary>(demo ? null : '/case', {}, page === 'indicators' ? 5000 : 0);
+  const active = useApi<CaseSummary>('/case', {}, page === 'indicators' ? 5000 : 0);
   const screen = screens.find(screen => screen.id === page) || screens[0];
-  if (demo) return <DashboardShell current={screen.id} caseId="K-024 / 데모">
-    <FunctionTabsProvider><DemoView page={page} params={params} screen={screen}/></FunctionTabsProvider>
-  </DashboardShell>;
-  if (active.error) return <DashboardShell current={screen.id} caseId="로컬 결과">
+  if (active.error) return <DashboardShell current={screen.id} caseId="Local analysis">
     <QueryState query={active}>{() => null}</QueryState>
   </DashboardShell>;
   if (!active.data) return null;

@@ -133,8 +133,9 @@
 .live-workload-graph .workload-card-label { flex: 1; min-width: 0 }
 .live-workload-graph .workload-card-label :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .live-workload-graph .workload-card-label small { color: var(--muted); margin-top: 3px }
-.workload-screen .workload-identity { display: grid; gap: 3px }
-.workload-screen .workload-identity small { color: var(--muted); font-size: 11px }
+.workload-identifiers { margin-bottom: 10px }
+.workload-identifiers summary { color: var(--blue); cursor: pointer; font-size: 13px }
+.workload-identifiers .facts dd { overflow-wrap: anywhere }
 .workload-screen.live-screen .trail > span { min-width: 0; overflow-wrap: anywhere }
 .live-field { font: 13px/1.6 ui-monospace, monospace; overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
 .live-field { max-height: 240px }
@@ -166,8 +167,7 @@
 .memory-objects b, .memory-frames b { font-weight: 500 }
 .memory-objects summary { cursor: pointer }
 .memory-objects summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
-.memory-objects details > p { margin-top: 6px }
-.memory-objects code, .memory-frames code { display: block; color: var(--muted); font-size: 12px; margin-top: 2px }
+.memory-frames small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px }
 .memory-frames { padding-left: 20px; list-style: decimal }
 .memory-proof { margin: 5px 0; border: 1px solid var(--border); border-radius: 6px; background: #1c232b }
 .memory-proof summary { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 10px; cursor: pointer; list-style: none }

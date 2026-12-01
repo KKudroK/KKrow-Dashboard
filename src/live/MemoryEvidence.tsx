@@ -24,6 +24,16 @@ export function observation(value?: string | null) {
   return value ? states[value] || value : '미확인';
 }
 
+export function MemoryLocations({ locations }: { locations: ReadonlyArray<readonly [string, string | null | undefined]> }) {
+  const available = locations.filter(([, value]) => value);
+  if (!available.length) return null;
+  return <details className="memory-proof">
+    <summary><span>메모리 위치</span><span className="memory-proof-toggle" aria-hidden="true"/></summary>
+    <div className="memory-proof-body"><dl>{available.map(([label, value]) =>
+      <div key={label}><dt>{label}</dt><dd><code>{address(value)}</code></dd></div>)}</dl></div>
+  </details>;
+}
+
 export function FieldProofs({ fields }: { fields: MemoryField[] }) {
   if (!fields.length) return <p className="memory-note">저장된 필드 읽기 근거가 없습니다.</p>;
   return <section className="memory-section" aria-label="메모리 필드와 바이트">

@@ -60,6 +60,7 @@
   border-radius: 7px;
   font-size: 14px;
 }
+.live-ioc-finding-list :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
 .ioc-finding-list a:hover { border-color: var(--blue); }
 .ioc-finding-list strong, .ioc-finding-list small { overflow-wrap: anywhere; }
 .ioc-finding-list strong { font-weight: 600; }

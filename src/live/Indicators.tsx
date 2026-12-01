@@ -55,7 +55,7 @@ function TimeFacts({ item }: { item: Indicator }) {
 
 function Findings({ item, link, preview = false }: { item: IndicatorDetail; link: Link; preview?: boolean }) {
   const records = preview ? item.evidence.slice(0, 4) : item.evidence;
-  const className = preview ? 'indicators-findings' : 'ioc-finding-list';
+  const className = preview ? 'indicators-findings' : 'ioc-finding-list live-ioc-finding-list';
   return <div className={className}>
     {preview && <h3>발견 위치</h3>}
     {records.map(record => {
@@ -66,7 +66,6 @@ function Findings({ item, link, preview = false }: { item: IndicatorDetail; link
         tab: 'evidence', kind: record.kind, evidence_id: record.network_evidence_id
       }) : record.file_path ? link({ view: 'file', indicator_id: item.id, finding_id: record.id }) : null;
       const content = <>
-        {!preview && <span className="ioc-finding-id mono blue">{shown(record.source_record_id ?? record.id)}</span>}
         <span><strong>{title}</strong><small>{meta}</small></span>
         {to && <ArrowRight size={16} aria-hidden="true"/>}
       </>;
@@ -142,8 +141,8 @@ function FilePage({ item, finding, back }: { item: IndicatorDetail; finding?: st
         <section className="panel"><PanelHead title="파일 속성"/>
           <div className="indicators-preview indicators-file-info">
             <Facts items={[
-              ['증거 ID', shown(record.source_record_id ?? record.id)], ['노드', shown(record.node_name)],
-              ['Pod UID', shown(record.pod_uid)], ['PID', shown(record.host_pid)], ['해시 해석', hashCoverage(record.hash_coverage)],
+              ['노드', shown(record.node_name)], ['Pod UID', shown(record.pod_uid)],
+              ['PID', shown(record.host_pid)], ['해시 해석', hashCoverage(record.hash_coverage)],
               ['파일 크기', bytes(record.size_bytes)], ['복원 크기', bytes(record.recovered_bytes)]
             ]}/>
             {record.hash_coverage === 'partial' && <small className="indicators-hash-note">

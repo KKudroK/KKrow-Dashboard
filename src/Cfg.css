@@ -149,7 +149,6 @@
 .live-cfg-graph .cfg-block code { width: 100%; padding-block: 6px; line-height: 18px; }
 .live-cfg-graph .cfg-block code > span > span:first-child { text-transform: uppercase; }
 .live-cfg-graph .cfg-block code > span > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cfg-record-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-screen.live-screen .cfg-snippet pre { display: block; max-height: 176px; overflow: auto; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-cfg-picker { margin-left: auto; flex: none; }
 .live-cfg-picker summary { min-height: 36px; cursor: pointer; list-style: none; }

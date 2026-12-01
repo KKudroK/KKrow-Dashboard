@@ -6,6 +6,9 @@ use crate::{
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
+pub(crate) mod activity;
+mod observations;
+
 const REQUEST_STATE: &str = "CASE WHEN json_valid(basis_json) THEN
     CASE
         WHEN json_extract(basis_json,'$.request_state')='current' THEN 'current'
@@ -136,7 +139,7 @@ pub fn requests(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             let kernel = kernel_input(&source.node)?;
             while let Some(row) = rows.next()? {
                 let record: Value = serde_json::from_str(&row.get::<_, String>(0)?)?;
-                items.push(request_item(&source.node, &record, state, &kernel)?);
+                items.push(request_item(c, &source.node, &record, state, &kernel)?);
             }
             skip = 0;
         }
@@ -147,7 +150,13 @@ pub fn requests(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     }))
 }
 
-fn request_item(node: &Node<'_>, r: &Value, state: &str, kernel: &Value) -> anyhow::Result<Value> {
+fn request_item(
+    c: &Catalog,
+    node: &Node<'_>,
+    r: &Value,
+    state: &str,
+    kernel: &Value,
+) -> anyhow::Result<Value> {
     let basis: Value = r["basis_json"]
         .as_str()
         .and_then(|raw| serde_json::from_str(raw).ok())
@@ -179,6 +188,14 @@ fn request_item(node: &Node<'_>, r: &Value, state: &str, kernel: &Value) -> anyh
         Some(id) => input(node, "poddump_core", Some(id))?,
         None => None,
     };
+    let message = observations::message(
+        &c.reader,
+        node,
+        r,
+        &basis,
+        core.as_ref().map(|input| input.id.as_str()),
+    )?;
+    let process_observations = observations::process(node, process.as_ref().and(process_key))?;
     let stack_references: Vec<_> = basis["stack_references"]
         .as_array()
         .into_iter()
@@ -191,6 +208,14 @@ fn request_item(node: &Node<'_>, r: &Value, state: &str, kernel: &Value) -> anyh
             }))
         })
         .collect();
+    let reasons = json!({
+        "request_state": basis["request_state"].as_str(),
+        "request": basis["basis"].as_str(),
+        "goroutine": basis["goroutine_basis"].as_str(),
+        "socket": basis["kernel_match_basis"].as_str(),
+        "peer": basis["peer_basis"].as_str(),
+        "stack_references": stack_references,
+    });
     Ok(json!({
         "id": repository::id("request", (&node.id, &r["session_id"])),
         "record_id": r["session_id"],
@@ -215,14 +240,9 @@ fn request_item(node: &Node<'_>, r: &Value, state: &str, kernel: &Value) -> anyh
         "peer_pod_name": peer_linked.then_some(&r["peer_pod_name"]),
         "peer_node": peer_linked.then_some(&r["peer_node"]),
         "core": core, "kernel": kernel,
-        "basis": {
-            "request_state": basis["request_state"].as_str(),
-            "request": basis["basis"].as_str(),
-            "goroutine": basis["goroutine_basis"].as_str(),
-            "socket": basis["kernel_match_basis"].as_str(),
-            "peer": basis["peer_basis"].as_str(),
-            "stack_references": stack_references,
-        },
+        "message": message,
+        "process_observations": process_observations,
+        "basis": reasons,
     }))
 }
 

@@ -1,6 +1,6 @@
 import { BackLink, Facts, Metrics, Title, go, href } from '../ui';
 import { QueryState, shown, useApi, usePage } from './api';
-import { address, FieldProofs, MemoryRecords, memoryPageSize, observation, sameCase } from './MemoryEvidence';
+import { FieldProofs, MemoryLocations, MemoryRecords, memoryPageSize, observation, sameCase } from './MemoryEvidence';
 import type { CaseSummary, MemoryOverview, MemoryPage, Process, ResourceEvidence, RouteParams, StackEvidence, ThreadEvidence, UrlParams } from './contracts';
 
 const tabs = [
@@ -24,22 +24,20 @@ function ResourceDetail({ row }: { row: ResourceEvidence }) {
     <div className="memory-section">
       <h3>이 FD에 연결된 Go 객체 <span>{row.go_object_count}개</span></h3>
       {row.go_objects.length ? <ul className="memory-objects">{row.go_objects.map(object =>
-        <li key={object.object_id}><details><summary><b>{object.type_name || '자료형 미확인'}</b>
-          <code>{address(object.address)}</code></summary>
-          <p className="memory-note">Core 입력 <code>{row.input_id}</code></p>
-          <p className="memory-note">객체 ID <code>{object.object_id}</code></p>
-        </details></li>)}</ul> : <p className="memory-note">이 FD를 참조하는 Go 객체가 확인되지 않았습니다.</p>}
+        <li key={object.object_id}><b>{object.type_name || '자료형 미확인'}</b>
+          <MemoryLocations locations={[["Go 객체", object.address]]}/>
+        </li>)}</ul> : <p className="memory-note">이 FD를 참조하는 Go 객체가 확인되지 않았습니다.</p>}
       {row.go_objects.length < row.go_object_count && <small>전체 {row.go_object_count}개 중 {row.go_objects.length}개 표시</small>}
     </div>
     <section className="memory-section">
       <h3>커널 자원 상태</h3>
       <Facts items={[
         ...(row.path ? [['파일 경로', row.path] as const] : []),
-        ['파일 주소', address(row.file_address)],
         ...(row.f_op_symbol ? [['파일 연산', row.f_op_symbol] as const] : []),
-        ...(row.target_type ? [['자료형', row.target_type] as const, ['자원 주소', address(row.target_address)] as const] : []),
+        ...(row.target_type ? [['자료형', row.target_type] as const] : []),
         ...state.filter(field => field.member in memberLabels).map(field => [memberLabels[field.member], shown(field.value), field.member] as const)
       ]}/>
+      <MemoryLocations locations={[["파일", row.file_address], ["커널 자원", row.target_address]]}/>
     </section>
     <FieldProofs fields={row.fields}/>
   </>;
@@ -49,13 +47,12 @@ function ThreadDetail({ row, stackLink }: { row: ThreadEvidence; stackLink: (id:
   return <>
     <div className="memory-detail-title"><h3>TID {row.tid}</h3><small>수집 당시 스레드</small></div>
     <Facts items={[
-      ['명령어 주소 (RIP)', address(row.instruction_address)], ['스택 주소 (RSP)', address(row.stack_address)],
-      ['명령어 주소를 포함하는 함수', row.functions.length ? row.functions.join(', ') : '확인된 함수 없음'],
-      ['스택 주소를 포함하는 Go 스택', row.goroutines.length
+      ['실행 위치의 함수', row.functions.length ? row.functions.join(', ') : '확인된 함수 없음'],
+      ['연결된 Go 스택', row.goroutines.length
         ? <div className="memory-stack-links">{row.goroutines.map(id => <a className="text-link" key={id} href={stackLink(id)}>고루틴 {id}</a>)}</div>
-        : '확인된 스택 없음'],
-      ['Core 입력', row.input_id]
+        : '확인된 스택 없음']
     ]}/>
+    <MemoryLocations locations={[["명령어 (RIP)", row.instruction_address], ["스택 (RSP)", row.stack_address]]}/>
     <FieldProofs fields={row.fields}/>
   </>;
 }
@@ -64,14 +61,14 @@ function StackDetail({ row }: { row: StackEvidence }) {
   return <>
     <div className="memory-detail-title"><h3>고루틴 {row.goroutine_id}</h3><small>{shown(row.status)}</small></div>
     <Facts items={[
-      ['대기 이유', shown(row.wait_reason)], ['맨 위 함수', shown(row.top_function)], ['명령어 주소', address(row.top_pc)],
-      ['스택 시작', address(row.stack_low)], ['스택 끝', address(row.stack_high)], ['저장된 프레임 수', shown(row.frame_count)]
+      ['대기 이유', shown(row.wait_reason)], ['맨 위 함수', shown(row.top_function)], ['저장된 프레임 수', shown(row.frame_count)]
     ]}/>
+    <MemoryLocations locations={[["맨 위 명령어", row.top_pc], ["스택 시작", row.stack_low], ["스택 끝", row.stack_high]]}/>
     <section className="memory-section"><h3>저장된 호출 프레임</h3>
       {row.frames.length ? <><ol className="memory-frames">{row.frames.map((frame, i) =>
-        <li key={i}><b>{frame.name || '함수 이름 미확인'}</b><code>{address(frame.address)}{frame.status && ' · ' + frame.status}</code></li>)}</ol>
-        {row.frames_status === 'partial' && <small>앞의 {row.frames.length}개 프레임을 표시합니다.</small>}
-        {row.frame_record_id && <p className="memory-note">근거 레코드 <code>{row.frame_record_id}</code></p>}</>
+        <li key={i}><b>{frame.name || '함수 이름 미확인'}</b>{frame.status && <small>{observation(frame.status)}</small>}</li>)}</ol>
+        <MemoryLocations locations={row.frames.map((frame, index) => [frame.name ? `${index + 1}. ${frame.name}` : `프레임 ${index + 1}`, frame.address])}/>
+        {row.frames_status === 'partial' && <small>앞의 {row.frames.length}개 프레임을 표시합니다.</small>}</>
         : <p className="memory-note">{row.frame_count ? '저장된 요약에서 개별 프레임의 근거를 확인할 수 없습니다.' : '조회된 호출 프레임이 없습니다.'}</p>}
     </section>
   </>;
@@ -117,8 +114,7 @@ export default function WorkloadMemory({ process, params, activeCase }: {
       : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="수집된 스레드" detailTitle="스레드의 실행 위치" query={threads}
         empty="이 프로세스의 스레드 레지스터가 저장되지 않았습니다." identify={threadKey} select={row => rowLink(threadKey(row))}
         columns={[
-          { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '명령어 주소', cell: row => address(row.instruction_address) },
-          { label: '해당 주소의 함수', cell: row => row.functions.join(', ') || '—' }
+          { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '실행 위치의 함수', cell: row => row.functions.join(', ') || '—' }
         ]} render={row => <ThreadDetail row={row} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
         : <MemoryRecords<StackEvidence> {...shared} title="Go 고루틴" detailTitle="고루틴의 호출 스택" query={stacks}
           controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>고루틴 전체</a>}
