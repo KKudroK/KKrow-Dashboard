@@ -1,12 +1,10 @@
 use crate::{
     config::{CfgStartupLink, Config},
-    ioc_reader, network,
     repository::{self, Catalog},
     routes::{case_response, response_body, Filters, Operation},
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
 pub const MARKER: &str = "<!-- dashboard-bootstrap -->";
 const SCRIPT_OPEN: &str = r#"<script id="dashboard-bootstrap" type="application/json">"#;
@@ -19,6 +17,9 @@ struct PreparedResponse {
 }
 
 pub fn prepare(config: &Config) -> Option<String> {
+    if config.preload_cfg.is_empty() {
+        return None;
+    }
     let catalog = match Catalog::open(config) {
         Ok(catalog) => catalog,
         Err(error) => {
@@ -27,27 +28,17 @@ pub fn prepare(config: &Config) -> Option<String> {
         }
     };
     let mut responses = Vec::new();
-    let nodes = read(
+    read(
         &mut responses,
         &catalog,
         "/case",
         Filters::default(),
         None,
         repository::case,
-    )?["nodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|node| node["id"].as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    prepare_workloads(&mut responses, &catalog, &nodes);
-    prepare_cfg(&mut responses, &catalog, &CfgStartupLink::default());
-    let processes = prepare_cfg_targets(&mut responses, &catalog);
+    )?;
     for link in &config.preload_cfg {
         prepare_cfg(&mut responses, &catalog, link);
     }
-    prepare_network(&mut responses, &catalog, &nodes, &processes);
-    prepare_indicators(&mut responses, &catalog);
 
     Some(startup_script(&json!({
         "prepared_at_ms": chrono::Utc::now().timestamp_millis(),
@@ -103,75 +94,6 @@ fn page_at(page: Option<usize>) -> Filters {
 
 fn items(data: &Value) -> &[Value] {
     data["items"].as_array().map_or(&[], Vec::as_slice)
-}
-
-fn item_ids(data: &Value, key: &str) -> Vec<String> {
-    items(data)
-        .iter()
-        .filter_map(|item| item[key].as_str().map(str::to_owned))
-        .collect()
-}
-
-fn prepare_workloads(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, nodes: &[String]) {
-    for node in std::iter::once(None).chain(nodes.iter().cloned().map(Some)) {
-        read(
-            responses,
-            catalog,
-            "/workloads",
-            Filters {
-                node,
-                ..page_at(None)
-            },
-            None,
-            repository::workloads,
-        );
-    }
-}
-
-fn prepare_cfg_targets(responses: &mut Vec<PreparedResponse>, catalog: &Catalog) -> Vec<String> {
-    let (units, processes) = match (catalog.code_units(), catalog.processes()) {
-        (Ok(units), Ok(processes)) => (units, processes),
-        (Err(error), _) | (_, Err(error)) => {
-            eprintln!("Dashboard startup could not list CFG targets: {error:#}");
-            return Vec::new();
-        }
-    };
-    let mut entries = HashMap::<String, Vec<String>>::new();
-    for unit in units {
-        if unit.representations.iter().any(|kind| {
-            kind.starts_with("control_flow:")
-                || kind.starts_with("pseudocode:")
-                || kind.starts_with("rust_like:")
-        }) {
-            let functions = entries.entry(repository::code_target_id(unit)).or_default();
-            if matches!(unit.name.as_str(), "main" | "main.main") {
-                functions.push(repository::function_id(catalog, unit));
-            }
-        }
-    }
-    let mut prepared_processes = Vec::new();
-    for process in processes {
-        let Some(target) = &process.target_id else {
-            continue;
-        };
-        let Some(functions) = entries.get(target) else {
-            continue;
-        };
-        let process_id = catalog.process_id(process);
-        let mut link = CfgStartupLink {
-            process_id: Some(process_id.clone()),
-            target_id: Some(target.clone()),
-            ..CfgStartupLink::default()
-        };
-        prepare_cfg(responses, catalog, &link);
-        link.pseudocode = true;
-        prepare_cfg(responses, catalog, &link);
-        for id in functions {
-            prepare_function(responses, catalog, id, Some(target));
-        }
-        prepared_processes.push(process_id);
-    }
-    prepared_processes
 }
 
 fn prepare_cfg(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, link: &CfgStartupLink) {
@@ -296,216 +218,6 @@ fn prepare_function(
             data["target_id"].as_str().map(str::to_owned)
         })
         .last()
-}
-
-fn prepare_network(
-    responses: &mut Vec<PreparedResponse>,
-    catalog: &Catalog,
-    nodes: &[String],
-    processes: &[String],
-) {
-    let peers = prepare_network_overview(responses, catalog, Filters::default());
-    for node in nodes {
-        prepare_network_overview(
-            responses,
-            catalog,
-            Filters {
-                node: Some(node.clone()),
-                ..Filters::default()
-            },
-        );
-    }
-    for process_id in processes {
-        prepare_network_overview(
-            responses,
-            catalog,
-            Filters {
-                process_id: Some(process_id.clone()),
-                ..Filters::default()
-            },
-        );
-    }
-    for scope in ["cluster", "external_candidate", "loop", "unknown"] {
-        read(
-            responses,
-            catalog,
-            "/network/peers",
-            Filters {
-                limit: Some(5),
-                offset: Some(0),
-                scope: Some(scope.into()),
-                ..Filters::default()
-            },
-            None,
-            network::peers,
-        );
-    }
-    for peer_id in peers {
-        read(
-            responses,
-            catalog,
-            "/network/evidence",
-            Filters {
-                limit: Some(8),
-                offset: Some(0),
-                kind: Some("socket".into()),
-                peer_id: Some(peer_id),
-                ..Filters::default()
-            },
-            None,
-            network::evidence,
-        );
-    }
-    read(
-        responses,
-        catalog,
-        "/network/tcp-queues",
-        Filters {
-            limit: Some(8),
-            offset: Some(0),
-            ..Filters::default()
-        },
-        None,
-        network::tcp_queues,
-    );
-    for (kind, scope) in [
-        ("socket", None),
-        ("timewait", None),
-        ("conntrack", None),
-        ("socket", Some("external_candidate")),
-        ("arp", None),
-        ("session", None),
-        ("control_socket", None),
-        ("pod_relation", None),
-    ] {
-        let evidence = read(
-            responses,
-            catalog,
-            "/network/evidence",
-            Filters {
-                limit: Some(8),
-                offset: Some(0),
-                kind: Some(kind.into()),
-                scope: scope.map(str::to_owned),
-                protocol: (kind == "socket").then(|| "tcp".into()),
-                ..Filters::default()
-            },
-            None,
-            network::evidence,
-        )
-        .and_then(|data| items(data).first())
-        .and_then(|row| row["evidence_id"].as_str().map(str::to_owned));
-        if let Some(id) = evidence {
-            read(
-                responses,
-                catalog,
-                format!("/network/evidence/{id}"),
-                Filters::default(),
-                Some(&id),
-                network::evidence,
-            );
-            if kind == "socket" {
-                read(
-                    responses,
-                    catalog,
-                    "/network/tcp-queues",
-                    Filters {
-                        limit: Some(8),
-                        offset: Some(0),
-                        scope: scope.map(str::to_owned),
-                        socket_evidence_id: Some(id),
-                        ..Filters::default()
-                    },
-                    None,
-                    network::tcp_queues,
-                );
-            }
-        }
-    }
-}
-
-fn prepare_network_overview(
-    responses: &mut Vec<PreparedResponse>,
-    catalog: &Catalog,
-    filters: Filters,
-) -> Vec<String> {
-    read(
-        responses,
-        catalog,
-        "/network/summary",
-        filters.clone(),
-        None,
-        network::summary,
-    );
-    read(
-        responses,
-        catalog,
-        "/network/peers",
-        Filters {
-            limit: Some(5),
-            offset: Some(0),
-            ..filters
-        },
-        None,
-        network::peers,
-    )
-    .map_or_else(Vec::new, |data| item_ids(data, "peer_id"))
-}
-
-fn prepare_indicators(responses: &mut Vec<PreparedResponse>, catalog: &Catalog) {
-    read(
-        responses,
-        catalog,
-        "/indicators",
-        Filters {
-            view: Some("activity".into()),
-            ..page_at(None)
-        },
-        None,
-        ioc_reader::indicators,
-    );
-    read(
-        responses,
-        catalog,
-        "/indicators",
-        Filters {
-            limit: Some(1),
-            ..Filters::default()
-        },
-        None,
-        ioc_reader::indicators,
-    );
-    for kind in [
-        None,
-        Some("ip"),
-        Some("domain"),
-        Some("sha256"),
-        Some("url"),
-    ] {
-        let indicators = read(
-            responses,
-            catalog,
-            "/indicators",
-            Filters {
-                view: Some("list".into()),
-                kind: kind.map(str::to_owned),
-                ..page_at(None)
-            },
-            None,
-            ioc_reader::indicators,
-        )
-        .map_or_else(Vec::new, |data| item_ids(data, "id"));
-        for id in indicators {
-            read(
-                responses,
-                catalog,
-                format!("/indicators/{id}"),
-                Filters::default(),
-                Some(&id),
-                ioc_reader::indicators,
-            );
-        }
-    }
 }
 
 fn startup_script(data: &Value) -> String {
