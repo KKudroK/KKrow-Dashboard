@@ -60,6 +60,7 @@ export function ThemeToggle() {
       <button
         type="button"
         className={theme === 'light' ? 'is-on' : undefined}
+        aria-label="라이트"
         aria-pressed={theme === 'light'}
         onClick={() => setTheme('light')}
       >
@@ -69,6 +70,7 @@ export function ThemeToggle() {
       <button
         type="button"
         className={theme === 'dark' ? 'is-on' : undefined}
+        aria-label="다크"
         aria-pressed={theme === 'dark'}
         onClick={() => setTheme('dark')}
       >

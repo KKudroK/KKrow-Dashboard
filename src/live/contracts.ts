@@ -401,6 +401,7 @@ export interface ActivityDetailResponse extends CaseRef {
       }[];
       resource_bindings?: {
         binding_id: number;
+        object_id?: string;
         runtime_family?: string;
         handle_type?: string;
         fd?: number;

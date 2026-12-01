@@ -26,7 +26,7 @@ function ResourceDetail({ row }: { row: ResourceEvidence }) {
       {row.go_objects.length ? <ul className="memory-objects">{row.go_objects.map(object =>
         <li key={object.object_id}><b>{object.type_name || '자료형 미확인'}</b>
           <MemoryLocations locations={[["Go 객체", object.address]]}/>
-        </li>)}</ul> : <p className="memory-note">이 FD를 참조하는 Go 객체가 확인되지 않았습니다.</p>}
+        </li>)}</ul> : <p className="memory-note">참조하는 Go 객체 미확인</p>}
       {row.go_objects.length < row.go_object_count && <small>전체 {row.go_object_count}개 중 {row.go_objects.length}개 표시</small>}
     </div>
     <section className="memory-section">
@@ -69,7 +69,7 @@ function StackDetail({ row }: { row: StackEvidence }) {
         <li key={i}><b>{frame.name || '함수 이름 미확인'}</b>{frame.status && <small>{observation(frame.status)}</small>}</li>)}</ol>
         <MemoryLocations locations={row.frames.map((frame, index) => [frame.name ? `${index + 1}. ${frame.name}` : `프레임 ${index + 1}`, frame.address])}/>
         {row.frames_status === 'partial' && <small>앞의 {row.frames.length}개 프레임을 표시합니다.</small>}</>
-        : <p className="memory-note">{row.frame_count ? '저장된 요약에서 개별 프레임의 근거를 확인할 수 없습니다.' : '조회된 호출 프레임이 없습니다.'}</p>}
+        : <p className="memory-note">{row.frame_count ? '프레임 요약만 저장됨' : '조회된 호출 프레임이 없습니다.'}</p>}
     </section>
   </>;
 }

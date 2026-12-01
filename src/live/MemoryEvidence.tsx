@@ -35,7 +35,7 @@ export function MemoryLocations({ locations }: { locations: ReadonlyArray<readon
 }
 
 export function FieldProofs({ fields }: { fields: MemoryField[] }) {
-  if (!fields.length) return <p className="memory-note">저장된 필드 읽기 근거가 없습니다.</p>;
+  if (!fields.length) return <p className="memory-note">저장된 필드 없음</p>;
   return <section className="memory-section" aria-label="메모리 필드와 바이트">
     <h3>필드와 원본 바이트</h3>
     {fields.map((field, index) => <details className="memory-proof" key={[field.type, field.member, field.address, index].join('/')}>
@@ -76,12 +76,12 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
   return <div className="network-evidence-grid memory-grid">
     <section className="panel">
       <PanelHead title={title} sub={sub} end={controls}/>
-      {query.loading && <p className="live-state" role="status">근거를 불러오는 중입니다.</p>}
+      {query.loading && <p className="live-state" role="status">불러오는 중</p>}
       <QueryState query={query}>{result => {
-        if (!data) return <Empty>현재 분석과 조회 결과가 일치하지 않습니다.</Empty>;
-        if (result.status === 'unavailable') return <Empty>이 분석 DB에는 이 조회에 필요한 메모리 근거가 없습니다.</Empty>;
+        if (!data) return <Empty>다른 분석의 조회 결과입니다.</Empty>;
+        if (result.status === 'unavailable') return <Empty>이 DB에서 조회할 수 없습니다.</Empty>;
         return <>
-          {result.status === 'partial' && <p className="memory-note">일부 입력에서만 근거를 조회할 수 있습니다.</p>}
+          {result.status === 'partial' && <p className="memory-note">일부 입력만 조회됨</p>}
           {result.items.length ? <div className="network-records"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
             <table className="network-record-table"><thead><tr>{columns.map(column =>
               <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
@@ -102,7 +102,7 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
     <section className="panel">
       <PanelHead title={detailTitle}/>
       {selected ? <div className="memory-detail" key={identify(selected)}>{render(selected)}</div>
-        : <Empty>{selectedId !== undefined && data ? '현재 조회 범위에서 선택한 기록을 찾을 수 없습니다.' : '표시할 상세 기록이 없습니다.'}</Empty>}
+        : <Empty>{selectedId !== undefined && data ? '이 범위에 선택한 기록이 없습니다.' : '표시할 상세 기록이 없습니다.'}</Empty>}
     </section>
   </div>;
 }

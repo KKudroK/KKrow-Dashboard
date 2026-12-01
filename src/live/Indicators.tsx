@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowRight, ScanLine } from 'lucide-react';
 import { Empty, Facts, Metrics, PanelHead, Title, go, href } from '../ui';
-import { EngineBar, OutcomeCounts } from '../IndicatorDetails';
+import { EngineBar, OutcomeCounts } from '../indicator_outcomes';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type LiveScreenProps } from './api';
 import type { Indicator, IndicatorActivity, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams } from './contracts';
 import FilterMenu from './FilterMenu';
@@ -146,10 +146,10 @@ function FilePage({ item, finding, back }: { item: IndicatorDetail; finding?: st
               ['파일 크기', bytes(record.size_bytes)], ['복원 크기', bytes(record.recovered_bytes)]
             ]}/>
             {record.hash_coverage === 'partial' && <small className="indicators-hash-note">
-              이 해시만으로는 원본 파일이나 악성코드 종류를 식별할 수 없어 VirusTotal 조회에서 제외합니다.
+              부분 해시는 VirusTotal 조회 제외
             </small>}
             <div className="indicators-file-bottom">
-              <small>{record.hash_coverage === 'partial' ? '부분 데이터 SHA-256, 파일 식별 불가' : kindLabel(item.kind)}</small>
+              <small>{record.hash_coverage === 'partial' ? '부분 데이터 SHA-256' : kindLabel(item.kind)}</small>
               <p className="mono">{item.value}</p>
             </div>
           </div>

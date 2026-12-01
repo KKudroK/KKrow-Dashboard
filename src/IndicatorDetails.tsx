@@ -3,14 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import { evidenceById, type DemoEvidence, type DemoIndicator, type DemoSocket } from './data';
 import type { UrlParams } from './live/contracts';
 import { Facts, PanelHead, Title, href, type Fact } from './ui';
+import { OutcomeCounts, type EngineOutcomes } from './indicator_outcomes';
 import './IndicatorDetails.css';
+
+export { EngineBar, OutcomeCounts } from './indicator_outcomes';
 
 const relatedDomain = 'one.one.one.one';
 export const indicatorReportTime = '11.23 19:06 UTC';
 export const indicatorLookupTime = '11.24 04:12 UTC';
 const dumpTime = '11.24 03:14 UTC';
 
-type EngineOutcomes = readonly [malicious: number, suspicious: number, other: number];
 type FindingProfile = {
   id: string;
   label: string;
@@ -98,14 +100,6 @@ export function indicatorContextHref(item: DemoIndicator, params: UrlParams = {}
   });
 }
 
-export function EngineBar({ outcomes }: { outcomes: EngineOutcomes }) {
-  const total = outcomes.reduce((sum, count) => sum + count, 0);
-  const colors = ['amber', 'purple', 'gray'];
-  return <div className="bar ioc-report-bar" aria-hidden="true">{colors.map((color, index) =>
-    outcomes[index] > 0 && <i key={color} className={color} style={{ width: 100 * outcomes[index] / total + '%' }}/>
-  )}</div>;
-}
-
 export function indicatorFindings(item?: DemoIndicator): IndicatorFinding[] {
   if (!item) return [];
   return details[item.id].findings.flatMap(({ id, label, fields }, index) => {
@@ -119,18 +113,6 @@ export function indicatorEvidence(item: DemoIndicator | undefined, id: string) {
   const findings = indicatorFindings(item);
   const displayId = details[item.id].findings[item.refs.indexOf(id)]?.id;
   return findings.find(finding => finding.id === id) ?? findings.find(finding => finding.id === displayId);
-}
-
-export function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
-  const total = outcomes.reduce((sum, count) => sum + count, 0);
-  const keys = [['악성', 'amber'], ['의심', 'purple'], ['기타 응답', 'gray']];
-  return <>
-    <div className="ioc-report-engines"><span>분석 엔진</span><b>{total}개</b></div>
-    <EngineBar outcomes={outcomes}/>
-    <dl className="ioc-report-counts">{keys.map(([label, color], index) => <div key={label}>
-      <dt><i className={'dot ' + color} aria-hidden="true"/>{label}</dt><dd>{outcomes[index]}</dd>
-    </div>)}</dl>
-  </>;
 }
 
 export function formatLookupTime(timestamp?: string) {

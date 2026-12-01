@@ -136,7 +136,7 @@ function loadResponse(cache: ResponseCache, url: string) {
     }, (error: Error) => {
       entry.updatedAt = Date.now();
       const message = error.name === 'TimeoutError' ? 'Dashboard API 응답 시간이 초과되었습니다.' : error.message;
-      if (entry.snapshot.data === undefined) publish(entry, { error: message });
+      publish(entry, { error: message });
     })
     .finally(() => {
       entry.pending = undefined;

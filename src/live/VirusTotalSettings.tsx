@@ -94,8 +94,8 @@ export default function VirusTotalSettings({ targetCount, compact = false }: { t
           </div>
           <small>
             {status?.save_method === 'private_file'
-              ? '로컬 전용 파일(0600) 저장 · 브라우저/Git 미저장'
-              : 'Windows DPAPI 암호화 저장 · 브라우저/Git 미저장'}
+              ? '로컬 파일에 저장 (0600)'
+              : 'Windows 암호화 저장'}
           </small>
         </form>
       )}

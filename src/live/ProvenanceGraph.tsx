@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { Empty, Pager, Title, go, href } from '../ui';
-import { QueryState, useApi, useScreenPreparation, type LiveScreenProps } from './api';
+import { QueryState, useApi, usePage, useScreenPreparation, type LiveScreenProps } from './api';
 import type {
   ActivityDetailResponse,
   BlobBytesResponse,
@@ -37,32 +37,13 @@ import type {
 import './ProvenanceGraph.css';
 
 const PAGE_LIMIT = 80;
+const bytePageSize = 65_536;
 
 const TEMPORAL_META: Record<TemporalState, { label: string; sub: string; tone: 'danger' | 'amber' | 'success' }> = {
   residual: { label: 'Residual', sub: '수집 이전', tone: 'danger' },
   retained: { label: 'Retained', sub: '메모리 잔존', tone: 'amber' },
   in_progress: { label: 'In progress', sub: '진행 중', tone: 'success' },
 };
-
-const VERB_ORDER = [
-  'send',
-  'receive',
-  'connect',
-  'accept',
-  'listen',
-  'spawn',
-  'execute',
-  'write',
-  'read',
-  'open',
-  'attach',
-  'change_identity',
-  'modify',
-  'delete',
-  'enter',
-  'trace',
-  'load',
-];
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
@@ -218,6 +199,7 @@ function DirectedFlowCanvas({
   onFocusNode: (nodeId: string | null) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
   const [geoms, setGeoms] = useState<CurveGeom[]>([]);
@@ -248,14 +230,16 @@ function DirectedFlowCanvas({
   // Compute SVG geometry ONLY on data/layout/zoom/font changes — never on casual mouse hover!
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
-    if (!wrap) return;
+    const grid = gridRef.current;
+    if (!wrap || !grid) return;
 
     let rafId: number | undefined;
     const compute = () => {
       const origin = wrap.getBoundingClientRect();
       if (!origin.width || !origin.height) return;
-      const w = wrap.scrollWidth;
-      const h = wrap.scrollHeight;
+      const style = getComputedStyle(wrap);
+      const w = Math.max(wrap.clientWidth, grid.offsetLeft + grid.scrollWidth + parseFloat(style.paddingRight));
+      const h = grid.offsetTop + grid.offsetHeight + parseFloat(style.paddingBottom);
       setSvgSize(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
 
       const rectOf = (sel: string) => {
@@ -291,7 +275,7 @@ function DirectedFlowCanvas({
         const dx1 = (mid.left - s.right) * 0.5;
         const dLeft = `M ${s.right} ${s.midY} C ${s.right + dx1} ${s.midY}, ${mid.left - dx1} ${mid.midY}, ${mid.left} ${mid.midY}`;
         const dx2 = (o.left - mid.right) * 0.5;
-        const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left - 3} ${o.midY}`;
+        const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left} ${o.midY}`;
 
         next.push(
           { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false },
@@ -309,6 +293,7 @@ function DirectedFlowCanvas({
     compute();
     const ro = new ResizeObserver(schedule);
     ro.observe(wrap);
+    ro.observe(grid);
     window.addEventListener('resize', schedule);
     window.visualViewport?.addEventListener('resize', schedule);
     document.fonts?.ready.then(schedule);
@@ -327,6 +312,11 @@ function DirectedFlowCanvas({
 
   // Only explicit click focus dims unrelated cards; casual hover smoothly illuminates curves only.
   const curveHighlightNode = focusedNodeId ?? hoveredNode;
+  const curveLayer = (curve: CurveGeom) => {
+    if (curve.edgeId === selectedId || curve.edgeId === hoveredEdge) return 2;
+    return curveHighlightNode === curve.source || curveHighlightNode === curve.target ? 1 : 0;
+  };
+  const paintOrder = [...geoms].sort((a, b) => curveLayer(a) - curveLayer(b));
 
   return (
     <div className="pg-flow-scroll" ref={wrapRef}>
@@ -340,7 +330,7 @@ function DirectedFlowCanvas({
           <marker
             id="pg-arrow-default"
             viewBox="0 0 10 10"
-            refX="8"
+            refX="8.5"
             refY="5"
             markerWidth="5.5"
             markerHeight="5.5"
@@ -351,7 +341,7 @@ function DirectedFlowCanvas({
           <marker
             id="pg-arrow-active"
             viewBox="0 0 10 10"
-            refX="8"
+            refX="8.5"
             refY="5"
             markerWidth="5.5"
             markerHeight="5.5"
@@ -360,7 +350,7 @@ function DirectedFlowCanvas({
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="pg-marker-active" />
           </marker>
         </defs>
-        {geoms.map(c => {
+        {paintOrder.map(c => {
           const isSelected = c.edgeId === selectedId;
           const isHovered = c.edgeId === hoveredEdge;
           const touchesHighlight = curveHighlightNode
@@ -387,7 +377,7 @@ function DirectedFlowCanvas({
         })}
       </svg>
 
-      <div className="pg-tri-grid">
+      <div className="pg-tri-grid" ref={gridRef}>
         <div className="pg-track pg-track-subjects">
           <div className="pg-track-head">
             <span>Subject</span>
@@ -640,44 +630,53 @@ function EvidenceDrawer({
   onPivotProcess: (processId: string) => void;
 }) {
   const [byteMode, setByteMode] = useState<'utf8' | 'hex'>('utf8');
-  const [expandedLength, setExpandedLength] = useState<number>(0);
-  const [copied, setCopied] = useState(false);
+  const [byteOffset, setByteOffset] = useState(0);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle');
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const showSheet = overlay && activityId != null;
 
   const detail = useApi<ActivityDetailResponse>(
     activityId != null ? `/provenance/activities/${activityId}` : null,
   );
   const sha = detail.data?.content_sha256;
   const extraBytes = useApi<BlobBytesResponse>(
-    sha && expandedLength > 0 ? `/bytes/${encodeURIComponent(sha)}` : null,
-    expandedLength > 0 ? { byte_offset: 0, byte_length: expandedLength } : {},
+    sha && byteOffset > 0 ? `/bytes/${encodeURIComponent(sha)}` : null,
+    byteOffset > 0 ? { byte_offset: byteOffset, byte_length: bytePageSize } : {},
   );
 
   useEffect(() => {
-    setExpandedLength(0);
+    setByteOffset(0);
     setByteMode('utf8');
-    setCopied(false);
+    setCopyStatus('idle');
   }, [activityId]);
 
-  useEffect(() => {
-    if (!overlay || activityId == null) return;
-    const prevOverflow = document.body.style.overflow;
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!showSheet || !dialog) return;
+    const opener = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
+    dialog.showModal();
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [overlay, activityId, onClose]);
+  }, [showSheet]);
 
-  const copyText = (text: string) => {
-    if (!navigator.clipboard) return;
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    });
+  useEffect(() => {
+    if (copyStatus === 'idle') return;
+    const timer = window.setTimeout(() => setCopyStatus('idle'), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyStatus('done');
+    } catch {
+      setCopyStatus('failed');
+    }
   };
 
   if (activityId == null) {
@@ -695,8 +694,6 @@ function EvidenceDrawer({
   const drawerNode = (
     <aside
       className={`panel pg-drawer${overlay ? ' pg-drawer-sheet' : ''}`}
-      role={overlay ? 'dialog' : undefined}
-      aria-modal={overlay ? 'true' : undefined}
       aria-label="Evidence Inspector"
     >
       {overlay && <div className="pg-sheet-handle" aria-hidden="true" />}
@@ -733,12 +730,13 @@ function EvidenceDrawer({
                   utf8: extraBytes.data.utf8,
                   hex: extraBytes.data.hex,
                 }
-              : d.payload;
+              : byteOffset === 0 ? d.payload : null;
 
             const hasChain = Boolean(
               chain &&
                 ((chain.goroutines?.length ?? 0) > 0 ||
                   (chain.elf_threads?.length ?? 0) > 0 ||
+                  (chain.stack_frames?.length ?? 0) > 0 ||
                   (chain.code_units?.length ?? 0) > 0 ||
                   (chain.code_edges?.length ?? 0) > 0 ||
                   (chain.runtime_roots?.length ?? 0) > 0 ||
@@ -749,7 +747,7 @@ function EvidenceDrawer({
 
             const copySource = payload
               ? (byteMode === 'hex' ? payload.hex : payload.utf8)
-              : (d.data_preview || '');
+              : (byteOffset === 0 ? d.data_preview || '' : '');
 
             return (
               <>
@@ -847,7 +845,7 @@ function EvidenceDrawer({
                   </section>
                 )}
 
-                {(payload || d.data_preview) && (
+                {(d.payload || d.data_preview) && (
                   <section className="pg-insp-section">
                     <header className="pg-insp-head">
                       <span><Database size={13} /> Recovered Data</span>
@@ -859,7 +857,8 @@ function EvidenceDrawer({
                             onClick={() => copyText(copySource)}
                             aria-label="복원 데이터 복사"
                           >
-                            {copied ? <><Check size={12} />복사됨</> : <><Copy size={12} />복사</>}
+                            {copyStatus === 'done' ? <Check size={12} /> : <Copy size={12} />}
+                            <span role="status">{copyStatus === 'done' ? '복사됨' : copyStatus === 'failed' ? '복사 실패' : '복사'}</span>
                           </button>
                         )}
                         {payload && (
@@ -886,21 +885,32 @@ function EvidenceDrawer({
                       <>
                         <div className="pg-blob-meta">
                           <span>{formatBytes(payload.raw_length)} ({payload.raw_length.toLocaleString()} B)</span>
-                          <code>sha256:{payload.sha256.slice(0, 16)}…</code>
+                          <code>sha256:{payload.sha256}</code>
                           <span>{payload.encoding}</span>
                         </div>
                         <pre className="pg-payload-pre">
                           {byteMode === 'hex' ? payload.hex : payload.utf8}
                         </pre>
-                        {payload.truncated && payload.returned_length < 65536 && (
-                          <button
-                            type="button"
-                            className="pg-mini-btn pg-load-more"
-                            onClick={() => setExpandedLength(Math.min(65536, payload.returned_length + 16384))}
-                          >
-                            원문 바이트 더 보기 ({formatBytes(payload.returned_length)} / {formatBytes(payload.raw_length)})
-                          </button>
+                        {(byteOffset > 0 || payload.truncated) && (
+                          <div className="pg-byte-pages">
+                            <button type="button" className="pg-mini-btn" disabled={!byteOffset}
+                              onClick={() => setByteOffset(byteOffset === d.payload?.returned_length
+                                ? 0 : Math.max(d.payload?.returned_length || 0, byteOffset - bytePageSize))}>
+                              이전 구간
+                            </button>
+                            <span>{(byteOffset + 1).toLocaleString()}–{(byteOffset + payload.returned_length).toLocaleString()} B</span>
+                            <button type="button" className="pg-mini-btn" disabled={!payload.truncated}
+                              onClick={() => setByteOffset(byteOffset + payload.returned_length)}>
+                              다음 구간
+                            </button>
+                          </div>
                         )}
+                      </>
+                    ) : byteOffset > 0 ? (
+                      <>
+                        {extraBytes.loading && <div role="status">불러오는 중</div>}
+                        <QueryState query={extraBytes}>{() => null}</QueryState>
+                        <button type="button" className="pg-mini-btn" onClick={() => setByteOffset(0)}>첫 구간</button>
                       </>
                     ) : (
                       <pre className="pg-payload-pre">{d.data_preview}</pre>
@@ -944,6 +954,18 @@ function EvidenceDrawer({
                         </div>
                       )}
 
+                      {chain.stack_frames && chain.stack_frames.length > 0 && (
+                        <details className="pg-chain-details">
+                          <summary>스택 프레임 · {chain.stack_frames.length}</summary>
+                          {chain.stack_frames.map((frame, index) => (
+                            <div key={index} className="pg-chain-item">
+                              <strong>{frame.function || frame.func}</strong>
+                              {frame.pc && <code>{frame.pc}</code>}
+                            </div>
+                          ))}
+                        </details>
+                      )}
+
                       {chain.code_units && chain.code_units.length > 0 && (
                         <div className="pg-chain-step">
                           <div className="pg-chain-label">Functions</div>
@@ -973,7 +995,7 @@ function EvidenceDrawer({
                       {chain.code_edges && chain.code_edges.length > 0 && (
                         <div className="pg-chain-step">
                           <div className="pg-chain-label">Callsites</div>
-                          {chain.code_edges.slice(0, 6).map((ce, i) => (
+                          {chain.code_edges.map((ce, i) => (
                             <div key={i} className="pg-chain-item">
                               {ce.pc && <code>{ce.pc}</code>}
                               <ArrowRight size={11} />
@@ -984,28 +1006,58 @@ function EvidenceDrawer({
                         </div>
                       )}
 
+                      {chain.runtime_roots && chain.runtime_roots.length > 0 && (
+                        <details className="pg-chain-details">
+                          <summary>객체를 참조한 위치 · {chain.runtime_roots.length}</summary>
+                          {chain.runtime_roots.map(root => (
+                            <div key={root.root_id} className="pg-chain-item">
+                              <strong>{root.func_name || root.kind}</strong>
+                              <code>{root.root_id}</code>
+                              {root.raw_pc && <code>{root.raw_pc}</code>}
+                              {root.target_object_id && <><ArrowRight size={11} /><code>{root.target_object_id}</code></>}
+                            </div>
+                          ))}
+                        </details>
+                      )}
+
                       {chain.runtime_objects && chain.runtime_objects.length > 0 && (
                         <div className="pg-chain-step">
                           <div className="pg-chain-label">Runtime Objects</div>
-                          {chain.runtime_objects.slice(0, 6).map((o, i) => (
+                          {chain.runtime_objects.map((o, i) => (
                             <div key={i} className="pg-chain-item">
                               <strong>{o.type_name || o.object_kind}</strong>
+                              <code>{o.object_id}</code>
                               {o.addr && <code>{o.addr}</code>}
                             </div>
                           ))}
                         </div>
                       )}
 
+                      {chain.runtime_links && chain.runtime_links.length > 0 && (
+                        <details className="pg-chain-details">
+                          <summary>객체 사이의 연결 · {chain.runtime_links.length}</summary>
+                          {chain.runtime_links.map((link, index) => (
+                            <div key={index} className="pg-chain-item">
+                              <code>{link.source_id}</code>
+                              <span>{link.member_name || link.relationship}</span>
+                              <ArrowRight size={11} />
+                              <code>{link.dst_id}</code>
+                            </div>
+                          ))}
+                        </details>
+                      )}
+
                       {chain.resource_bindings && chain.resource_bindings.length > 0 && (
                         <div className="pg-chain-step">
                           <div className="pg-chain-label">Kernel FD Bindings</div>
-                          {chain.resource_bindings.slice(0, 6).map((rb, i) => (
+                          {chain.resource_bindings.map((rb, i) => (
                             <div key={i} className="pg-chain-item">
+                              {rb.object_id && <code>{rb.object_id}</code>}
                               {rb.fd != null && <code>fd={rb.fd}</code>}
                               <span>{rb.handle_type}</span>
                               {rb.sock_addr && <code>{rb.sock_addr}</code>}
                               {rb.remote_endpoint && <code>{rb.remote_endpoint}</code>}
-                              {rb.file_path && <code>{shortLabel(rb.file_path, 34)}</code>}
+                              {rb.file_path && <code>{rb.file_path}</code>}
                             </div>
                           ))}
                         </div>
@@ -1063,9 +1115,11 @@ function EvidenceDrawer({
 
   if (overlay) {
     return (
-      <div className="pg-sheet-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <dialog ref={dialogRef} className="pg-sheet-backdrop" aria-label="Evidence Inspector"
+        onCancel={event => { event.preventDefault(); onClose(); }}
+        onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
         {drawerNode}
-      </div>
+      </dialog>
     );
   }
   return drawerNode;
@@ -1075,15 +1129,16 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
   const scope: ProvenanceScope =
     params.scope === 'memory_only' || params.scope === 'all' ? params.scope : 'focus';
   const viewMode: 'graph' | 'lanes' = params.mode === 'lanes' ? 'lanes' : 'graph';
-  const page = Math.max(1, Number(params.page) || 1);
+  const page = usePage(params);
 
   const isOverlayDrawer = useMediaQuery('(max-width: 1080px)');
   const isCompactFlow = useMediaQuery('(max-width: 720px)');
 
   const [searchInput, setSearchInput] = useState(params.q || '');
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
-  const [selectedActivityId, setSelectedActivityId] = useState<number | null>(
-    params.activity_id ? Number(params.activity_id) || null : null,
+  // A cleared selection stays closed. Only an untouched desktop view previews its first row.
+  const [chosenId, setSelectedActivityId] = useState<number | null | undefined>(
+    params.activity_id ? Number(params.activity_id) || undefined : undefined,
   );
 
   useEffect(() => {
@@ -1110,22 +1165,10 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
   const graphQuery = useApi<ProvenanceGraphResponse>('/provenance/graph', queryFilters);
   const preparing = useScreenPreparation(onPrepared, graphQuery);
 
-  // Desktop (>1080px): auto-select 1st edge so side inspector is populated.
-  // Overlay (<=1080px): do not force-open the modal sheet before user taps a card.
-  useEffect(() => {
-    const edges = graphQuery.data?.edges;
-    if (!edges || edges.length === 0) {
-      setSelectedActivityId(null);
-      return;
-    }
-    if (selectedActivityId != null && !edges.some(e => e.activity_id === selectedActivityId)) {
-      setSelectedActivityId(isOverlayDrawer ? null : edges[0].activity_id);
-      return;
-    }
-    if (!isOverlayDrawer && selectedActivityId == null) {
-      setSelectedActivityId(edges[0].activity_id);
-    }
-  }, [graphQuery.data, selectedActivityId, isOverlayDrawer]);
+  const edges = graphQuery.data?.edges;
+  const selectedActivityId = chosenId != null && edges?.some(edge => edge.activity_id === chosenId)
+    ? chosenId
+    : chosenId === null || isOverlayDrawer ? null : edges?.[0]?.activity_id ?? null;
 
   if (preparing) return null;
 
@@ -1328,7 +1371,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
               onChange={e => updateRoute({ process_id: e.target.value || null })}
             >
               <option value="">All Processes ({summary?.available_processes.length ?? 0})</option>
-              {summary?.available_processes.slice(0, 150).map(p => (
+              {summary?.available_processes.map(p => (
                 <option key={p.process_id} value={p.process_id}>
                   {p.comm} (pid={p.host_pid}{p.pod_name ? ` · ${p.pod_name}` : ''})
                 </option>
@@ -1348,6 +1391,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
               type="search"
               placeholder="Subject · Object · Payload 검색"
               value={searchInput}
+              aria-label="행위 검색"
               onChange={e => setSearchInput(e.target.value)}
             />
           </form>
@@ -1362,7 +1406,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             >
               ALL <b>{summary.total_matched}</b>
             </button>
-            {VERB_ORDER.filter(v => (summary.verbs[v] ?? 0) > 0 || params.verb === v).map(v => {
+            {Object.keys(summary.verbs).filter(v => summary.verbs[v] > 0 || params.verb === v).map(v => {
               const active = params.verb === v;
               return (
                 <button

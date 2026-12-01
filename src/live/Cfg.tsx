@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { FileCode2 } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
-import { RecoveredEditor } from '../RecoveredCode';
+import { RecoveredEditor } from '../recovered_editor';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import '../Cfg.css';
@@ -171,7 +171,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
         <h4>복원 의사코드</h4>
         <QueryState query={source}>{detail => {
           if (detail.available && detail.view === 'pseudocode' && detail.pseudocode.mode === 'machine_listing') {
-            return <pre>이 함수에는 어셈블리 목록이 저장되어 있습니다.</pre>;
+            return <pre>어셈블리만 저장됨</pre>;
           }
           const code = detail.available && detail.view === 'pseudocode' && blockPseudocode(detail.pseudocode, block.start, block.end);
           return <pre tabIndex={code ? 0 : undefined}>{code || '이 블록에 대응하는 의사코드가 없습니다.'}</pre>;

@@ -1,7 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, Boxes, GitFork, ShieldCheck, Workflow } from 'lucide-react';
-import { FunctionTabsProvider } from './RecoveredCode';
+import { FunctionTabsProvider } from './recovered_editor';
 import { ThemeProvider, ThemeToggle } from './theme';
 import LiveProvenance from './live/ProvenanceGraph';
 import LiveWorkload from './live/Workload';
@@ -156,6 +156,11 @@ function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params:
           <View params={visible.params} activeCase={activeCase} />
         </DashboardShell>
       )}
+      {!visible && (
+        <DashboardShell current={screen.id} caseId={activeCase.case_id} activeCase={activeCase} transitioning>
+          <div className="live-state" role="status">불러오는 중</div>
+        </DashboardShell>
+      )}
       {visible?.key !== requested.key && (
         <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested} />
       )}
@@ -174,7 +179,11 @@ function Dashboard() {
       </DashboardShell>
     );
   }
-  if (!active.data) return null;
+  if (!active.data) return (
+    <DashboardShell current={screen.id} caseId="" transitioning>
+      <div className="live-state" role="status">분석 결과 불러오는 중</div>
+    </DashboardShell>
+  );
   const data = active.data;
   return (
     <CaseApiCache key={JSON.stringify([data.case_id, data.run_id])} activeCase={data}>

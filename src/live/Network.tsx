@@ -276,7 +276,7 @@ function socketFacts(row: NetworkEvidence, category: SocketCategory, link: Link)
           {service.connected_socket_id && <a className="text-link" href={openSocket(service.connected_socket_id)}>수신 IP 확인 소켓</a>}
         </span>]);
     } else {
-      addresses.push(['서비스 식별 근거', '저장된 수신 측 기록으로 서비스 유형을 확인할 수 없습니다.']);
+      addresses.push(['서비스 식별 근거', '수신 측 서비스 미확인']);
     }
   }
   if (category === 'external') return [...addresses, ['소유 프로세스', socketOwnerLabel(row)]];
