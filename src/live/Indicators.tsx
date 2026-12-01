@@ -26,8 +26,11 @@ function shortValue(item: Pick<Indicator, 'kind' | 'value'>) {
 
 function utc(value?: string | null) {
   if (!value) return '—';
-  const [date, time] = value.split('T');
-  return time ? date.slice(5).replace('-', '.') + ' ' + time.slice(0, 5) + ' UTC' : value;
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return value;
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return value;
+  const iso = new Date(timestamp).toISOString();
+  return iso.slice(5, 10).replace('-', '.') + ' ' + iso.slice(11, 16) + ' UTC';
 }
 
 function hashCoverage(value?: string | null) {
@@ -259,21 +262,13 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   return <div className="indicators-screen live-screen">
     <Title end={<a className="btn" href={link({ view: 'activity', page: null, indicator_id: null, status: null })}>조회 현황</a>}>Indicators</Title>
     <VirusTotalSettings targetCount={summary?.jobs?.targets} compact={showEmptyOverview}/>
-    {showEmptyOverview ? <>
-      <div className="indicators-zero-summary">
-        <Metrics items={[
-          ['자동 조회 대상', '0'], ['조회 완료', '0 / 0'], ['악성 또는 의심', '판정 없음']
-        ]}/>
+    {showEmptyOverview ? <section className="panel indicators-zero-panel">
+      <PanelHead title="VirusTotal 지표"/>
+      <div className="indicators-zero-body">
+        <Empty>외부 조회 지표 없음</Empty>
+        <a className="btn indicators-zero-link" href={href('network')}>내부 통신 보기</a>
       </div>
-      <section className="panel indicators-zero-panel">
-        <PanelHead title="VirusTotal 지표" end={<span className="panel-meta-pill">0개</span>}/>
-        <div className="indicators-zero-body">
-          <Empty>외부 조회 지표 없음</Empty>
-          <a className="btn indicators-zero-link" href={href('network')}>Network에서 내부 통신 보기</a>
-        </div>
-        <footer className="indicators-footer"><small>출처</small><span className="mono">analysis.db</span></footer>
-      </section>
-    </> : <>
+    </section> : <>
     <Metrics items={[
       ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
       ['자동 조회 대상', shown(summary?.jobs?.targets)],

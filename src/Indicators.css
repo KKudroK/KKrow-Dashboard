@@ -204,7 +204,6 @@
 }
 .indicators-zero-body .empty { padding: 0; }
 .indicators-zero-body .empty p { color: var(--fg); font-size: 15px; font-weight: 650; }
-.indicators-zero-summary .metric:last-child strong { color: var(--fg-secondary); font-size: 18px; }
 
 @media (max-width: 840px) {
   .indicators-row { grid-template-columns: minmax(52px, 0.65fr) minmax(0, 2.3fr) minmax(72px, 1.3fr) minmax(48px, 0.65fr) 16px; padding-inline: 8px; }
