@@ -189,9 +189,9 @@
   align-self: flex-start;
 }
 
-.live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 540px; }
-.live-cfg-graph { max-height: max(460px, calc(var(--layout-dynamic-height) - 240px)); overflow: auto; }
-.live-cfg-graph .cfg-canvas { min-width: 615px; }
+.live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 480px; }
+.live-cfg-graph { max-height: clamp(440px, calc(var(--layout-dynamic-height) - 240px), 800px); overflow: auto; }
+.live-cfg-graph .cfg-canvas { min-width: 660px; }
 .live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
 
 .live-cfg-graph .cfg-branch-label {
@@ -228,8 +228,8 @@
 
 .live-cfg-options {
   position: absolute;
-  inset: calc(100% + 6px) 16px auto auto;
-  width: min(420px, calc(100% - 32px));
+  inset: calc(100% + 6px) 0 auto auto;
+  width: min(380px, calc(100vw - 32px));
   padding: 14px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-card);

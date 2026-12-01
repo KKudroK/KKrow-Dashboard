@@ -147,10 +147,15 @@ function RelationshipGraph({ pods, podCount, containers, containerCount, process
     const resize = new ResizeObserver(scheduleDraw);
     resize.observe(graph);
     graph.addEventListener('scroll', scheduleDraw, true);
+    window.addEventListener('resize', scheduleDraw);
+    window.visualViewport?.addEventListener('resize', scheduleDraw);
     window.addEventListener(THEME_CHANGE_EVENT, scheduleDraw);
+    document.fonts?.ready.then(scheduleDraw);
     return () => {
       resize.disconnect();
       graph.removeEventListener('scroll', scheduleDraw, true);
+      window.removeEventListener('resize', scheduleDraw);
+      window.visualViewport?.removeEventListener('resize', scheduleDraw);
       window.removeEventListener(THEME_CHANGE_EVENT, scheduleDraw);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };

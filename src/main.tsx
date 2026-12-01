@@ -17,11 +17,11 @@ import './Shell.css';
 import './live/live.css';
 
 const screens = [
-  { id: 'provenance', name: 'Provenance Graph', Icon: GitFork, live: LiveProvenance },
-  { id: 'workload', name: 'Workload Relation', Icon: Boxes, live: LiveWorkload },
-  { id: 'cfg', name: 'CFG', Icon: Workflow, live: LiveCfg },
-  { id: 'network', name: 'Network', Icon: Activity, live: LiveNetwork },
-  { id: 'indicators', name: 'Indicators', Icon: ShieldCheck, live: LiveIndicators },
+  { id: 'provenance', name: 'Provenance Graph', shortName: 'Provenance', Icon: GitFork, live: LiveProvenance },
+  { id: 'workload', name: 'Workload Relation', shortName: 'Workload', Icon: Boxes, live: LiveWorkload },
+  { id: 'cfg', name: 'CFG', shortName: 'CFG', Icon: Workflow, live: LiveCfg },
+  { id: 'network', name: 'Network', shortName: 'Network', Icon: Activity, live: LiveNetwork },
+  { id: 'indicators', name: 'Indicators', shortName: 'Indicators', Icon: ShieldCheck, live: LiveIndicators },
 ];
 
 type Screen = (typeof screens)[number];
@@ -31,7 +31,7 @@ function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSu
   return (
     <aside className="sidebar">
       <a className="brand" href={href('provenance')} aria-label="KKudroK Home">
-        <img src={logo} alt="" width="30" height="30" />
+        <img src={logo} alt="" width="28" height="28" />
         <strong>KKudroK</strong>
       </a>
       <nav className="main-nav" aria-label="Main navigation">
@@ -61,15 +61,36 @@ function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSu
   );
 }
 
+function MobileBottomNav({ current }: { current: string }) {
+  return (
+    <nav className="mobile-nav" aria-label="모바일 하단 메뉴">
+      {screens.map(({ id, name, shortName, Icon }) => (
+        <a
+          key={id}
+          className="mobile-nav-item"
+          href={href(id)}
+          aria-current={id === current ? 'page' : undefined}
+          aria-label={name}
+        >
+          <Icon size={19} strokeWidth={id === current ? 2.2 : 1.8} aria-hidden="true" />
+          <span>{shortName}</span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function DashboardShell({
   current,
   caseId,
   activeCase,
+  transitioning = false,
   children,
 }: {
   current: string;
   caseId: string;
   activeCase?: CaseSummary;
+  transitioning?: boolean;
   children: React.ReactNode;
 }) {
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
@@ -89,6 +110,10 @@ function DashboardShell({
       <Sidebar current={current} activeCase={activeCase} />
       <div className="workspace">
         <header className="topbar">
+          <a className="topbar-brand-mobile" href={href('provenance')} aria-label="KKudroK Home">
+            <img src={logo} alt="" width="24" height="24" />
+            <span>KKudroK</span>
+          </a>
           <div className="topbar-crumb">
             <span className="topbar-screen">{screenName}</span>
             <span className="topbar-sep" aria-hidden="true">/</span>
@@ -97,9 +122,11 @@ function DashboardShell({
           <div className="topbar-actions">
             <ThemeToggle />
           </div>
+          {transitioning && <div className="route-progress" role="progressbar" aria-label="화면 불러오는 중" />}
         </header>
         <main id="main" tabIndex={-1}>{children}</main>
       </div>
+      <MobileBottomNav current={current} />
     </div>
   );
 }
@@ -114,12 +141,18 @@ function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params:
   const requested = useMemo<LiveRoute>(() => ({ key: href(screen.id, params), screen, params }), [screen, params]);
   const [visible, setVisible] = useState<LiveRoute>();
   const showRequested = useCallback(() => setVisible(requested), [requested]);
+  const transitioning = Boolean(visible && visible.key !== requested.key);
 
   const View = visible?.screen.live;
   return (
     <>
       {visible && View && (
-        <DashboardShell current={visible.screen.id} caseId={activeCase.case_id} activeCase={activeCase}>
+        <DashboardShell
+          current={visible.screen.id}
+          caseId={activeCase.case_id}
+          activeCase={activeCase}
+          transitioning={transitioning}
+        >
           <View params={visible.params} activeCase={activeCase} />
         </DashboardShell>
       )}

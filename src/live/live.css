@@ -96,7 +96,7 @@
   right: 0;
   width: max-content;
   min-width: max(100%, 164px);
-  max-width: min(260px, 70vw);
+  max-width: min(260px, calc(100vw - 32px));
   max-height: 240px;
   overflow-y: auto;
   padding: 5px;
@@ -131,9 +131,9 @@
 }
 .live-filter-options button svg { flex: none; color: var(--blue); }
 
-@media (min-width: 768px) {
+@media (min-width: 769px) {
   .workload-screen.live-screen .work-grid {
-    block-size: max(460px, calc(var(--layout-dynamic-height) - 255px));
+    block-size: clamp(480px, calc(var(--layout-dynamic-height) - 245px), 840px);
     grid-template-rows: minmax(0, 1fr);
   }
   .workload-screen.live-screen .graph-scroll { min-height: 0; overflow-y: hidden; }
@@ -153,14 +153,24 @@
   .workload-screen.live-screen .inspector .facts { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 }
 
-@media (max-width: 767px) {
-  .workload-screen .live-workload-graph .node-list { max-height: 300px; }
+@media (max-width: 768px) {
+  .workload-screen .live-workload-graph .node-list { max-height: 230px; }
 }
 
 .workload-screen .graph.live-workload-graph {
   position: relative;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(24px, 3vw, 44px);
+}
+
+@media (max-width: 680px) {
+  .workload-screen .graph.live-workload-graph {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: 18px;
+    padding: 16px;
+  }
+  .workload-screen .live-workload-relations { display: none; }
 }
 
 .workload-screen .live-workload-graph .column-label { margin-bottom: 12px; }

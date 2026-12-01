@@ -18,7 +18,7 @@
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) 36px;
-  height: max(480px, calc(var(--layout-dynamic-height) - 180px));
+  height: clamp(480px, calc(var(--layout-dynamic-height) - 180px), 860px);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);

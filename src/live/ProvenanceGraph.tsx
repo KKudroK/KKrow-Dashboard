@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Binary,
   Box,
+  Check,
+  Copy,
   Cpu,
   Database,
   ExternalLink,
@@ -62,6 +64,25 @@ const VERB_ORDER = [
   'load',
 ];
 
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+
+  return matches;
+}
+
 function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || bytes <= 0) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -107,12 +128,78 @@ function badgeTone(badge: string): string {
   return 'pg-badge-neutral';
 }
 
-interface CurveSpec {
+interface CurveGeom {
   id: string;
+  edgeId: number;
+  source: string;
+  target: string;
   d: string;
-  active: boolean;
-  dimmed: boolean;
   dashed: boolean;
+  isRight: boolean;
+}
+
+/* Mobile-native single-column Subject -> Verb(+Data) -> Object flow list (zero horizontal scroll) */
+function MobileFlowList({
+  edges,
+  selectedId,
+  onSelectEdge,
+}: {
+  edges: ProvenanceGraphEdge[];
+  selectedId: number | null;
+  onSelectEdge: (edge: ProvenanceGraphEdge) => void;
+}) {
+  if (!edges.length) {
+    return <Empty>조건에 맞는 행위가 없습니다.</Empty>;
+  }
+
+  return (
+    <div className="pg-mobile-list">
+      {edges.map(e => {
+        const tMeta = TEMPORAL_META[e.temporal_state] ?? TEMPORAL_META.retained;
+        const isSelected = e.activity_id === selectedId;
+        return (
+          <button
+            key={e.activity_id}
+            type="button"
+            className={`pg-mobile-card${isSelected ? ' is-selected' : ''}`}
+            onClick={() => onSelectEdge(e)}
+          >
+            <div className="pg-action-row">
+              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={`${tMeta.label} · ${tMeta.sub}`}>
+                <i aria-hidden="true" />
+              </span>
+              <span className="pg-verb-name">{e.verb}</span>
+              {e.runtime_family && <span className="pg-rt-pill">{e.runtime_family}</span>}
+              {e.memory_badges.slice(0, 1).map(b => (
+                <span key={b} className={`pg-badge ${badgeTone(b)}`}>{b}</span>
+              ))}
+              <span className="pg-ev-count">{e.evidence_count} ev</span>
+            </div>
+
+            <div className="pg-mobile-triple">
+              <div className="pg-mobile-end">
+                <EntityIcon kind={e.subject_kind} size={13} />
+                <span title={e.subject_label}>{shortLabel(e.subject_label, 36)}</span>
+              </div>
+              <ArrowRight size={13} className="pg-mobile-arrow" aria-hidden="true" />
+              <div className="pg-mobile-end pg-mobile-obj">
+                <EntityIcon kind={e.object_kind} size={13} />
+                <span title={e.object_label}>{shortLabel(e.object_label, 36)}</span>
+              </div>
+            </div>
+
+            {e.has_data && (
+              <div className="pg-data-chip">
+                <Database size={12} aria-hidden="true" />
+                {e.data_bytes ? <b>{formatBytes(e.data_bytes)}</b> : <b>DATA</b>}
+                <span>{shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 48)}</span>
+              </div>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function DirectedFlowCanvas({
@@ -133,7 +220,7 @@ function DirectedFlowCanvas({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
-  const [curves, setCurves] = useState<CurveSpec[]>([]);
+  const [geoms, setGeoms] = useState<CurveGeom[]>([]);
   const [svgSize, setSvgSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const nodeMap = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes]);
@@ -158,18 +245,18 @@ function DirectedFlowCanvas({
     return { subjects: subjList, objects: objList };
   }, [edges, nodeMap]);
 
-  const activeNode = hoveredNode ?? focusedNodeId;
-
+  // Compute SVG geometry ONLY on data/layout/zoom/font changes — never on casual mouse hover!
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
 
+    let rafId: number | undefined;
     const compute = () => {
       const origin = wrap.getBoundingClientRect();
       if (!origin.width || !origin.height) return;
       const w = wrap.scrollWidth;
       const h = wrap.scrollHeight;
-      setSvgSize({ w, h });
+      setSvgSize(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
 
       const rectOf = (sel: string) => {
         const el = wrap.querySelector<HTMLElement>(sel);
@@ -193,42 +280,53 @@ function DirectedFlowCanvas({
         if (r) objPos.set(o.id, { left: r.left, midY: r.midY });
       }
 
-      const next: CurveSpec[] = [];
+      const next: CurveGeom[] = [];
       for (const e of edges) {
         const s = subjPos.get(e.source);
         const o = objPos.get(e.target);
         const mid = rectOf(`[data-pg-edge="${e.activity_id}"]`);
         if (!s || !o || !mid) continue;
 
-        const isSelected = e.activity_id === selectedId;
-        const isHovered = e.activity_id === hoveredEdge;
-        const touchesNode = activeNode ? e.source === activeNode || e.target === activeNode : false;
-        const active = isSelected || isHovered || touchesNode;
-        const dimmed = Boolean(activeNode && !touchesNode && !isSelected && !isHovered);
         const dashed = e.temporal_state === 'residual';
-
-        const c1x = s.right + (mid.left - s.right) * 0.5;
-        const dLeft = `M ${s.right} ${s.midY} C ${c1x} ${s.midY}, ${mid.left - (mid.left - s.right) * 0.45} ${mid.midY}, ${mid.left} ${mid.midY}`;
-        const c2x = mid.right + (o.left - mid.right) * 0.5;
-        const dRight = `M ${mid.right} ${mid.midY} C ${c2x} ${mid.midY}, ${o.left - (o.left - mid.right) * 0.45} ${o.midY}, ${o.left - 3} ${o.midY}`;
+        const dx1 = (mid.left - s.right) * 0.5;
+        const dLeft = `M ${s.right} ${s.midY} C ${s.right + dx1} ${s.midY}, ${mid.left - dx1} ${mid.midY}, ${mid.left} ${mid.midY}`;
+        const dx2 = (o.left - mid.right) * 0.5;
+        const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left - 3} ${o.midY}`;
 
         next.push(
-          { id: `L-${e.activity_id}`, d: dLeft, active, dimmed, dashed },
-          { id: `R-${e.activity_id}`, d: dRight, active, dimmed, dashed },
+          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false },
+          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, dashed, isRight: true },
         );
       }
-      setCurves(next);
+      setGeoms(next);
+    };
+
+    const schedule = () => {
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(compute);
     };
 
     compute();
-    const ro = new ResizeObserver(compute);
+    const ro = new ResizeObserver(schedule);
     ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [subjects, objects, edges, selectedId, hoveredEdge, activeNode]);
+    window.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('resize', schedule);
+    document.fonts?.ready.then(schedule);
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('resize', schedule);
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
+  }, [subjects, objects, edges]);
 
   if (!edges.length) {
     return <Empty>조건에 맞는 행위가 없습니다.</Empty>;
   }
+
+  // Only explicit click focus dims unrelated cards; casual hover smoothly illuminates curves only.
+  const curveHighlightNode = focusedNodeId ?? hoveredNode;
 
   return (
     <div className="pg-flow-scroll" ref={wrapRef}>
@@ -262,19 +360,31 @@ function DirectedFlowCanvas({
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="pg-marker-active" />
           </marker>
         </defs>
-        {curves.map(c => (
-          <path
-            key={c.id}
-            d={c.d}
-            className={
-              'pg-curve' +
-              (c.active ? ' is-active' : '') +
-              (c.dimmed ? ' is-dimmed' : '') +
-              (c.dashed ? ' is-dashed' : '')
-            }
-            markerEnd={c.id.startsWith('R-') ? `url(#${c.active ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
-          />
-        ))}
+        {geoms.map(c => {
+          const isSelected = c.edgeId === selectedId;
+          const isHovered = c.edgeId === hoveredEdge;
+          const touchesHighlight = curveHighlightNode
+            ? c.source === curveHighlightNode || c.target === curveHighlightNode
+            : false;
+          const touchesFocus = focusedNodeId
+            ? c.source === focusedNodeId || c.target === focusedNodeId
+            : false;
+          const active = isSelected || isHovered || touchesHighlight;
+          const dimmed = Boolean(focusedNodeId && !touchesFocus && !isSelected && !isHovered);
+          return (
+            <path
+              key={c.id}
+              d={c.d}
+              className={
+                'pg-curve' +
+                (active ? ' is-active' : '') +
+                (dimmed ? ' is-dimmed' : '') +
+                (c.dashed ? ' is-dashed' : '')
+              }
+              markerEnd={c.isRight ? `url(#${active ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
+            />
+          );
+        })}
       </svg>
 
       <div className="pg-tri-grid">
@@ -285,9 +395,9 @@ function DirectedFlowCanvas({
           </div>
           <div className="pg-track-body">
             {subjects.map(n => {
-              const isFocused = activeNode === n.id;
-              const isRelated = activeNode
-                ? n.id === activeNode || edges.some(e => e.source === n.id && e.target === activeNode)
+              const isFocused = focusedNodeId === n.id;
+              const isRelated = focusedNodeId
+                ? n.id === focusedNodeId || edges.some(e => e.source === n.id && e.target === focusedNodeId)
                 : true;
               return (
                 <button
@@ -332,7 +442,7 @@ function DirectedFlowCanvas({
             {edges.map(e => {
               const tMeta = TEMPORAL_META[e.temporal_state] ?? TEMPORAL_META.retained;
               const isSelected = e.activity_id === selectedId;
-              const isDimmed = Boolean(activeNode && e.source !== activeNode && e.target !== activeNode && !isSelected);
+              const isDimmed = Boolean(focusedNodeId && e.source !== focusedNodeId && e.target !== focusedNodeId && !isSelected);
               return (
                 <button
                   key={e.activity_id}
@@ -381,9 +491,9 @@ function DirectedFlowCanvas({
           </div>
           <div className="pg-track-body">
             {objects.map(n => {
-              const isFocused = activeNode === n.id;
-              const isRelated = activeNode
-                ? n.id === activeNode || edges.some(e => e.target === n.id && e.source === activeNode)
+              const isFocused = focusedNodeId === n.id;
+              const isRelated = focusedNodeId
+                ? n.id === focusedNodeId || edges.some(e => e.target === n.id && e.source === focusedNodeId)
                 : true;
               return (
                 <button
@@ -520,15 +630,18 @@ function TemporalSwimlanes({
 
 function EvidenceDrawer({
   activityId,
+  overlay = false,
   onClose,
   onPivotProcess,
 }: {
   activityId: number | null;
+  overlay?: boolean;
   onClose: () => void;
   onPivotProcess: (processId: string) => void;
 }) {
   const [byteMode, setByteMode] = useState<'utf8' | 'hex'>('utf8');
   const [expandedLength, setExpandedLength] = useState<number>(0);
+  const [copied, setCopied] = useState(false);
 
   const detail = useApi<ActivityDetailResponse>(
     activityId != null ? `/provenance/activities/${activityId}` : null,
@@ -542,9 +655,33 @@ function EvidenceDrawer({
   useEffect(() => {
     setExpandedLength(0);
     setByteMode('utf8');
+    setCopied(false);
   }, [activityId]);
 
+  useEffect(() => {
+    if (!overlay || activityId == null) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overlay, activityId, onClose]);
+
+  const copyText = (text: string) => {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    });
+  };
+
   if (activityId == null) {
+    if (overlay) return null;
     return (
       <aside className="panel pg-drawer pg-drawer-empty">
         <div className="pg-drawer-placeholder">
@@ -555,19 +692,33 @@ function EvidenceDrawer({
     );
   }
 
-  return (
-    <aside className="panel pg-drawer" aria-label="Evidence Inspector">
+  const drawerNode = (
+    <aside
+      className={`panel pg-drawer${overlay ? ' pg-drawer-sheet' : ''}`}
+      role={overlay ? 'dialog' : undefined}
+      aria-modal={overlay ? 'true' : undefined}
+      aria-label="Evidence Inspector"
+    >
+      {overlay && <div className="pg-sheet-handle" aria-hidden="true" />}
       <header className="pg-drawer-head">
         <div className="pg-drawer-title">
           <strong>Evidence Inspector</strong>
           <span className="pg-id-pill">#{activityId}</span>
         </div>
         <button type="button" className="pg-icon-btn" onClick={onClose} aria-label="닫기">
-          <X size={15} />
+          <X size={16} />
         </button>
       </header>
 
       <div className="pg-drawer-body">
+        {detail.loading && !detail.data && (
+          <div className="skeleton-stack" aria-label="근거 불러오는 중">
+            <div className="skeleton-bar" style={{ width: '52%' }} />
+            <div className="skeleton-box" />
+            <div className="skeleton-bar" style={{ width: '74%' }} />
+            <div className="skeleton-box" style={{ height: '120px' }} />
+          </div>
+        )}
         <QueryState query={detail}>
           {d => {
             const tMeta = TEMPORAL_META[d.temporal_state] ?? TEMPORAL_META.retained;
@@ -595,6 +746,10 @@ function EvidenceDrawer({
                   (chain.runtime_links?.length ?? 0) > 0 ||
                   (chain.resource_bindings?.length ?? 0) > 0),
             );
+
+            const copySource = payload
+              ? (byteMode === 'hex' ? payload.hex : payload.utf8)
+              : (d.data_preview || '');
 
             return (
               <>
@@ -637,7 +792,7 @@ function EvidenceDrawer({
                           <button
                             type="button"
                             className="pg-mini-btn"
-                            onClick={() => onPivotProcess(d.subject_process_id!)}
+                            onClick={() => { onPivotProcess(d.subject_process_id!); if (overlay) onClose(); }}
                           >
                             Subject 집중
                           </button>
@@ -653,7 +808,7 @@ function EvidenceDrawer({
                         <button
                           type="button"
                           className="pg-mini-btn"
-                          onClick={() => onPivotProcess(d.object_process_id!)}
+                          onClick={() => { onPivotProcess(d.object_process_id!); if (overlay) onClose(); }}
                         >
                           Object 집중
                         </button>
@@ -696,24 +851,36 @@ function EvidenceDrawer({
                   <section className="pg-insp-section">
                     <header className="pg-insp-head">
                       <span><Database size={13} /> Recovered Data</span>
-                      {payload && (
-                        <div className="pg-seg-mini">
+                      <div className="pg-payload-tools">
+                        {copySource && (
                           <button
                             type="button"
-                            className={byteMode === 'utf8' ? 'is-on' : ''}
-                            onClick={() => setByteMode('utf8')}
+                            className="pg-copy-btn"
+                            onClick={() => copyText(copySource)}
+                            aria-label="복원 데이터 복사"
                           >
-                            UTF-8
+                            {copied ? <><Check size={12} />복사됨</> : <><Copy size={12} />복사</>}
                           </button>
-                          <button
-                            type="button"
-                            className={byteMode === 'hex' ? 'is-on' : ''}
-                            onClick={() => setByteMode('hex')}
-                          >
-                            Hex
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        {payload && (
+                          <div className="pg-seg-mini">
+                            <button
+                              type="button"
+                              className={byteMode === 'utf8' ? 'is-on' : ''}
+                              onClick={() => setByteMode('utf8')}
+                            >
+                              UTF-8
+                            </button>
+                            <button
+                              type="button"
+                              className={byteMode === 'hex' ? 'is-on' : ''}
+                              onClick={() => setByteMode('hex')}
+                            >
+                              Hex
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </header>
                     {payload ? (
                       <>
@@ -893,6 +1060,15 @@ function EvidenceDrawer({
       </div>
     </aside>
   );
+
+  if (overlay) {
+    return (
+      <div className="pg-sheet-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+        {drawerNode}
+      </div>
+    );
+  }
+  return drawerNode;
 }
 
 export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }: LiveScreenProps) {
@@ -900,6 +1076,9 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
     params.scope === 'memory_only' || params.scope === 'all' ? params.scope : 'focus';
   const viewMode: 'graph' | 'lanes' = params.mode === 'lanes' ? 'lanes' : 'graph';
   const page = Math.max(1, Number(params.page) || 1);
+
+  const isOverlayDrawer = useMediaQuery('(max-width: 1080px)');
+  const isCompactFlow = useMediaQuery('(max-width: 720px)');
 
   const [searchInput, setSearchInput] = useState(params.q || '');
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
@@ -931,16 +1110,22 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
   const graphQuery = useApi<ProvenanceGraphResponse>('/provenance/graph', queryFilters);
   const preparing = useScreenPreparation(onPrepared, graphQuery);
 
+  // Desktop (>1080px): auto-select 1st edge so side inspector is populated.
+  // Overlay (<=1080px): do not force-open the modal sheet before user taps a card.
   useEffect(() => {
     const edges = graphQuery.data?.edges;
     if (!edges || edges.length === 0) {
       setSelectedActivityId(null);
       return;
     }
-    if (selectedActivityId == null || !edges.some(e => e.activity_id === selectedActivityId)) {
+    if (selectedActivityId != null && !edges.some(e => e.activity_id === selectedActivityId)) {
+      setSelectedActivityId(isOverlayDrawer ? null : edges[0].activity_id);
+      return;
+    }
+    if (!isOverlayDrawer && selectedActivityId == null) {
       setSelectedActivityId(edges[0].activity_id);
     }
-  }, [graphQuery.data, selectedActivityId]);
+  }, [graphQuery.data, selectedActivityId, isOverlayDrawer]);
 
   if (preparing) return null;
 
@@ -968,11 +1153,41 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
     go('provenance', { scope: 'focus', mode: viewMode });
   };
 
-  const hasActiveFilter = Boolean(
-    params.node || params.pod_uid || params.process_id || params.verb || params.state || params.data || params.mem || params.q,
-  );
-
   const summary = graphQuery.data?.summary;
+
+  const activeChips: { key: string; label: string; clear: () => void }[] = [];
+  if (params.node) {
+    const n = activeCase.nodes.find(item => item.id === params.node);
+    activeChips.push({ key: 'node', label: `노드: ${n?.name || params.node}`, clear: () => updateRoute({ node: null, pod_uid: null, process_id: null }) });
+  }
+  if (params.pod_uid) {
+    const p = summary?.available_pods.find(item => item.pod_uid === params.pod_uid);
+    activeChips.push({ key: 'pod', label: `Pod: ${p?.pod_name || params.pod_uid.slice(0, 8)}`, clear: () => updateRoute({ pod_uid: null, process_id: null }) });
+  }
+  if (params.process_id) {
+    const pr = summary?.available_processes.find(item => item.process_id === params.process_id);
+    activeChips.push({ key: 'proc', label: `프로세스: ${pr ? `${pr.comm} (${pr.host_pid})` : params.process_id}`, clear: () => updateRoute({ process_id: null }) });
+  }
+  if (params.state && params.state in TEMPORAL_META) {
+    const meta = TEMPORAL_META[params.state as TemporalState];
+    activeChips.push({ key: 'state', label: `시점: ${meta.label}`, clear: () => updateRoute({ state: null }) });
+  }
+  if (params.verb) {
+    activeChips.push({ key: 'verb', label: `동사: ${params.verb}`, clear: () => updateRoute({ verb: null }) });
+  }
+  if (params.data === '1') {
+    activeChips.push({ key: 'data', label: '페이로드 있음', clear: () => updateRoute({ data: null }) });
+  }
+  if (params.mem === '1') {
+    activeChips.push({ key: 'mem', label: 'Memory-Only', clear: () => updateRoute({ mem: null }) });
+  }
+  if (params.q) {
+    activeChips.push({ key: 'q', label: `검색: ${params.q}`, clear: () => { setSearchInput(''); updateRoute({ q: null }); } });
+  }
+
+  const focusedNodeLabel = focusedNodeId
+    ? graphQuery.data?.nodes.find(n => n.id === focusedNodeId)?.label
+    : null;
 
   return (
     <div className="pg-screen live-screen">
@@ -1136,12 +1351,6 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
               onChange={e => setSearchInput(e.target.value)}
             />
           </form>
-
-          {hasActiveFilter && (
-            <button type="button" className="pg-reset-btn" onClick={resetFilters}>
-              <RotateCcw size={13} /> 초기화
-            </button>
-          )}
         </div>
 
         {summary && (
@@ -1168,6 +1377,20 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             })}
           </div>
         )}
+
+        {activeChips.length > 0 && (
+          <div className="pg-active-filters" aria-label="적용된 필터">
+            {activeChips.map(chip => (
+              <button key={chip.key} type="button" className="pg-active-chip" onClick={chip.clear}>
+                <span>{chip.label}</span>
+                <X size={12} aria-hidden="true" />
+              </button>
+            ))}
+            <button type="button" className="pg-clear-all" onClick={resetFilters}>
+              <RotateCcw size={12} aria-hidden="true" />초기화
+            </button>
+          </div>
+        )}
       </section>
 
       <QueryState query={graphQuery}>
@@ -1185,26 +1408,43 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                     {data.edges.length} / {data.total.toLocaleString('ko-KR')} (전체 {data.summary.total_all.toLocaleString('ko-KR')})
                   </span>
                 </div>
-                {focusedNodeId && (
-                  <button
-                    type="button"
-                    className="pg-mini-btn"
-                    onClick={() => setFocusedNodeId(null)}
-                  >
-                    강조 해제 <X size={11} />
-                  </button>
-                )}
+                <div className="pg-canvas-right">
+                  {focusedNodeId ? (
+                    <button
+                      type="button"
+                      className="pg-active-chip"
+                      onClick={() => setFocusedNodeId(null)}
+                    >
+                      <span>{shortLabel(focusedNodeLabel || '선택 노드', 24)}</span>
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  ) : viewMode === 'graph' && !isCompactFlow && (
+                    <div className="pg-legend-inline" aria-hidden="true">
+                      <span><i className="pg-legend-dash" />Residual</span>
+                      <span><i className="dot amber" />Retained</span>
+                      <span><i className="dot success" />In progress</span>
+                    </div>
+                  )}
+                </div>
               </header>
 
               {viewMode === 'graph' ? (
-                <DirectedFlowCanvas
-                  nodes={data.nodes}
-                  edges={data.edges}
-                  selectedId={selectedActivityId}
-                  focusedNodeId={focusedNodeId}
-                  onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
-                  onFocusNode={setFocusedNodeId}
-                />
+                isCompactFlow ? (
+                  <MobileFlowList
+                    edges={data.edges}
+                    selectedId={selectedActivityId}
+                    onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
+                  />
+                ) : (
+                  <DirectedFlowCanvas
+                    nodes={data.nodes}
+                    edges={data.edges}
+                    selectedId={selectedActivityId}
+                    focusedNodeId={focusedNodeId}
+                    onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
+                    onFocusNode={setFocusedNodeId}
+                  />
+                )
               ) : (
                 <TemporalSwimlanes
                   edges={data.edges}
@@ -1225,6 +1465,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
 
             <EvidenceDrawer
               activityId={selectedActivityId}
+              overlay={isOverlayDrawer}
               onClose={() => setSelectedActivityId(null)}
               onPivotProcess={pid => updateRoute({ process_id: pid })}
             />

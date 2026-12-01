@@ -1,5 +1,5 @@
 /* ============================================================================
-   Application Shell — Toss Clean Sidebar & Sticky Topbar
+   Application Shell — Desktop Sidebar · Tablet Rail · Mobile Bottom Tab Bar
    ============================================================================ */
 
 .app {
@@ -7,13 +7,14 @@
   position: relative;
   background: var(--bg);
   color: var(--fg);
+  overflow-x: clip;
 }
 
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar);
-  z-index: 10;
+  z-index: 12;
   display: flex;
   flex-direction: column;
   background: var(--chrome);
@@ -31,20 +32,18 @@
   letter-spacing: -0.03em;
   color: var(--fg);
   white-space: nowrap;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .brand img {
   display: block;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   object-fit: contain;
 }
 
-.brand strong {
-  font-weight: 700;
-}
+.brand strong { font-weight: 700; }
 
 .main-nav {
   display: flex;
@@ -62,7 +61,7 @@
   border-radius: var(--radius-ctrl);
   color: var(--fg-secondary);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
@@ -82,7 +81,6 @@
 .nav-item[aria-current] {
   background: var(--nav-active-bg);
   color: var(--nav-active-fg);
-  font-weight: 650;
 }
 
 .nav-item[aria-current] svg {
@@ -121,24 +119,43 @@
   flex-direction: column;
 }
 
+/* Sticky Topbar + Subtle Route Transition Progress */
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 8;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  height: 56px;
-  padding: 0 32px;
+  gap: 12px;
+  height: var(--topbar-h);
+  padding: 0 28px;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
+}
+
+.topbar-brand-mobile {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.03em;
+  color: var(--fg);
+}
+
+.topbar-brand-mobile img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
 }
 
 .topbar-crumb {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 0;
   min-width: 0;
   font-size: 13.5px;
 }
@@ -147,11 +164,13 @@
   font-weight: 650;
   color: var(--fg);
   white-space: nowrap;
+  flex: none;
 }
 
 .topbar-sep {
   color: var(--muted);
   opacity: 0.6;
+  flex: none;
 }
 
 .case-id {
@@ -161,6 +180,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .topbar-actions {
@@ -170,7 +190,32 @@
   flex: none;
 }
 
-/* Toss Segmented Theme Switcher */
+.route-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.route-progress::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 38%;
+  background: var(--blue);
+  border-radius: 2px;
+  animation: kk-route-bar 1.1s ease-in-out infinite;
+}
+
+@keyframes kk-route-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(360%); }
+}
+
+/* Toss Segmented Theme Switcher (Fixed font-weight 600 to avoid click shift) */
 .theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -191,19 +236,17 @@
   background: transparent;
   color: var(--fg-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.theme-toggle button:hover {
-  color: var(--fg);
-}
+.theme-toggle button:hover { color: var(--fg); }
 
 .theme-toggle button.is-on {
   background: var(--panel);
   color: var(--fg);
-  font-weight: 650;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
@@ -212,46 +255,95 @@
   box-shadow: none;
 }
 
-@media (max-width: 1120px) {
+/* Mobile Fixed Bottom Tab Bar (Hidden on desktop/tablet) */
+.mobile-nav {
+  display: none;
+}
+
+@media (max-width: 1280px) {
   .topbar { padding-inline: 22px; }
 }
 
-@media (max-width: 900px) {
+/* Tablet / Zoomed Desktop (150%~175%): Icon Rail */
+@media (max-width: 1024px) {
   .sidebar { padding-inline: 8px; }
   .brand { justify-content: center; padding-inline: 0; }
   .brand strong,
   .nav-item span,
   .sidebar-meta { display: none; }
   .nav-item { justify-content: center; padding-inline: 0; }
+  .topbar { padding-inline: 18px; }
 }
 
-@media (max-width: 600px) {
-  :root { --sidebar: 0px; }
-  .sidebar {
-    position: static;
-    width: 100%;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
+/* Mobile (<= 768px): Single Sticky Header + Fixed Toss Bottom Tab Bar */
+@media (max-width: 768px) {
+  .sidebar { display: none; }
+
+  .topbar {
+    padding: 0 14px;
     gap: 10px;
   }
-  .brand { height: 36px; margin-bottom: 0; padding: 0; }
-  .brand strong { display: inline; font-size: 16px; }
-  .main-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 4px;
+
+  .topbar-brand-mobile { display: inline-flex; }
+  .topbar-screen { display: none; }
+  .topbar-sep { display: none; }
+
+  .case-id {
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
   }
-  .nav-item {
-    min-height: 36px;
-    padding: 0 10px;
-    gap: 6px;
-    font-size: 12.5px;
+
+  .theme-toggle button {
+    padding: 6px 8px;
   }
-  .nav-item span { display: inline; }
-  .topbar { padding: 0 14px; height: 48px; }
   .theme-toggle button span { display: none; }
+
+  .mobile-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    min-height: var(--bottom-nav-h);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: var(--chrome);
+    border-top: 1px solid var(--border);
+  }
+
+  .mobile-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 48px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    text-align: center;
+    transition: color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .mobile-nav-item span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-inline: 2px;
+  }
+
+  .mobile-nav-item[aria-current] {
+    color: var(--nav-active-icon);
+  }
+
+  .mobile-nav-item:active {
+    background: var(--surface-hover);
+  }
 }
