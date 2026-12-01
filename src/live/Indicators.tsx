@@ -302,7 +302,7 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
             </a>;
           })}
           {!indicators.length && <Empty>{data.feature?.available === false ?
-            '이 분석 결과에 IoC 후보가 저장되지 않았습니다.' : '조건에 맞는 지표가 없습니다.'}</Empty>}
+            '저장된 IoC 후보 없음' : '조건에 맞는 지표가 없습니다.'}</Empty>}
         </div>}</QueryState>
         {pager}
         <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>

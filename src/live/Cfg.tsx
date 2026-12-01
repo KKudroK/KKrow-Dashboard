@@ -223,7 +223,7 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
   });
   if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
   if (scopeConflict) return <div className="cfg-screen live-screen">
-    <Title>CFG</Title><Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
+    <Title>CFG</Title><Empty>분석 대상과 프로세스 소속이 다릅니다.</Empty>
   </div>;
   const sourceDetail = view === 'pseudocode' ? currentDetail : blockSource.data;
   const storedText = sourceDetail?.available && sourceDetail.view === 'pseudocode' && sourceDetail.target_id === target
@@ -244,7 +244,7 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
     {!!process.error && <QueryState query={process}>{() => null}</QueryState>}
     {!!functions.error && <QueryState query={functions}>{() => null}</QueryState>}
     <QueryState query={detail}>{unit => unit.target_id !== target
-      ? <Empty>선택한 분석 대상의 함수로 확인되지 않았습니다.</Empty>
+      ? <Empty>이 대상의 함수인지 미확인</Empty>
       : !unit.available && <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
   const targetFilter = <QueryState query={targets}>{data => <>
     <label className="live-filter">분석 대상

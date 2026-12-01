@@ -39,11 +39,13 @@
   /* Typography */
   --fg: #191F28;
   --fg-secondary: #4E5968;
-  --muted: #8B95A1;
+  --muted: #616F7F;
 
   /* Primary Toss Blue axis */
   --blue: #3182F6;
   --blue-hover: #1B64DA;
+  --action-fill: #216AD1;
+  --action-fill-hover: #195ABF;
   --blue-soft: #E8F3FF;
   --blue-fg: #1B64DA;
 
@@ -58,7 +60,7 @@
 
   --success: #00A86B;
   --success-soft: #E6F7F0;
-  --success-fg: #008A57;
+  --success-fg: #087849;
 
   --purple: #6D5CE7;
   --purple-soft: #F1EEFE;
@@ -91,7 +93,7 @@
   --shadow-sheet: -8px 0 32px rgba(15, 23, 42, 0.14);
 
   /* Syntax highlighting (light) */
-  --syntax-comment: #8B95A1;
+  --syntax-comment: var(--muted);
   --syntax-keyword: #6D5CE7;
   --syntax-function: #1B64DA;
   --syntax-label: #4E5968;
@@ -133,7 +135,7 @@
   /* Calm high-legibility off-white text */
   --fg: #F2F4F6;
   --fg-secondary: #B0B8C1;
-  --muted: #7B8492;
+  --muted: #98A3B2;
 
   /* Primary Toss Blue axis */
   --blue: #3182F6;
@@ -494,12 +496,12 @@ main {
   border-color: var(--border-strong);
 }
 .btn.primary {
-  background: var(--blue);
+  background: var(--action-fill);
   border-color: transparent;
   color: #FFFFFF;
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--blue-hover);
+  background: var(--action-fill-hover);
 }
 .btn svg { width: 15px; height: 15px; flex: none; }
 
@@ -801,7 +803,7 @@ td { color: var(--fg); }
   left: 16px;
   padding: 10px 16px;
   border-radius: var(--radius-ctrl);
-  background: var(--blue);
+  background: var(--action-fill);
   color: #FFFFFF;
   font-size: 13px;
   font-weight: 600;

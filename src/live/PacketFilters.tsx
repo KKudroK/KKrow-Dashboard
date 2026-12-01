@@ -23,7 +23,7 @@ export default function PacketFilters({ query, params, link, activeCase, control
     columns={[
       { label: '소유 프로세스', cell: owner }, { label: '소켓 종류', cell: row => shown(row.family) },
       { label: '명령어 수', cell: row => shown(row.program_length) }
-    ]} empty="이 범위에서 필터가 연결된 소켓을 찾지 못했습니다." render={row => <>
+    ]} empty="필터가 연결된 소켓 없음" render={row => <>
       <div className="memory-detail-title"><h3>{row.family || '소켓'} <span>패킷 필터</span></h3><small>{row.node_name}</small></div>
       <Facts items={[
         ['소유 프로세스', row.process_id ? <a className="text-link" href={href('workload', { process_id: row.process_id })}>{owner(row)}</a> : owner(row)],

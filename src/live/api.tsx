@@ -124,6 +124,7 @@ function loadResponse(cache: ResponseCache, url: string) {
         const messages: Record<number, string> = {
           400: '잘못된 조회 조건입니다.',
           404: '요청한 레코드가 없습니다.',
+          429: '조회 요청이 많습니다. 잠시 후 다시 시도하세요.',
           503: '분석 결과 또는 근거를 읽을 수 없습니다.'
         };
         throw new Error(messages[response.status] || 'Dashboard API 응답에 문제가 있습니다.');

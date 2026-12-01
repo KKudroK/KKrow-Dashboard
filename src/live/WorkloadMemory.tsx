@@ -106,19 +106,19 @@ export default function WorkloadMemory({ process, params, activeCase }: {
       <a key={key} href={tabLink(key)} className={key === mode ? 'active' : undefined} aria-current={key === mode ? 'page' : undefined}>{label}</a>)}</nav>
     {mode === 'resources' ? <MemoryRecords<ResourceEvidence> {...shared} title="파일 번호와 커널 자원" detailTitle="자원과 연결 근거" query={files}
       controls={params.fd && <a className="btn" href={tabLink('resources')}>FD 전체</a>} preferred={row => Boolean(row.target_type && row.go_object_count)}
-      empty="이 프로세스에 연결된 FD 근거가 없습니다." identify={fdKey} select={row => rowLink(fdKey(row))}
+      empty="연결된 FD 근거 없음" identify={fdKey} select={row => rowLink(fdKey(row))}
       columns={[
         { label: '파일 번호', cell: row => 'FD ' + row.fd }, { label: '커널 자원', cell: resourceName },
         { label: 'Go 객체', cell: row => row.go_object_count + '개' }, { label: '관측 상태', cell: row => observation(row.status) }
       ]} render={row => <ResourceDetail row={row}/>}/>
       : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="수집된 스레드" detailTitle="스레드의 실행 위치" query={threads}
-        empty="이 프로세스의 스레드 레지스터가 저장되지 않았습니다." identify={threadKey} select={row => rowLink(threadKey(row))}
+        empty="저장된 스레드 레지스터 없음" identify={threadKey} select={row => rowLink(threadKey(row))}
         columns={[
           { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '실행 위치의 함수', cell: row => row.functions.join(', ') || '—' }
         ]} render={row => <ThreadDetail row={row} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
         : <MemoryRecords<StackEvidence> {...shared} title="Go 고루틴" detailTitle="고루틴의 호출 스택" query={stacks}
           controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>고루틴 전체</a>}
-          empty="이 프로세스에서 복원된 Go 고루틴 스택이 없습니다." identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
+          empty="복원된 Go 고루틴 스택 없음" identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
           columns={[
             { label: '고루틴', cell: row => '고루틴 ' + row.goroutine_id }, { label: '맨 위 함수', cell: row => shown(row.top_function) },
             { label: '프레임', cell: row => shown(row.frame_count) }

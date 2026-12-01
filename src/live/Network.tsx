@@ -477,7 +477,7 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
               })}</tbody>
             </table>
           </div> : <Empty>{data.features?.[kind]?.available === false ?
-            '이 분석 결과에 해당 종류의 근거가 저장되지 않았습니다.' : '조건에 맞는 기록이 없습니다.'}</Empty>}</QueryState>
+            '이 종류의 근거 없음' : '조건에 맞는 기록이 없습니다.'}</Empty>}</QueryState>
       </div>
       {query.data && query.data.total > query.data.limit && <div className="network-record-pager">
         <PageNav data={query.data} page={page} go={next => { location.hash = link({ page: next, evidence_id: null }); }}/>

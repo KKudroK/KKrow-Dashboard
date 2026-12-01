@@ -18,7 +18,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tower_http::services::ServeDir;
 
@@ -34,6 +34,7 @@ struct App {
 pub enum ApiError {
     Invalid,
     Missing,
+    Busy,
     Storage(anyhow::Error),
 }
 
@@ -161,11 +162,11 @@ async fn run(app: App, filters: Filters, id: Option<String>, operation: Operatio
         {
             return Err(ApiError::Invalid);
         }
-        let permit = app
-            .reads
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| anyhow::anyhow!("Too many concurrent read requests"))?;
+        let permit =
+            tokio::time::timeout(Duration::from_secs(10), app.reads.clone().acquire_owned())
+                .await
+                .map_err(|_| ApiError::Busy)?
+                .map_err(|_| anyhow::anyhow!("Dashboard is shutting down"))?;
         let config = app.config.clone();
         let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
             let _permit = permit;
@@ -226,6 +227,12 @@ fn failure(app: &App, error: ApiError) -> Response {
             StatusCode::NOT_FOUND,
             "not_found",
             "The requested record was not found.",
+        ),
+        ApiError::Busy => reply(
+            app,
+            StatusCode::TOO_MANY_REQUESTS,
+            "busy",
+            "Dashboard read queue is busy",
         ),
         ApiError::Storage(error) => {
             eprintln!("Dashboard storage read failed: {error:#}");

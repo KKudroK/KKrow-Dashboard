@@ -245,7 +245,7 @@
   font-weight: 600;
 }
 .memory-shortcuts a:hover {
-  background: var(--blue);
+  background: var(--action-fill);
   color: #FFFFFF;
 }
 

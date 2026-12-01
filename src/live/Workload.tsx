@@ -382,8 +382,8 @@ function WorkloadExplorer({ params, activeCase, onPrepared }: LiveScreenProps) {
             </> : process.error ? <QueryState query={process}>{() => null}</QueryState> :
               !process.loading && !workloads.loading && !workloads.error && (
                 <Empty>
-                  {processId ? '선택한 워크로드에 해당 프로세스가 없습니다.'
-                    : podId && !pod ? '현재 노드 범위에서 Pod를 찾을 수 없습니다.'
+                  {processId ? '이 워크로드에 프로세스 없음'
+                    : podId && !pod ? '선택한 노드에 Pod 없음'
                     : '소속이 확인된 프로세스가 없습니다.'}
                 </Empty>
               )}

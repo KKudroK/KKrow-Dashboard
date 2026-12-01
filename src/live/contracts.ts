@@ -232,7 +232,7 @@ export interface ProvenanceGraphEdge {
   object_process_id: string | null;
   object_pod_uid: string | null;
   object_pod_name: string | null;
-  temporal_state: TemporalState;
+  temporal_state: string;
   certainty: string;
   basis: string;
   order_ns: number | null;
@@ -329,7 +329,7 @@ export interface ActivityDetailResponse extends CaseRef {
   object_label: string;
   object_process_id: string | null;
   object_pod_uid: string | null;
-  temporal_state: TemporalState;
+  temporal_state: string;
   certainty: string;
   basis: string;
   order_ns: number | null;

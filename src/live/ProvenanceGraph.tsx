@@ -39,11 +39,18 @@ import './ProvenanceGraph.css';
 const PAGE_LIMIT = 80;
 const bytePageSize = 65_536;
 
-const TEMPORAL_META: Record<TemporalState, { label: string; sub: string; tone: 'danger' | 'amber' | 'success' }> = {
-  residual: { label: 'Residual', sub: '수집 이전', tone: 'danger' },
-  retained: { label: 'Retained', sub: '메모리 잔존', tone: 'amber' },
-  in_progress: { label: 'In progress', sub: '진행 중', tone: 'success' },
-};
+const TEMPORAL_META = {
+  residual: { label: '수집 이전', tone: 'danger' },
+  retained: { label: '메모리 잔존', tone: 'amber' },
+  in_progress: { label: '진행 중', tone: 'success' },
+  unknown: { label: '시점 미확인', tone: 'unknown' },
+} as const;
+
+function temporalGroup(state: string): keyof typeof TEMPORAL_META {
+  return Object.prototype.hasOwnProperty.call(TEMPORAL_META, state)
+    ? state as keyof typeof TEMPORAL_META
+    : 'unknown';
+}
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
@@ -136,7 +143,7 @@ function MobileFlowList({
   return (
     <div className="pg-mobile-list">
       {edges.map(e => {
-        const tMeta = TEMPORAL_META[e.temporal_state] ?? TEMPORAL_META.retained;
+        const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
         const isSelected = e.activity_id === selectedId;
         return (
           <button
@@ -146,7 +153,7 @@ function MobileFlowList({
             onClick={() => onSelectEdge(e)}
           >
             <div className="pg-action-row">
-              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={`${tMeta.label} · ${tMeta.sub}`}>
+              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.label}>
                 <i aria-hidden="true" />
               </span>
               <span className="pg-verb-name">{e.verb}</span>
@@ -430,7 +437,7 @@ function DirectedFlowCanvas({
           </div>
           <div className="pg-track-body">
             {edges.map(e => {
-              const tMeta = TEMPORAL_META[e.temporal_state] ?? TEMPORAL_META.retained;
+              const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
               const isSelected = e.activity_id === selectedId;
               const isDimmed = Boolean(focusedNodeId && e.source !== focusedNodeId && e.target !== focusedNodeId && !isSelected);
               return (
@@ -448,7 +455,7 @@ function DirectedFlowCanvas({
                   onClick={() => onSelectEdge(e)}
                 >
                   <div className="pg-action-row">
-                    <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={`${tMeta.label} · ${tMeta.sub}`}>
+                    <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.label}>
                       <i aria-hidden="true" />
                     </span>
                     <span className="pg-verb-name">{e.verb}</span>
@@ -531,15 +538,15 @@ function TemporalSwimlanes({
   selectedId: number | null;
   onSelectEdge: (edge: ProvenanceGraphEdge) => void;
 }) {
-  const lanes: TemporalState[] = ['residual', 'retained', 'in_progress'];
   const grouped = useMemo(() => {
-    const map: Record<TemporalState, ProvenanceGraphEdge[]> = {
+    const map: Record<keyof typeof TEMPORAL_META, ProvenanceGraphEdge[]> = {
       residual: [],
       retained: [],
       in_progress: [],
+      unknown: [],
     };
     for (const e of edges) {
-      (map[e.temporal_state] ?? map.retained).push(e);
+      map[temporalGroup(e.temporal_state)].push(e);
     }
     return map;
   }, [edges]);
@@ -547,6 +554,9 @@ function TemporalSwimlanes({
   if (!edges.length) {
     return <Empty>조건에 맞는 행위가 없습니다.</Empty>;
   }
+
+  const lanes: (keyof typeof TEMPORAL_META)[] = ['residual', 'retained', 'in_progress'];
+  if (grouped.unknown.length) lanes.push('unknown');
 
   return (
     <div className="pg-lanes">
@@ -561,7 +571,6 @@ function TemporalSwimlanes({
                   <i aria-hidden="true" />
                 </span>
                 <strong>{meta.label}</strong>
-                <small>{meta.sub}</small>
               </div>
               <b className="pg-lane-count">{list.length}</b>
             </header>
@@ -718,7 +727,7 @@ function EvidenceDrawer({
         )}
         <QueryState query={detail}>
           {d => {
-            const tMeta = TEMPORAL_META[d.temporal_state] ?? TEMPORAL_META.retained;
+            const tMeta = TEMPORAL_META[temporalGroup(d.temporal_state)];
             const chain = d.detail?.evidence_chain;
             const payload = extraBytes.data
               ? {
@@ -838,8 +847,8 @@ function EvidenceDrawer({
                         <div><dt>Remote</dt><dd><code>{d.session.remote_endpoint}</code></dd></div>
                       )}
                       <div>
-                        <dt>AEAD Tag</dt>
-                        <dd>{d.session.decrypted ? <span className="pg-badge pg-badge-live">Decrypted Verified</span> : d.session.source_kind}</dd>
+                        <dt>복호화 상태</dt>
+                        <dd>{d.session.decrypted ? <span className="pg-badge pg-badge-live">복호화된 데이터</span> : '미확인'}</dd>
                       </div>
                     </dl>
                   </section>
@@ -1211,7 +1220,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
     const pr = summary?.available_processes.find(item => item.process_id === params.process_id);
     activeChips.push({ key: 'proc', label: `프로세스: ${pr ? `${pr.comm} (${pr.host_pid})` : params.process_id}`, clear: () => updateRoute({ process_id: null }) });
   }
-  if (params.state && params.state in TEMPORAL_META) {
+  if (params.state && Object.prototype.hasOwnProperty.call(TEMPORAL_META, params.state)) {
     const meta = TEMPORAL_META[params.state as TemporalState];
     activeChips.push({ key: 'state', label: `시점: ${meta.label}`, clear: () => updateRoute({ state: null }) });
   }
@@ -1285,8 +1294,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ state: params.state === 'residual' ? null : 'residual' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot danger" aria-hidden="true" />Residual</span>
-              <small>수집 이전</small>
+              <span className="pg-kpi-label"><i className="dot danger" aria-hidden="true" />수집 이전</span>
             </div>
             <strong>{summary.temporal.residual.toLocaleString('ko-KR')}</strong>
           </button>
@@ -1296,8 +1304,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ state: params.state === 'retained' ? null : 'retained' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot amber" aria-hidden="true" />Retained</span>
-              <small>메모리 잔존</small>
+              <span className="pg-kpi-label"><i className="dot amber" aria-hidden="true" />메모리 잔존</span>
             </div>
             <strong>{summary.temporal.retained.toLocaleString('ko-KR')}</strong>
           </button>
@@ -1307,8 +1314,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ state: params.state === 'in_progress' ? null : 'in_progress' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot success" aria-hidden="true" />In progress</span>
-              <small>진행 중</small>
+              <span className="pg-kpi-label"><i className="dot success" aria-hidden="true" />진행 중</span>
             </div>
             <strong>{summary.temporal.in_progress.toLocaleString('ko-KR')}</strong>
           </button>
@@ -1318,8 +1324,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ data: params.data === '1' ? null : '1' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />Data Attached</span>
-              <small>원문 페이로드</small>
+              <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />원문 페이로드</span>
             </div>
             <strong>{summary.with_data_count.toLocaleString('ko-KR')}</strong>
           </button>
@@ -1329,8 +1334,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ mem: params.mem === '1' ? null : '1' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />Memory-Only</span>
-              <small>메모리 고유</small>
+              <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />메모리 고유</span>
             </div>
             <strong>{summary.memory_only_count.toLocaleString('ko-KR')}</strong>
           </button>
@@ -1355,10 +1359,11 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             )}
             <select
               aria-label="Pod"
+              disabled={!summary}
               value={params.pod_uid || ''}
               onChange={e => updateRoute({ pod_uid: e.target.value || null, process_id: null })}
             >
-              <option value="">All Pods ({summary?.available_pods.length ?? 0})</option>
+              <option value="">All Pods ({summary?.available_pods.length ?? '—'})</option>
               {summary?.available_pods.map(p => (
                 <option key={p.pod_uid} value={p.pod_uid}>
                   {p.pod_name} ({p.node_name})
@@ -1367,10 +1372,11 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             </select>
             <select
               aria-label="Process"
+              disabled={!summary}
               value={params.process_id || ''}
               onChange={e => updateRoute({ process_id: e.target.value || null })}
             >
-              <option value="">All Processes ({summary?.available_processes.length ?? 0})</option>
+              <option value="">All Processes ({summary?.available_processes.length ?? '—'})</option>
               {summary?.available_processes.map(p => (
                 <option key={p.process_id} value={p.process_id}>
                   {p.comm} (pid={p.host_pid}{p.pod_name ? ` · ${p.pod_name}` : ''})
@@ -1446,7 +1452,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                   <strong>
                     {viewMode === 'graph'
                       ? 'Subject → Activity → Object'
-                      : 'Residual · Retained · In progress'}
+                      : '시점별 행위'}
                   </strong>
                   <span className="panel-meta-pill">
                     {data.edges.length} / {data.total.toLocaleString('ko-KR')} (전체 {data.summary.total_all.toLocaleString('ko-KR')})
@@ -1464,9 +1470,9 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                     </button>
                   ) : viewMode === 'graph' && !isCompactFlow && (
                     <div className="pg-legend-inline" aria-hidden="true">
-                      <span><i className="pg-legend-dash" />Residual</span>
-                      <span><i className="dot amber" />Retained</span>
-                      <span><i className="dot success" />In progress</span>
+                      <span><i className="pg-legend-dash" />수집 이전</span>
+                      <span><i className="dot amber" />메모리 잔존</span>
+                      <span><i className="dot success" />진행 중</span>
                     </div>
                   )}
                 </div>
