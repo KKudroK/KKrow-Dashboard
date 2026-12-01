@@ -25,6 +25,12 @@ Kubernetes 메모리 포렌식 결과를 탐색하는 React와 TypeScript 기반
 
 서비스 간 네트워크 흐름을 보여 주는 Hubble UI, 프로세스의 소켓·필터를 조사하는 Volatility 3, Go 작업의 실행 상태를 복원한 Ali 등의 연구를 참고했다. 이 대시보드가 한 화면에 연결한 범위는 **쿠버네티스 파드의 신원에서 프로그램 객체, 커널 자원의 값, 그 값을 읽은 바이트까지**다. [Hubble UI](https://docs.cilium.io/en/stable/observability/hubble/hubble-ui/) · [Volatility 3 Linux Sockstat](https://volatility3.readthedocs.io/en/latest/volatility3.plugins.linux.sockstat.html) · [Go 런타임 메모리 연구](https://arxiv.org/abs/2605.14020)
 
+## Go 요청과 근거 관계 보기
+
+**Workload Relation → Provenance Graph**에서 요청을 고릅니다. Go 프로세스 상세의 **요청 관계 보기**로 열면 그 프로세스의 요청만 보입니다. 관계 카드에는 요청과 응답의 메모리 주소, Go 작업의 대기 상태, 파일 번호(FD), 커널 소켓 주소, 상대 파드가 근거가 확인된 범위에서 표시됩니다. 카드를 선택하면 저장된 분석 근거와 Go 스택에서 읽은 위치를 확인할 수 있습니다. 호출 스택을 저장한 v11 분석 결과에서는 호출한 함수까지 펼쳐 볼 수 있습니다.
+
+프로그램 메모리(Core)와 커널 메모리(LiME)의 수집 구간은 화면 아래에서 따로 확인합니다. 관계선은 관측을 이은 근거를 나타냅니다. 현재 요청 관계가 확인되지 않은 객체에는 현재 작업이나 소켓을 붙이지 않습니다. 저장된 생성 자료에 Go HTTP 요청이 없으면 빈 화면에서 그 상태를 안내합니다.
+
 ## 빠른 시작
 
 ### 예시 화면 둘러보기

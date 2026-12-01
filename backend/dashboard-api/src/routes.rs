@@ -411,6 +411,7 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
         .route("/memory/filters", list(crate::memory::filters))
         .route("/memory/threads", list(crate::memory::threads))
         .route("/memory/stacks", list(crate::memory::stacks))
+        .route("/provenance/requests", list(crate::memory::provenance::requests))
         .route("/workloads", list(repository::workloads))
         .route("/processes", list(repository::processes))
         .route("/processes/{id}", detail(repository::process))

@@ -1,9 +1,11 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { GitFork } from 'lucide-react';
 import { Facts, Metrics, PanelHead, Title, Empty, go, href } from '../ui';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type LiveScreenProps } from './api';
 import type { CaseSummary, Container, MemoryOverview, MemoryPage, Page, Process, ResourceEvidence, RouteParams, Workload as WorkloadRow } from './contracts';
 import { sameCase } from './MemoryEvidence';
 import WorkloadMemory from './WorkloadMemory';
+import RequestProvenanceScreen from './RequestProvenance';
 import NodeFilter from './NodeFilter';
 import podIcon from '../assets/workload/pod.png';
 import processIcon from '../assets/workload/process.png';
@@ -183,12 +185,15 @@ function ProcessDetails({ process: p }: { process: Process }) {
     <div className="bottom-actions memory-actions" role="group" aria-label="프로세스 관련 화면">
       <a className="btn primary" href={href('workload', { process_id: p.id, evidence: 'resources' })}>메모리 근거 보기</a>
       <a className="btn" href={href('network', { process_id: p.id })}>Network 열기</a>
+      {p.runtime_family === 'go' && <a className="btn" href={href('workload', {
+        evidence: 'provenance', node: p.node_id, process_id: p.id
+      })}>요청 관계 보기</a>}
       {p.target_id && (p.cfg_units ?? 0) > 0 && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>}
     </div>
   </div>;
 }
 
-export default function Workload({ params, activeCase, onPrepared }: LiveScreenProps) {
+function WorkloadExplorer({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const { pod: podId, container: containerId, process_id: processId } = params;
   const process = useApi<Process>(!podId && processId ? '/processes/' + encodeURIComponent(processId) : null);
@@ -227,7 +232,9 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
     relations.push(...processes.map((item): Relation => ({ from: container.id, to: item.id, tone: 'purple' })));
   }
   return <div className="workload-screen live-screen">
-    <Title>Workload Relation</Title>
+    <Title end={<a className="btn primary" href={href('workload', {
+      evidence: 'provenance', node: params.node
+    })}><GitFork size={16} aria-hidden="true"/>Provenance Graph</a>}>Workload Relation</Title>
     <Metrics items={[
       ['Pod', activeCase.counts.pods, 'blue'], ['컨테이너', activeCase.counts.containers, 'amber'],
       ['프로세스', activeCase.counts.processes, 'purple']
@@ -283,4 +290,10 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
       </section>
     </div>
   </div>;
+}
+
+export default function Workload(props: LiveScreenProps) {
+  return props.params.evidence === 'provenance'
+    ? <RequestProvenanceScreen {...props}/>
+    : <WorkloadExplorer {...props}/>;
 }

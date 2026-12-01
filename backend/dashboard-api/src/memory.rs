@@ -1,5 +1,6 @@
 //! Bounded views of evidence already published in the selected analysis.db.
 mod proof;
+pub(crate) mod provenance;
 
 use crate::{
     repository::{self, Catalog},

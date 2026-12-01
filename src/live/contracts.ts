@@ -33,6 +33,56 @@ export interface MemoryOwner {
   comm: string | null;
   pod_uid: string | null;
 }
+export interface ProvenanceCapture {
+  id: string;
+  started_at: string | null;
+  ended_at: string | null;
+}
+export interface RequestProvenance extends Omit<MemoryOwner, 'process_key'> {
+  id: string;
+  record_id: string;
+  pod_name: string | null;
+  pod_namespace: string | null;
+  runtime_version: string | null;
+  method: string | null;
+  path: string | null;
+  protocol: string | null;
+  request_state: 'current' | 'not_current' | 'unknown';
+  socket_status: string | null;
+  request_address: string | null;
+  response_address: string | null;
+  connection_address: string | null;
+  current_response: string | null;
+  goid: number | null;
+  goroutine_status: string | null;
+  top_function: string | null;
+  wait_reason: string | null;
+  fd: number | null;
+  socket_address: string | null;
+  local_endpoint: string | null;
+  remote_endpoint: string | null;
+  peer_pod_uid: string | null;
+  peer_pod_name: string | null;
+  peer_node: string | null;
+  core: ProvenanceCapture | null;
+  kernel: ProvenanceCapture | null;
+  basis: {
+    request: string | null;
+    goroutine: string | null;
+    socket: string | null;
+    peer: string | null;
+    stack_references: { goid: number; request_slots: string[]; response_slots: string[] }[];
+  };
+}
+export interface RequestProvenancePage {
+  case_id: string;
+  run_id?: string;
+  status: 'available' | 'unavailable';
+  items: RequestProvenance[];
+  total: number;
+  limit: number;
+  offset: number;
+}
 export interface MemoryField {
   input_id: string;
   type: string;
