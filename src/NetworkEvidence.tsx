@@ -1,25 +1,17 @@
-import React, { type CSSProperties, type ReactNode } from 'react';
-import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
+import React, { type ReactNode } from 'react';
 import { contextFor, otherEvidence } from './data';
 import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, socketSamples, timeWaitSamples, type DemoNetworkSocket } from './networkData';
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
 import type { RouteParams, UrlParams } from './live/contracts';
+import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
 
-const tabs = [
-  ['evidence', 'Overview'], ['sockets', 'Sockets'], ['queues', 'TCP Queues'],
-  ['arp', 'ARP'], ['sessions', 'HTTP / TLS'], ['unix', 'Unix / CRI'], ['diff', 'Pod Diff']
-] as const;
+const tabs = [['evidence', 'Overview'] as const, ...evidenceSections.map(([id, label]) => [id, label] as const)];
 const categories = [['tcp', 'TCP 소켓'], ['time-wait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']] as const;
-const explorer = [
-  ['sockets', 'Socket Records', Database], ['queues', 'TCP Queues', Activity], ['arp', 'ARP Neighbors', CircleDot],
-  ['sessions', 'HTTP & TLS Sessions', NetworkIcon], ['unix', 'Unix & CRI', Link2], ['diff', 'Pod Diff', GitFork]
-] as const;
 
-type EvidenceTab = (typeof tabs)[number][0];
+type EvidenceTab = 'evidence' | EvidenceSection;
 type SocketCategory = (typeof categories)[number][0];
 type NetworkLink = (params: RouteParams) => string;
 type TabLink = (tab: EvidenceTab, extras?: RouteParams) => string;
-type Bar = readonly [label: string, value: number, display?: ReactNode];
 type RecordAction = { title: string; href: string; primary?: boolean };
 type RecordModel<Row> = {
   title: string;
@@ -40,7 +32,6 @@ type RecordModel<Row> = {
   };
 };
 
-const tones = ['blue', 'purple', 'amber'];
 const bytes = (value?: number) => value == null ? '—' : value.toLocaleString('en-US') + ' B';
 const shown = (value: ReactNode) => value == null || value === '' ? '—' : value;
 const socketName = (row: DemoNetworkSocket) => row.number ? 'Socket #' + row.number : row.id;
@@ -53,53 +44,9 @@ const captureMetrics: Metric[] = [
   ['TCP 소켓', captureTotals.tcp], ['TIME_WAIT', captureTotals.timeWait], ['conntrack', captureTotals.conntrack], ['ARP', captureTotals.arp]
 ];
 
-function DataSource({ children }: { children: ReactNode }) {
-  return <footer className="network-card-source mono"><Database size={16} aria-hidden="true"/>{children}</footer>;
-}
-
-function MiniBars({ items, max = Math.max(1, ...items.map(([, value]) => value)) }: { items: readonly Bar[]; max?: number }) {
-  const style: CSSProperties & { '--bars': number } = { '--bars': items.length };
-  return <div className="network-mini-bars" style={style}>
-    {items.map(([label, value, display], index) => <div key={label} className={tones[index]}>
-      <div><span>{label}</span><b className="mono">{display ?? value}</b></div>
-      <div className="bar" aria-hidden="true"><i style={{ width: 100 * value / max + '%' }}/></div>
-    </div>)}
-  </div>;
-}
-
-function EvidenceHome({ setTab, legacy, sockets }: { setTab: TabLink; legacy: boolean; sockets: DemoNetworkSocket[] }) {
-  const established = sockets.length;
-  const listen = legacy ? 0 : captureTotals.tcp - established;
-  return <div className="network-evidence-grid">
-    <section className="panel">
-      <PanelHead title="Evidence Explorer" sub={legacy ? 'K-024' : 'memory-net-lab'}/>
-      <div className="network-explorer">
-        {explorer.map(([id, label, Icon]) => <a key={id} href={setTab(id)}>
-          <Icon size={17} aria-hidden="true"/>{label}<ChevronRight size={15} aria-hidden="true"/>
-        </a>)}
-      </div>
-      <DataSource>{legacy ? 'K-024' : 'memory-net-lab'}</DataSource>
-    </section>
-    <section className="panel">
-      <PanelHead title="TCP State Distribution" sub={legacy ? 'K-024' : 'api-usage-lab'}/>
-      <div className="network-detail">
-        <h3>TCP 상태</h3><p className="mono">{established + listen} sockets</p>
-        <div className="network-state-bars">
-          <MiniBars items={[[ 'ESTABLISHED', established ], [ 'LISTEN', listen ]]} max={Math.max(1, established + listen)}/>
-        </div>
-        <Facts items={[[ '수집 노드', legacy ? 'K-024' : 'memory-net-lab' ]]}/>
-        <div className="network-detail-actions">
-          <a className="btn" href={href('indicators', { view: legacy ? undefined : 'local' })}>이 덤프의 지표 보기</a>
-          <a className="btn primary" href={setTab('sockets')}>소켓 레코드 열기</a>
-        </div>
-      </div>
-    </section>
-  </div>;
-}
-
 function socketCategory(kind: Exclude<SocketCategory, 'tcp'>, selected: DemoNetworkSocket | undefined, setTab: TabLink):
   Omit<RecordModel<DemoNetworkSocket>, 'title' | 'metrics'> {
-  const evidence = { title: 'Evidence', href: setTab('evidence') };
+  const evidence = { title: '근거 소스', href: setTab('evidence') };
   const endpoints: Fact[] = selected ? [['로컬 주소', selected.local], ['상대 주소', selected.peer]] : [];
 
   if (kind === 'time-wait') return {
@@ -175,7 +122,7 @@ function socketView(tab: 'sockets' | 'queues', kind: SocketCategory, items: Demo
 
 function labViews(setTab: TabLink) {
   const totals = captureTotals;
-  const evidence = { title: 'Evidence', href: setTab('evidence') };
+  const evidence = { title: '근거 소스', href: setTab('evidence') };
   return {
     arp: (selected: (typeof arpSamples)[number] | undefined): RecordModel<(typeof arpSamples)[number]> => ({
       title: 'ARP Neighbors', source: 'memory-net-lab / kernel_arp_neighbors', detailTitle: 'Neighbor Detail',
@@ -276,13 +223,19 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
   const kind = categories.find(([id]) => id === params.kind)?.[0] || 'tcp';
   const setTab: TabLink = (tab, extras) => link({ tab, kind: undefined, selected: undefined, p: undefined, ...extras });
   const commonMetrics: Metric[] = legacy ? [['TCP 소켓', sockets.length], ['ARP', otherEvidence.filter(row => row.tab === 'arp').length]] : captureMetrics;
-  const heading = <Title end={<nav className="tabs network-tabs" aria-label="Evidence 분석 탭">
+  const heading = <Title end={<nav className="tabs network-tabs" aria-label="근거 소스 탭">
     {tabs.map(([id, label]) => <a key={id} className={tab === id ? 'active' : undefined} href={setTab(id)}
       aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
-  </nav>}>{tab === 'evidence' ? 'Evidence' : 'Network'}</Title>;
-  if (tab === 'evidence') return <>{heading}<Metrics items={commonMetrics}/>
-    <EvidenceHome setTab={setTab} legacy={legacy} sockets={sockets}/>
-  </>;
+  </nav>}>{tab === 'evidence' ? '근거 소스' : 'Network'}</Title>;
+  if (tab === 'evidence') {
+    const tcpCount = legacy ? sockets.length : captureTotals.tcp;
+    const source = legacy ? 'K-024' : 'memory-net-lab';
+    return <>{heading}<Metrics items={commonMetrics}/>
+      <NetworkEvidenceOverview source={source} stateSource={legacy ? source : 'api-usage-lab'} nodes={source}
+        tcpCount={tcpCount} tcpStates={{ ESTABLISHED: sockets.length, LISTEN: Math.max(0, tcpCount - sockets.length) }}
+        sectionLink={setTab} indicatorsLink={href('indicators', { view: legacy ? undefined : 'local' })}/>
+    </>;
+  }
 
   function renderRows<Row extends { id: string }>(items: readonly Row[], buildModel: (selected: Row | undefined, page: number) => RecordModel<Row>) {
     const size = 8;
@@ -311,7 +264,7 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     return renderRows(items, selected => socketView(tab, kind, items, selected, setTab, legacy, hasFilter, link));
   }
   if (legacy) {
-    const title = explorer.find(([id]) => id === tab)?.[1] ?? 'Evidence';
+    const title = evidenceSections.find(([id]) => id === tab)?.[2] ?? '근거 소스';
     const pid = contextFor(params.pid)?.process.pid;
     const items = otherEvidence.filter(row => row.tab === tab &&
       (!params.pid || (pid !== undefined && row.pid === pid)) && (!params.pod || row.pod === params.pod));
@@ -320,7 +273,7 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
       cells: row => [row.name, row.type, row.pod], metrics: [['레코드', items.length]],
       detail: selected && { title: selected.name, sub: selected.id,
         fields: [['관측 유형', selected.type], ['근거 소스', selected.source], ['상세 내용', selected.detail]],
-        action: { title: 'Evidence', href: link({ record: selected.id, selected: selected.id, p: page }) } }
+        action: { title: '근거 소스', href: link({ record: selected.id, selected: selected.id, p: page }) } }
     }));
   }
 

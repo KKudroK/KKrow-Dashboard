@@ -29,13 +29,14 @@ export function Evidence({ id, entry, back }: { id?: string; entry?: EvidenceEnt
 
   const ctx = contextFor(item.pid);
   const isSocket = 'peer' in item;
+  const isFile = !isSocket && item.tab === 'files';
   const fields: Fact[] = isSocket
     ? [['프로토콜', 'TCP'], ['로컬 주소', item.local], ['상대 주소', item.peer], ['소켓 상태', item.state],
       ['수신 / 송신 큐', item.rx + ' B / ' + item.tx + ' B'], ['통신 범위', scopes.find(scope => scope.id === item.scope)?.label]]
-    : [['관측 유형', item.type], ['관측 값', item.name], ['근거 출처', item.source], ['상세 내용', item.detail]];
+    : [['관측 유형', item.type], ['관측 값', item.name], [isFile ? '근거 출처' : '근거 소스', item.source], ['상세 내용', item.detail]];
   if (isSocket && item.fd != null) fields.push(['파일 디스크립터', 'FD ' + item.fd]);
   return <>
-    <Title end={<BackLink to={back}>돌아가기</BackLink>}>{!isSocket && item.tab === 'files' ? 'File Evidence' : 'Network Evidence'}</Title>
+    <Title end={<BackLink to={back}>돌아가기</BackLink>}>{isFile ? 'File Evidence' : '근거 소스'}</Title>
     <section className="panel evidence-panel">
       <PanelHead title={isSocket ? item.peer : item.name} sub={item.id + ' / K-024'}/>
       <div className="pad">

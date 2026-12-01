@@ -6,19 +6,16 @@ import { labSockets } from './networkData';
 import { Evidence } from './Network';
 import IndicatorDetails, {
   EngineBar, formatLookupTime, indicatorContextHref, indicatorEvidence, indicatorFindings,
-  indicatorListValue, indicatorProfile, indicatorReportTime, indicatorTone
+  indicatorProfile, indicatorReportTime, indicatorTone
 } from './IndicatorDetails';
 import { href, Title, Metrics, PanelHead, Facts, Empty, type Fact } from './ui';
 import './Indicators.css';
 
 const eligible = indicators.filter(item => item.eligible);
-const lookupExamples = ['04:12:02', '04:12:18', '04:12:34', '04:12:50'];
-const listNotes: Partial<Record<DemoIndicator['id'], string>> = {
-  hash: 'checkoutd \u00b7 전체 파일', library: 'libpricing.so \u00b7 전체 파일'
-};
+const lookupExamples = ['04:12:02', '04:12:18'];
 const lookupScope: Fact[] = [
-  ['공인 IP', '자동 조회'], ['공개 도메인', '자동 조회'], ['전체 파일 SHA-256', '자동 조회'],
-  ['전체 URL', '로컬 전용'], ['사설 IP / 내부 DNS', '로컬 전용'], ['부분 파일 / Core', '대상 제외']
+  ['공인 IP', '자동 조회'], ['공개 도메인', '허용 목록에 해당하면 조회'],
+  ['URL에서 추출한 호스트', '동일한 IP 또는 도메인 조회 조건 적용'], ['사설 IP / 내부 DNS', '제외']
 ];
 
 type LookupRun = {
@@ -65,7 +62,7 @@ function IndicatorFindings({ item, params }: IndicatorSelection) {
     <h3>발견 위치</h3>
     {indicatorFindings(item).map(finding => <a className="indicators-finding" key={finding.id}
       href={indicatorContextHref(item, params, finding.id)}>
-      <span><b>{finding.pod}</b><small>{finding.id} / {item.type === 'SHA-256' ? finding.name?.split('/').at(-1) : finding.label}</small></span>
+      <span><b>{finding.pod}</b><small>{finding.id} / {finding.label}</small></span>
       <ArrowRight size={16} aria-hidden="true"/>
     </a>)}
   </div>;
@@ -73,18 +70,14 @@ function IndicatorFindings({ item, params }: IndicatorSelection) {
 
 function SelectedIndicator({ item, params, queue }: IndicatorSelection & { queue: DemoLookupQueue }) {
   const profile = indicatorProfile(item);
-  const isHash = item.type === 'SHA-256';
   const pending = queue.pending.includes(item.id);
   const outcomes = pending ? undefined : profile.outcomes;
   const lookup = item.eligible && !pending ? formatLookupTime(queue.checked[item.id]) : '—';
-  const relatedDomain = href('indicators', { ...params, id: 'domain', view: 'detail' });
 
   return <div className="indicators-preview">
     <div className="indicators-preview-title">
       <small>{item.type} / {profile.classification}</small>
-      <p className={'mono' + (isHash ? ' indicators-hash' : '')}>
-        {isHash ? <>{item.value.slice(0, 32)}<wbr/>{item.value.slice(32)}</> : item.value}
-      </p>
+      <p className="mono">{item.value}</p>
     </div>
     <div className="indicators-score">
       <div><small>VirusTotal</small>{outcomes && <small>엔진 {outcomes.reduce((sum, count) => sum + count, 0)}개</small>}</div>
@@ -94,7 +87,6 @@ function SelectedIndicator({ item, params, queue }: IndicatorSelection & { queue
     </div>
     <Facts items={[[ 'VT 마지막 분석', outcomes ? indicatorReportTime : '—' ], [ '자동 조회 시각', lookup ]]}/>
     <IndicatorFindings item={item} params={params}/>
-    {!item.eligible && <a className="btn indicators-domain-button" href={relatedDomain}>도메인 결과 보기</a>}
   </div>;
 }
 
@@ -104,7 +96,7 @@ function Overview({ params, queue, item, list }: DemoLookupProps & { item?: Demo
   const heading = queue.pending.length ? <span className="blue" role="status">자동 조회 중</span>
     : <a className="btn" href={href('indicators', { ...params, view: 'queue' })}>조회 현황</a>;
 
-  return <div className="indicators-screen">
+  return <div className="indicators-screen indicators-dashboard">
     <Title end={heading}>Indicators</Title>
     <Metrics items={[
       ['고유 지표', indicators.length], ['자동 조회 대상', eligible.length], ['조회 완료', ready + ' / ' + eligible.length],
@@ -125,7 +117,7 @@ function Overview({ params, queue, item, list }: DemoLookupProps & { item?: Demo
             return <a className="indicators-row indicators-select" key={indicator.id} aria-current={indicator === item ? 'true' : undefined}
               href={href('indicators', { ...params, id: indicator.id })}>
               <small className="mono">{indicator.type}</small>
-              <span><b className="mono">{indicatorListValue(indicator)}</b><small>{listNotes[indicator.id] || indicator.note.replace(' / ', ' \u00b7 ')}</small></span>
+              <span><b className="mono">{indicator.value}</b><small>{indicator.note}</small></span>
               <span className="indicators-row-status">{(indicator.hits ?? 0) > 0 && !queue.pending.includes(indicator.id) && <i className="dot amber" aria-hidden="true"/>}{summary}</span>
               <span className="mono">{new Set(indicatorFindings(indicator).map(record => record.pod)).size}</span>
               <ArrowRight size={16} aria-hidden="true"/>
@@ -133,7 +125,7 @@ function Overview({ params, queue, item, list }: DemoLookupProps & { item?: Demo
           })}
           {!list.length && <Empty>조건에 맞는 지표가 없습니다.</Empty>}
         </div>
-        <footer className="indicators-footer"><small>관측 출처</small><span>{'소켓 / HTTP \u00b7 TLS / 복원 파일'}</span></footer>
+        <footer className="indicators-footer"><small>관측 출처</small><span>소켓 / HTTP / TLS</span></footer>
       </section>
       <section className="panel">
         <PanelHead title="선택한 지표" end={item && !queue.pending.length &&
@@ -151,7 +143,7 @@ function LookupQueue({ params, queue }: DemoLookupProps) {
   const latest = eligible.map(item => queue.checked[item.id]).filter(Boolean).sort().at(-1);
   const lastLookup = latest ? latest.slice(5, 10).replace('-', '.') + ' ' + latest.slice(11, 19) + ' UTC'
     : ready.length ? '11.24 ' + lookupExamples[ready.length - 1] + ' UTC' : '—';
-  return <div className="indicators-screen">
+  return <div className="indicators-screen indicators-dashboard">
     <Title end={<a className="btn" href={href('indicators', { ...params, view: undefined })}>Indicators로 돌아가기</a>}>조회 현황</Title>
     <Metrics items={[[ '자동 조회 대상', eligible.length ], [ '보고서 수신', ready.length - noReport ], [ '보고서 없음', noReport ], [ '조회 대기', remaining ]]}/>
     <div className="indicators-grid indicators-queue-grid">
@@ -166,7 +158,7 @@ function LookupQueue({ params, queue }: DemoLookupProps) {
             return <a className="indicators-row indicators-select indicators-queue-row" key={item.id}
               href={href('indicators', { ...params, id: item.id, view: 'detail' })}>
               <small className="mono">{pending ? '—' : time}</small>
-              <span><b className="mono">{indicatorListValue(item)}</b><small>{item.type}</small></span>
+              <span><b className="mono">{item.value}</b><small>{item.type}</small></span>
               <span>{pending ? status : indicatorProfile(item).outcomes ? '보고서 수신' : '보고서 없음'}</span>
               <ArrowRight size={16} aria-hidden="true"/>
             </a>;
@@ -179,7 +171,6 @@ function LookupQueue({ params, queue }: DemoLookupProps) {
       <section className="panel">
         <PanelHead title="조회 범위"/>
         <div className="indicators-preview"><h3>VirusTotal</h3><Facts items={lookupScope}/></div>
-        <footer className="indicators-footer"><small>파일 전송</small><span>해시만 조회</span></footer>
       </section>
     </div>
   </div>;

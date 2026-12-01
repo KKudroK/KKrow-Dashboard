@@ -18,16 +18,15 @@ rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard 
 | --- | --- | --- |
 | IP | GET https://www.virustotal.com/api/v3/ip_addresses/{ip} | 전역에서 라우팅 가능한 공인 IP |
 | 도메인 | GET https://www.virustotal.com/api/v3/domains/{domain} | 공개가 확인되어 Worker 허용 목록에 정확한 호스트명이 지정된 도메인 |
-| 파일 해시 | GET https://www.virustotal.com/api/v3/files/{sha256} | 복구한 전체 파일의 64자리 SHA-256과 완전한 해시 범위 |
-| 전체 URL | 전체 URL 조회 없음 | 원본 URL은 로컬 근거로 보존한다. 절대 HTTP 또는 HTTPS URL에서 호스트를 별도 도메인 또는 IP 지표로 추출한 뒤 같은 로컬 필터를 적용한다. |
+| URL에서 추출한 호스트 | IP 또는 도메인 경로 | 절대 HTTP 또는 HTTPS URL에서 호스트만 분리해 위 조건을 적용한다. 원본 URL은 조회 대상으로 표시하지 않는다. |
 
-Worker는 각 요청에 x-apikey 헤더를 사용한다. 사설 IP, 루프백, 링크 로컬 주소, 내부 DNS 이름, 부분 파일 해시, Core 바이트와 원본 파일은 보내지 않는다. 조회 대상에는 민감한 정보가 들어 있지 않아야 한다. VirusTotal은 API로 조회한 IoC도 데이터셋에 추가할 수 있다고 안내한다.
+Worker는 각 요청에 x-apikey 헤더를 사용한다. 사설 IP, 루프백, 링크 로컬 주소, 내부 DNS 이름, 파일 해시는 조회하지 않는다. 조회 대상에는 민감한 정보가 들어 있지 않아야 한다. VirusTotal은 API로 조회한 IoC도 데이터셋에 추가할 수 있다고 안내한다.
 
 허용 목록이 비어 있으면 모든 도메인을 로컬에 보존한다. Worker의 allow-domain 또는 PowerShell의 AllowDomain에는 공개가 확인된 전체 호스트명을 넣는다. 하위 도메인은 개별로 지정한다. ExcludeDomain에 지정된 내부 도메인과 하위 도메인의 제외 규칙이 허용 목록보다 우선한다.
 
 VirusTotal에는 [URL 보고서 조회 경로](https://docs.virustotal.com/reference/url-info)도 있지만 현재 설계에서는 사용하지 않는다. 전체 URL의 경로와 쿼리에 사건 정보가 들어갈 수 있기 때문이다. 공용 API 키는 비상업 용도에만 사용할 수 있으므로 배포 형태에 맞는 이용 조건도 확인해야 한다.
 
-공식 문서: [IP 보고서](https://docs.virustotal.com/reference/ip-info), [도메인 보고서](https://docs.virustotal.com/reference/domain-info), [파일 보고서](https://docs.virustotal.com/reference/file-info), [IoC 조회 시 데이터셋 포함 안내](https://docs.virustotal.com/reference/ip-info).
+공식 문서: [IP 보고서](https://docs.virustotal.com/reference/ip-info), [도메인 보고서](https://docs.virustotal.com/reference/domain-info), [IoC 조회 시 데이터셋 포함 안내](https://docs.virustotal.com/reference/ip-info).
 
 ## 외부 응답과 작업 상태
 

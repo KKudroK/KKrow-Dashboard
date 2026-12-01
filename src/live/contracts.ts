@@ -107,6 +107,31 @@ export type FunctionDetail = (CaseRef & { id: string; target_id: string; name: s
 );
 
 export type NetworkKind = 'socket' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation';
+export interface PodDiffPod {
+  pod_uid: string;
+  pod_name: string | null;
+  pod_namespace: string | null;
+  node_name: string;
+  state: string;
+  workload_stem: string | null;
+  network_count: number;
+  network_kinds: Record<string, number>;
+}
+export interface PodDiffPair {
+  workload_stem: string;
+  baseline: Pick<PodDiffPod, 'pod_uid' | 'pod_name' | 'pod_namespace' | 'node_name' | 'state'>;
+  target: Pick<PodDiffPod, 'pod_uid' | 'pod_name' | 'pod_namespace' | 'node_name' | 'state'>;
+  baseline_only: number;
+  target_only: number;
+  network_diffs: { side: 'left_only' | 'right_only'; kind: string; summary: string }[];
+}
+export interface PodDiffData extends CaseRef {
+  available: boolean;
+  mode: 'unavailable' | 'auto_replicas' | 'explicit';
+  pods: PodDiffPod[];
+  pairs: PodDiffPair[];
+  unmatched_groups?: string[];
+}
 export type NetworkScope = 'loop' | 'cluster' | 'external_candidate' | 'unknown';
 export type NetworkPeerServiceKind = 'kubernetes_api' | 'node_host_service';
 export interface NetworkPeerService {
@@ -180,13 +205,21 @@ export interface SocketDistribution {
   scopes: Record<NetworkScope, number>;
 }
 
+export interface ExternalCandidates {
+  ip_count: number;
+  socket_count: number;
+  conntrack_count: number;
+}
+
 export type NetworkSummary = CaseRef & {
   counts: Record<NetworkKind, number>;
   tcp_socket_count?: number;
+  tcp_states?: Record<string, number>;
   socket_peer_count: number;
   socket_scopes?: Record<NetworkScope, number>;
   socket_groups: Record<SocketGroup, number>;
   socket_pods?: SocketDistribution[];
+  external_candidates?: ExternalCandidates;
 };
 
 export type LookupStatus = 'not_started' | 'pending' | 'running' | 'completed' | 'retry_wait' |
@@ -194,7 +227,7 @@ export type LookupStatus = 'not_started' | 'pending' | 'running' | 'completed' |
 
 export interface Indicator {
   id: string;
-  kind: 'ip' | 'domain' | 'sha256' | 'url';
+  kind: 'ip' | 'domain';
   value: string;
   status: LookupStatus;
   report_status: 'found' | 'no_report' | null;
@@ -225,9 +258,6 @@ export interface IndicatorDetail extends CaseRef, Indicator {
     pod_uid: string | null;
     host_pid: number | null;
     file_path: string | null;
-    hash_coverage?: string | null;
-    recovered_bytes?: number | null;
-    size_bytes?: number | null;
   }[];
 }
 

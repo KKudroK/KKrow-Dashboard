@@ -81,6 +81,9 @@ impl Store {
                  VALUES (?1,?2,?3,?4,?5,(SELECT id FROM indicators WHERE kind=?3 AND value=?6),?7,?8,?9,?10)"
             )?;
             for row in rows {
+                if !matches!(row.indicator_kind.as_str(), "ip" | "domain") {
+                    continue;
+                }
                 let c = policy::classify(row, scope);
                 indicator.execute(params![c.kind, c.value])?;
                 evidence.execute(params![
@@ -331,12 +334,18 @@ mod tests {
             case: "case-a".into(),
             run: "run".into(),
         };
-        let candidates = [
+        let mut candidates = vec![
             candidate(1, "1.1.1.1"),
             candidate(2, "1.1.1.1"),
             candidate(3, "10.0.0.1"),
             candidate(4, "8.8.8.8"),
         ];
+        let mut file_hash = candidate(5, &"a".repeat(64));
+        file_hash.indicator_kind = "sha256".into();
+        candidates.push(file_hash);
+        let mut url = candidate(6, "https://example.com/path");
+        url.indicator_kind = "url".into();
+        candidates.push(url);
         let scope = policy::LookupScope {
             cluster_cidrs: &[],
             approved_domains: &[],
@@ -344,6 +353,10 @@ mod tests {
         };
         assert_eq!(store.seed(&candidates, &scope)?, 2);
         assert_eq!(store.seed(&candidates, &scope)?, 2);
+        assert_eq!(store.db.query_row(
+            "SELECT COUNT(*) FROM evidence_links WHERE kind NOT IN ('ip','domain')",
+            [], |r| r.get::<_, i64>(0)
+        )?, 0);
         assert_eq!(
             store
                 .db

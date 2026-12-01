@@ -160,8 +160,8 @@ export const otherEvidence: DemoEvidence[] = [
 ];
 
 export type DemoIndicator = {
-  id: 'domain' | 'hash' | 'ip' | 'library' | 'url';
-  type: 'DOMAIN' | 'SHA-256' | 'IP' | 'URL';
+  id: 'domain' | 'ip';
+  type: 'DOMAIN' | 'IP';
   value: string;
   note: string;
   result: string;
@@ -174,11 +174,8 @@ const indicatorSocket = sockets.find(socket => socket.ip === '1.1.1.1');
 if (!indicatorSocket) throw new Error('Missing demo socket for the IP indicator.');
 
 export const indicators: DemoIndicator[] = [
-  { id: 'domain', type: 'DOMAIN', value: 'one.one.one.one', note: 'TLS SNI / HTTP Host', result: '탐지 0건', hits: 0, eligible: true, refs: ['TLS-001','HTTP-002'] },
-  { id: 'hash', type: 'SHA-256', value: '7e91c3b0482da53c91f747b26ac92e7c99d56c2ea73ba4d57fc191c936aba541', note: 'checkoutd / 실행 파일', result: '악성 3, 의심 1', hits: 3, eligible: true, refs: ['FILE-001'] },
-  { id: 'ip', type: 'IP', value: '1.1.1.1', note: 'TCP 소켓 / conntrack', result: '탐지 0건', hits: 0, eligible: true, refs: [indicatorSocket.id] },
-  { id: 'library', type: 'SHA-256', value: 'b81f102a791604d2e084cb3a08c8bc4fde4824113acc7b782bb1e2768e358a61', note: 'libpricing.so / 공유 라이브러리', result: '보고서 없음', eligible: true, refs: ['FILE-002'] },
-  { id: 'url', type: 'URL', value: 'https://one.one.one.one/status', note: 'HTTP 요청 버퍼', result: '로컬 전용', eligible: false, refs: ['URL-003'] }
+  { id: 'domain', type: 'DOMAIN', value: 'one.one.one.one', note: 'TLS SNI / HTTP Host', result: '탐지 0건', hits: 0, eligible: true, refs: ['TLS-001', 'HTTP-002', 'URL-003'] },
+  { id: 'ip', type: 'IP', value: '1.1.1.1', note: 'TCP 소켓 / conntrack', result: '탐지 0건', hits: 0, eligible: true, refs: [indicatorSocket.id] }
 ];
 
 export function evidenceById(id?: string): DemoEvidence | DemoSocket | undefined {

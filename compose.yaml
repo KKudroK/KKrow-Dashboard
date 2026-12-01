@@ -1,0 +1,36 @@
+services:
+  dashboard:
+    image: kkudrok/dashboard:local
+    build:
+      context: .
+      ssh:
+        - default
+    init: true
+    command:
+      - rrudrok-dashboard
+      - --case-dir
+      - /case
+      - --case-id
+      - "${CASE_ID:-case}"
+      - --ioc-db
+      - /state/ioc.db
+      - --gui-dir
+      - /opt/dashboard/dist
+      - --bind
+      - 0.0.0.0
+      - --port
+      - "8765"
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8765}:8765"
+    volumes:
+      - type: bind
+        source: ${CASE_DIR:?Set CASE_DIR to the rrudrok analysis result directory}
+        target: /case
+        read_only: true
+      - type: volume
+        source: dashboard-state
+        target: /state
+    restart: unless-stopped
+
+volumes:
+  dashboard-state:

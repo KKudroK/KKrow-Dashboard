@@ -57,7 +57,7 @@ function Sidebar({ current }: { current: string }) {
 
 function DemoView({ page, params, screen }: { page: string; params: UrlParams; screen: Screen }) {
   const queue = useLookupQueue();
-  const View = (page === 'network' || page === 'files') && params.indicator ? IndicatorContext : screen.view;
+  const View = page === 'network' && params.indicator ? IndicatorContext : screen.view;
   return <View params={params} queue={queue}/>;
 }
 

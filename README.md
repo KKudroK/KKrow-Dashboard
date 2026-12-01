@@ -35,6 +35,36 @@ $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 
 프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm dev를 사용하면 Vite가 조회 요청을 전달합니다.
 
+### Docker로 실행
+
+Docker Desktop을 실행하고, Docker 빌드에 사용할 SSH 에이전트에 비공개 rrudrok 저장소를 읽을 수 있는 GitHub 키를 등록합니다. 빌드 과정에서 고정된 rrudrok 커밋을 가져옵니다. SSH 키는 빌드에만 전달되고 최종 이미지에는 복사되지 않습니다.
+
+PowerShell에서 분석 결과 폴더를 지정한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다. 폴더에는 analysis.db와 동반 근거가 있어야 합니다.
+
+~~~powershell
+$env:CASE_DIR = (Resolve-Path -LiteralPath 'N:\GUI\output\RS04-S1\analysis').Path
+$env:CASE_ID = 'RS04-S1'
+docker compose up --build -d
+~~~
+
+[대시보드 주소](http://127.0.0.1:8765/)에서 엽니다. 포트를 바꾸려면 실행 전에 DASHBOARD_PORT 환경 변수를 설정합니다. 상태와 로그는 다음 명령으로 확인합니다.
+
+~~~powershell
+docker compose ps
+docker compose logs -f dashboard
+~~~
+
+Compose는 호스트의 127.0.0.1에만 포트를 공개합니다. 컨테이너 안에서는 React 정적 파일과 Dashboard API가 같은 주소를 쓰고, 별도 IoC Worker 실행 파일은 API가 키 등록 시 시작합니다. 사건 결과 폴더는 읽기 전용으로 마운트됩니다. Worker의 ioc.db, 요청 한도 DB, 등록한 VirusTotal 키는 dashboard-state 볼륨에 저장되어 컨테이너를 다시 만들 때도 유지됩니다. 기존 사건 폴더의 ioc.db를 자동으로 가져오지는 않습니다.
+
+컨테이너 안에서 사건 폴더 이름은 case로 보이므로 CASE_ID로 화면에 표시할 사건 이름을 지정합니다. 한 Compose 프로젝트에는 한 사건 결과를 연결하고, 다른 사건을 열 때는 별도의 Compose 프로젝트 이름과 상태 볼륨을 사용합니다.
+
+~~~powershell
+docker compose -p rs04-s1 up --build -d
+docker compose -p rs04-s1 down
+~~~
+
+Docker 엔진이 실행되지 않거나 SSH 키로 rrudrok에 접근할 수 없으면 이미지를 빌드할 수 없습니다. 인터넷 연결은 첫 빌드의 기본 이미지, 패키지, 비공개 Git 의존성 다운로드에도 필요합니다.
+
 Linux에서는 Node.js, pnpm, Rust와 rrudrok 저장소 접근 권한을 준비한 뒤 아래처럼 실행합니다. 이 스크립트는 GUI와 Dashboard, IoC Worker를 빌드하고 결과 폴더를 엽니다. Indicators에서 API 키를 등록하면 다음 실행부터 같은 Linux 사용자 계정에서 자동으로 읽습니다.
 
 ~~~bash
@@ -67,7 +97,7 @@ bash ./Start-Dashboard.sh /path/to/analysis --port 8765
 
 ### Indicators
 
-1. **관측 지표**에서 유형과 상태로 IP, 도메인, SHA-256, URL 후보를 좁힌 뒤 지표를 선택하면 오른쪽에 미리보기가 열립니다.
+1. **관측 지표**에서 유형과 상태로 IP와 도메인 후보를 좁힌 뒤 지표를 선택하면 오른쪽에 미리보기가 열립니다. URL에서 확인된 공개 호스트는 IP나 도메인 후보로 합칩니다.
 2. **지표 상세**의 **발견 위치**에서 저장된 노드, Pod UID, PID 또는 파일 경로를 확인합니다. 소켓이나 세션 링크가 표시되면 **Network**의 원본 근거로 이동합니다.
 3. **조회 현황**에서 Worker 작업 상태를 확인합니다. 저장된 평판 보고서와 조회 시각은 **지표 상세**에 표시됩니다.
 

@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-const KINDS: &[&str] = &["ip", "domain", "sha256", "url"];
+const KINDS: &[&str] = &["ip", "domain"];
 const STATUSES: &[&str] = &[
     "not_started",
     "pending",
@@ -49,11 +49,7 @@ pub fn worker_available(c: &Catalog) -> anyhow::Result<bool> {
 }
 
 fn candidate_rows(c: &Catalog, kind: Option<&str>) -> anyhow::Result<Vec<IndicatorCandidate>> {
-    let mut rows = rrudrok_ioc_candidates::read(&c.reader, kind)?;
-    rows.retain(|row| {
-        row.indicator_kind != "sha256" || rrudrok_ioc_candidates::is_complete_file_hash(row)
-    });
-    Ok(rows)
+    rrudrok_ioc_candidates::read(&c.reader, kind)
 }
 
 fn key(kind: &str, value: &str) -> String {
@@ -109,6 +105,9 @@ fn cached(c: &Catalog, db: Option<&Connection>) -> anyhow::Result<HashMap<String
     let mut cache = HashMap::new();
     while let Some(r) = rows.next()? {
         let kind: String = r.get(0)?;
+        if !KINDS.contains(&kind.as_str()) {
+            continue;
+        }
         let value: String = r.get(1)?;
         let lookup: String = r.get(2)?;
         let report: Option<String> = r.get(3)?;
@@ -162,7 +161,8 @@ fn activity(c: &Catalog, f: &Filters, db: Option<&Connection>) -> ApiResult {
     while let Some(r) = rows.next()? {
         let kind: String = r.get(1)?;
         let status: String = r.get(3)?;
-        if f.kind.as_ref().is_some_and(|v| v != &kind)
+        if !KINDS.contains(&kind.as_str())
+            || f.kind.as_ref().is_some_and(|v| v != &kind)
             || f.status.as_ref().is_some_and(|v| v != &status)
         {
             continue;
@@ -187,11 +187,14 @@ fn lookup_totals(c: &Catalog, db: &Connection, cache: &HashMap<String, Value>) -
     let mut rows = stmt.query([c.config.case_id(), &c.run_id])?;
     let (mut targets, mut completed, mut found, mut no_report, mut waiting) = (0, 0, 0, 0, 0);
     while let Some(row) = rows.next()? {
+        let kind: String = row.get(0)?;
+        if !KINDS.contains(&kind.as_str()) {
+            continue;
+        }
         targets += 1;
         let status: String = row.get(2)?;
         if status == "completed" {
             completed += 1;
-            let kind: String = row.get(0)?;
             let value: String = row.get(1)?;
             match cache.get(&key(&kind, &value)).and_then(|r| r["report_status"].as_str()) {
                 Some("found") => found += 1,
@@ -232,7 +235,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         }
         let key = key(&kind, &value);
         let mut row = cache.get(&key).cloned().unwrap_or_else(|| json!({
-            "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },
+            "lookup_status": "not_started",
             "report_status": null, "stats": null, "vt_analyzed_at": null, "looked_up_at": null
         }));
         if detail.is_none() {
@@ -259,8 +262,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
                 json!({
                     "id": r.indicator_evidence_id, "kind": kind, "source_record_id": source_id,
                     "network_evidence_id": link, "node_name": r.node_name, "pod_uid": r.pod_uid,
-                    "host_pid": r.host_pid, "file_path": r.file_path, "hash_coverage": r.hash_coverage,
-                    "recovered_bytes": r.recovered_bytes, "size_bytes": r.size_bytes
+                    "host_pid": r.host_pid, "file_path": r.file_path
                 })
             }).collect::<Vec<_>>());
             return Ok(row);

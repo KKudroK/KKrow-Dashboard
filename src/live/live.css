@@ -2,11 +2,45 @@
 .live-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 .live-filter { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted) }
 .live-filter select { padding: 6px 8px; max-width: 220px; color: var(--fg) }
-.workload-screen.live-screen .work-grid { min-height: 0 }
+.app:has(> .workspace > main > .workload-screen.live-screen) {
+  display: flex;
+  flex-direction: column;
+  height: var(--layout-dynamic-height);
+  min-height: 0;
+  overflow: clip;
+}
+.workspace:has(> main > .workload-screen.live-screen),
+main:has(> .workload-screen.live-screen),
+.workload-screen.live-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.workspace:has(> main > .workload-screen.live-screen) > .topbar,
+.workload-screen.live-screen > :is(.page-title, .metrics) { flex: none }
+main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
+.workload-screen.live-screen .work-grid {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.workload-screen.live-screen .work-grid > .panel { min-height: 0 }
+.workload-screen.live-screen .work-grid > .panel > :is(.panel-head, .trail, .pager) { flex: none }
+.workload-screen.live-screen .graph-scroll { flex: 1 1 0; min-height: 0; overflow: clip }
+.workload-screen .live-workload-graph { height: 100%; min-width: 0; grid-template-rows: minmax(0, 1fr) }
+.live-workload-graph > :not(canvas), .live-workload-graph .node-column {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workload-screen .live-workload-graph .column-label { flex: none }
 .workload-screen .live-workload-graph .node-list {
   --workload-scroll-track: #202831;
   --workload-scroll-thumb: #5f7790;
   overflow-y: auto;
+  min-height: 0;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
 }
@@ -32,6 +66,12 @@
     }
   }
 }
+.workload-screen.live-screen .inspector .detail-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.workload-screen.live-screen .inspector .detail-body > * { flex-shrink: 0 }
 .workload-screen.live-screen .inspector .facts { margin: 16px 0 0 }
 .live-filter-control {
   --blue: #399dff;
@@ -79,31 +119,54 @@
 .live-filter-options button:hover { background: #323c48 }
 .live-filter-options button[aria-pressed="true"] { border-color: #3975ae; background: #213c5d }
 .live-filter-options button svg { flex: none; color: var(--blue) }
+.live-filter-menu.muted-selection .live-filter-trigger {
+  color: var(--muted);
+  background: #242a30;
+  border-color: #68747f;
+}
+.live-filter-options button.muted-option { background: #242a30; color: var(--muted) }
+.live-filter-options button.muted-option:hover,
+.live-filter-options button.muted-option[aria-pressed="true"] {
+  background: #2b323a;
+  border-color: #68747f;
+}
+.live-filter-options button.muted-option svg { color: var(--muted) }
+.live-filter-options button.muted-start { margin-top: 4px; border-top-color: #444d56 }
+.live-filter-empty { padding: 8px 9px; color: var(--muted); font-size: 12px }
 @media (max-width: 512px) {
   .live-filter-trigger { padding-inline: 8px }
 }
-@media (min-width: 736.8px) {
-  .workload-screen.live-screen .work-grid {
-    block-size: max(320px, calc(var(--layout-dynamic-height) - 264px));
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .workload-screen.live-screen .graph-scroll { min-height: 0; overflow-y: hidden }
-  .workload-screen.live-screen .live-workload-graph { height: 100%; grid-template-rows: minmax(0, 1fr) }
-  .workload-screen .live-workload-graph > :not(canvas), .workload-screen .live-workload-graph .node-column {
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .workload-screen .live-workload-graph .node-list { min-height: 0 }
-  .workload-screen .live-workload-graph .column-label,
-  .workload-screen.live-screen .graph-panel > .trail,
-  .workload-screen.live-screen .graph-panel > .pager,
-  .workload-screen.live-screen .inspector .detail-body > :not(.facts) { flex: none }
-  .workload-screen.live-screen .inspector .detail-body { min-height: 0 }
-  .workload-screen.live-screen .inspector .facts { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain }
-}
 @media (max-width: 736px) {
-  .workload-screen .live-workload-graph .node-list { max-height: clamp(180px, calc(var(--layout-dynamic-height) * .4), 340px) }
+  .workload-screen.live-screen .work-grid { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) }
+  .workload-screen.live-screen .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .workload-screen.live-screen .graph.live-workload-graph {
+    gap: clamp(8px, 2.5vw, 22px);
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 736px), (max-height: 640px) {
+  main:has(> .workload-screen.live-screen) { padding-block: clamp(8px, 2dvh, 16px) }
+  .workload-screen.live-screen .page-title { min-height: 0; margin-bottom: 8px }
+  .workload-screen.live-screen .metrics { margin-bottom: 10px }
+  .workload-screen.live-screen .metric { min-height: 44px }
+  .workload-screen.live-screen .work-grid { gap: 10px }
+  .workload-screen.live-screen .panel-head { min-height: 40px; padding-block: 8px }
+  .workload-screen.live-screen .graph.live-workload-graph { padding-block: 10px }
+  .workload-screen.live-screen .live-workload-graph .column-label { margin-bottom: 8px }
+  .workload-screen.live-screen .graph-panel > :is(.trail, .pager) { min-height: 34px; padding-block: 5px }
+  .workload-screen.live-screen .inspector .detail-body { padding-block: 10px }
+}
+@media (max-width: 512px) and (max-height: 640px) {
+  .workload-screen.live-screen .metric { flex-direction: row; align-items: center; gap: 5px; padding: 6px 8px }
+  .workload-screen.live-screen .graph-panel > .panel-head { flex-wrap: nowrap; gap: 8px; padding-inline: 12px }
+  .workload-screen.live-screen .graph-panel > .panel-head small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .workload-screen.live-screen .graph-panel .live-filter-control { flex: none }
+  .workload-screen.live-screen .graph-panel .live-filter-trigger span { max-width: 95px }
+  .workload-screen.live-screen .work-grid { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) }
 }
 .workload-screen .graph.live-workload-graph {
   position: relative;
@@ -136,7 +199,7 @@
 .workload-screen .workload-identity { display: grid; gap: 3px }
 .workload-screen .workload-identity small { color: var(--muted); font-size: 11px }
 .workload-screen.live-screen .trail > span { min-width: 0; overflow-wrap: anywhere }
-.live-field { font: 13px/1.6 ui-monospace, monospace; overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
+.live-field { font: 13px/1.6 var(--font-family); overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
 .live-field { max-height: 240px }
 @media (max-width: 680px) {
   .live-screen .work-grid, .live-screen .ioc-grid, .live-screen .code-grid { grid-template-columns: minmax(0, 1fr) }

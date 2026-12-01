@@ -92,11 +92,6 @@ pub fn classify(row: &IndicatorCandidate, scope: &LookupScope<'_>) -> Candidate 
             Some(value) => (value, Some("domain_not_approved")),
             _ => (raw.into(), Some("non_public_domain")),
         },
-        "sha256" => (
-            raw.to_ascii_lowercase(),
-            (!rrudrok_ioc_candidates::is_complete_file_hash(row)).then_some("incomplete_file_hash"),
-        ),
-        "url" => (raw.into(), Some("url_local_only")),
         _ => (raw.into(), Some("unsupported_indicator")),
     };
     Candidate {

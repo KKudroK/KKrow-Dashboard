@@ -3,6 +3,8 @@ use crate::{
     repository::{all, find_process, id, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
+use ipnet::IpNet;
+use rrudrok_storage::diff::{diff_from_profiles, DiffOptions, PodDiffPair, PodDiffProfile};
 use rrudrok_storage::reader::{DbCapabilities, NetView, ProcessView, SocketView};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -24,11 +26,18 @@ const KINDS: &[&str] = &[
 ];
 const SCOPES: &[&str] = &["loop", "cluster", "external_candidate", "unknown"];
 const SOCKET_GROUPS: &[&str] = &["unix", "netlink", "tcp_listen", "no_peer"];
+// Stable Linux netfilter connection status bits.
+const IPS_DST_NAT: i64 = 1 << 5;
+const IPS_DST_NAT_DONE: i64 = 1 << 8;
 const QUEUE_FIELDS: [&str; 3] = [
     "receive_unread_bytes",
     "send_not_sent_bytes",
     "send_unacknowledged_bytes",
 ];
+
+fn trusted_pod_ip(ip: IpAddr, cluster_cidr: &[IpNet]) -> bool {
+    cluster_cidr.is_empty() || cluster_cidr.iter().any(|cidr| cidr.contains(&ip))
+}
 
 pub fn evidence_id(kind: &str, node: Option<&str>, key: impl serde::Serialize) -> String {
     id(kind, (node, key))
@@ -157,6 +166,7 @@ impl<'a, 'config> Network<'a, 'config> {
             .iter()
             .filter_map(|p| p.pod_ip.as_deref()?.parse::<IpAddr>().ok())
             .map(|ip| ip.to_canonical())
+            .filter(|ip| trusted_pod_ip(*ip, &catalog.config.cluster_cidr))
             .collect();
         Ok(Self {
             catalog,
@@ -212,7 +222,7 @@ impl<'a, 'config> Network<'a, 'config> {
         }
     }
 
-    fn rows(&self, kind: Option<&str>, include_fds: bool) -> Result<(Vec<Value>, Value), ApiError> {
+    fn rows(&self, kind: Option<&str>, include_details: bool) -> Result<(Vec<Value>, Value), ApiError> {
         let c = self.catalog;
         let wants = |category: &str| kind.is_none_or(|k| k == category);
         let mut rows = Vec::new();
@@ -228,7 +238,7 @@ impl<'a, 'config> Network<'a, 'config> {
                 let by_pid = ProcessOwners::index(self.processes);
                 // The receiving side can be on a node outside the current view filters.
                 let receivers = peer_service::Receivers::collect(c, &sockets, &by_pid)?;
-                let fds = if include_fds && !sockets.is_empty() {
+                let fds = if include_details && !sockets.is_empty() {
                     c.file_descriptors()?
                 } else {
                     &[]
@@ -277,7 +287,7 @@ impl<'a, 'config> Network<'a, 'config> {
                         }),
                     );
                     item["owner_process_ids"] = json!(process_ids);
-                    if include_fds {
+                    if include_details {
                         item["owner_labels"] = json!(owners
                             .iter()
                             .map(|p| format!("{} / PID {}", p.comm, p.host_pid))
@@ -353,11 +363,18 @@ impl<'a, 'config> Network<'a, 'config> {
                 );
                 item["local"] = item["observed"]["original_source"].clone();
                 let original_destination = item["observed"]["original_destination"].clone();
-                self.set_peer(
-                    &mut item,
-                    Peer::from_parts(t.orig_dst_ip.as_deref(), t.orig_dst_port),
-                    original_destination,
+                let original_peer = Peer::from_parts(t.orig_dst_ip.as_deref(), t.orig_dst_port);
+                let translated = external_destination_nat_peer(
+                    original_peer,
+                    Peer::from_parts(t.reply_src_ip.as_deref(), t.reply_src_port),
+                    t.status_bits,
+                    |ip| self.scope(ip),
                 );
+                if translated.is_some() {
+                    item["original_peer_id"] = json!(original_peer.map(Peer::id));
+                    item["observed"]["peer_basis"] = json!("destination_nat");
+                }
+                self.set_peer(&mut item, translated.or(original_peer), original_destination);
                 rows.push(item);
             }
             for t in arp_neighbors
@@ -383,18 +400,20 @@ impl<'a, 'config> Network<'a, 'config> {
             }
         }
         if wants("session") {
-            for t in c.reader.sessions(&all())? {
+            let filter = all();
+            let buffers = c.reader.sessions(&filter)?;
+            let requests = c.reader.requests(&filter)?;
+            for t in buffers.into_iter().chain(requests) {
                 let node = &t.node_name;
-                let owners = t
+                let owner = t
                     .process_key
                     .as_deref()
                     .and_then(|key| {
                         self.processes
                             .iter()
                             .find(|p| &p.node_name == node && p.process_key == key)
-                    })
-                    .map(|p| vec![c.process_id(p)])
-                    .unwrap_or_default();
+                    });
+                let owners = owner.map(|p| c.process_id(p)).into_iter().collect::<Vec<_>>();
                 let pods = t.pod_uid.as_deref().into_iter().collect::<Vec<_>>();
                 if !self.matches(node, &pods, &owners) {
                     continue;
@@ -408,7 +427,8 @@ impl<'a, 'config> Network<'a, 'config> {
                     json!({
                         "protocol": t.protocol, "direction": t.direction, "source_kind": t.source_kind,
                         "host_pid": t.host_pid, "fd": t.fd, "byte_length": t.byte_length,
-                        "method_or_status": t.method_or_status, "peer_pod_uid": t.peer_pod_uid
+                        "method_or_status": t.method_or_status, "host_header": t.host_header,
+                        "peer_pod_uid": t.peer_pod_uid, "pod_name": t.pod_name
                     }),
                 );
                 item["local"] = json!(t.local_endpoint);
@@ -418,6 +438,14 @@ impl<'a, 'config> Network<'a, 'config> {
                     json!(t.remote_endpoint),
                 );
                 item["owner_process_ids"] = json!(owners);
+                item["owner_labels"] = json!(owner
+                    .map(|p| format!("{} / PID {}", p.comm, p.host_pid))
+                    .into_iter()
+                    .collect::<Vec<_>>());
+                if include_details {
+                    item["observed"]["preview_utf8"] = json!(t.preview_utf8);
+                    item["observed"]["socket_address"] = json!(t.sock_address);
+                }
                 rows.push(item);
             }
         }
@@ -467,7 +495,8 @@ impl<'a, 'config> Network<'a, 'config> {
                         "paths": conn.candidate_paths, "holders": conn.holders,
                         "facts": conn.facts, "reasons": conn.reasons,
                         "calls": controls.calls.iter().filter(|call| call.connection_id == conn.id)
-                            .map(|call| json!({"id": call.id, "method": call.method, "status": call.status, "grpc_status": call.grpc_status}))
+                            .map(|call| json!({"id": call.id, "method": call.method, "status": call.status,
+                                "grpc_status": call.grpc_status, "exit_code": call.exit_code}))
                             .collect::<Vec<_>>()
                     }),
                 );
@@ -555,6 +584,40 @@ fn public_address(ip: IpAddr) -> bool {
     }
 }
 
+fn external_destination_nat_peer(
+    original: Option<Peer>,
+    reply_source: Option<Peer>,
+    status_bits: Option<i64>,
+    scope: impl Fn(IpAddr) -> &'static str,
+) -> Option<Peer> {
+    let original = original?;
+    let reply_source = reply_source?;
+    let translated = IPS_DST_NAT | IPS_DST_NAT_DONE;
+    (status_bits? & translated == translated
+        && original.ip != reply_source.ip
+        && scope(original.ip) != "external_candidate"
+        && scope(reply_source.ip) == "external_candidate")
+        .then_some(reply_source)
+}
+
+fn external_candidates(rows: &[Value]) -> Value {
+    let mut ips = BTreeSet::new();
+    let mut socket_count = 0;
+    let mut conntrack_count = 0;
+    for row in rows.iter().filter(|row| row["scope"] == "external_candidate") {
+        let Some(address) = row["peer"]["address"].as_str() else {
+            continue;
+        };
+        match row["kind"].as_str() {
+            Some("socket") => socket_count += 1,
+            Some("conntrack") => conntrack_count += 1,
+            _ => continue,
+        }
+        ips.insert(address);
+    }
+    json!({ "ip_count": ips.len(), "socket_count": socket_count, "conntrack_count": conntrack_count })
+}
+
 pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let (rows, features) = Network::new(c, f)?.rows(None, false)?;
     let mut counts: BTreeMap<&str, usize> = KINDS.iter().map(|&kind| (kind, 0)).collect();
@@ -569,6 +632,7 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         SOCKET_GROUPS.iter().map(|&group| (group, 0)).collect();
     let mut pods = BTreeMap::new();
     let mut tcp_socket_count = 0;
+    let mut tcp_states = BTreeMap::new();
     let no_owner = [Value::Null];
     for entry in &rows {
         let kind = entry["kind"].as_str().unwrap();
@@ -576,7 +640,15 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if kind != "socket" {
             continue;
         }
-        tcp_socket_count += usize::from(is_tcp_socket(entry));
+        if is_tcp_socket(entry) {
+            tcp_socket_count += 1;
+            let state = entry["state"]
+                .as_str()
+                .map(str::trim)
+                .filter(|state| !state.is_empty())
+                .unwrap_or("UNKNOWN");
+            *tcp_states.entry(state).or_insert(0usize) += 1;
+        }
         if let Some(group) = entry["socket_group"].as_str() {
             *socket_groups.entry(group).or_default() += 1;
             continue;
@@ -614,10 +686,174 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         )
     });
     Ok(
-        json!({"counts": counts, "features": features, "tcp_socket_count": tcp_socket_count,
+        json!({"counts": counts, "features": features, "tcp_socket_count": tcp_socket_count, "tcp_states": tcp_states,
         "socket_peer_count": scope_counts.values().sum::<usize>(),
-        "socket_scopes": scope_counts, "socket_groups": socket_groups, "socket_pods": pods}),
+        "socket_scopes": scope_counts, "socket_groups": socket_groups, "socket_pods": pods,
+        "external_candidates": external_candidates(&rows)}),
     )
+}
+
+fn network_pair(pair: &PodDiffPair) -> Value {
+    let baseline_only = pair.network_diffs.iter().filter(|item| item.side == "left_only").count();
+    let target_only = pair.network_diffs.iter().filter(|item| item.side == "right_only").count();
+    json!({
+        "workload_stem": pair.workload_stem,
+        "baseline": pair.baseline,
+        "target": pair.target,
+        "baseline_only": baseline_only,
+        "target_only": target_only,
+        "network_diffs": pair.network_diffs,
+    })
+}
+
+fn select_pod_profile<'a>(
+    profiles: &'a [PodDiffProfile],
+    uid: &str,
+    node: Option<&str>,
+) -> Result<&'a PodDiffProfile, ApiError> {
+    let mut matches = profiles.iter().filter(|profile| {
+        profile.pod_ref.pod_uid == uid && node.is_none_or(|node| profile.pod_ref.node_name == node)
+    });
+    let first = matches.next().ok_or(ApiError::Invalid)?;
+    let Some(second) = matches.next() else {
+        return Ok(first);
+    };
+    if node.is_some() {
+        return Err(ApiError::Invalid);
+    }
+
+    // Older links contain only a UID. Resolve it only when one observation has live evidence.
+    let mut live = [first, second].into_iter().chain(matches).filter(|profile| {
+        let state = profile.pod_ref.state.to_ascii_lowercase();
+        !["dead", "exit", "terminat", "delet", "failed"]
+            .iter()
+            .any(|word| state.contains(word))
+            && (matches!(state.as_str(), "active" | "target")
+                || profile.live_proc_count > 0
+                || profile.target_dump_count > 0)
+    });
+    match (live.next(), live.next()) {
+        (Some(profile), None) => Ok(profile),
+        _ => Err(ApiError::Invalid),
+    }
+}
+
+pub fn pod_diff(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let profiles = c.reader.read_pod_diff_profiles(None, None)?;
+    let pods: Vec<Value> = profiles.iter().map(|profile| {
+        let mut kinds = BTreeMap::<&str, usize>::new();
+        for signature in &profile.network_sigs {
+            *kinds.entry(&signature.kind).or_default() += 1;
+        }
+        json!({
+            "pod_uid": profile.pod_ref.pod_uid,
+            "pod_name": profile.pod_ref.pod_name,
+            "pod_namespace": profile.pod_ref.pod_namespace,
+            "node_name": profile.pod_ref.node_name,
+            "state": profile.pod_ref.state,
+            "workload_stem": profile.workload_stem,
+            "network_count": profile.network_sigs.len(),
+            "network_kinds": kinds,
+        })
+    }).collect();
+    if profiles.is_empty() {
+        return Ok(json!({"available": false, "pods": pods, "pairs": [], "mode": "unavailable"}));
+    }
+    let (profiles, node) = match (&f.baseline_pod_uid, &f.target_pod_uid) {
+        (Some(left), Some(right)) if left != right => {
+            let baseline = select_pod_profile(&profiles, left, f.baseline_node.as_deref())?;
+            let target = select_pod_profile(&profiles, right, f.target_node.as_deref())?;
+            (vec![baseline.clone(), target.clone()], None)
+        }
+        (None, None) if f.baseline_node.is_none() && f.target_node.is_none() => {
+            (profiles, f.node.clone())
+        }
+        _ => return Err(ApiError::Invalid),
+    };
+    let view = diff_from_profiles(profiles, &DiffOptions {
+        left: f.baseline_pod_uid.clone(),
+        right: f.target_pod_uid.clone(),
+        namespace: None,
+        node,
+    })?;
+    let pairs: Vec<Value> = view.pairs.iter().map(network_pair).collect();
+    Ok(json!({
+        "available": true,
+        "pods": pods,
+        "pairs": pairs,
+        "mode": view.mode,
+        "unmatched_groups": view.unmatched_groups,
+    }))
+}
+
+fn is_recovered_cri_call(method: Option<&str>, status: &str) -> bool {
+    if !matches!(status, "complete" | "partial") {
+        return false;
+    }
+    let Some((service, method)) = method
+        .and_then(|path| path.strip_prefix('/'))
+        .and_then(|path| path.split_once('/'))
+    else {
+        return false;
+    };
+    matches!(
+        service,
+        "runtime.v1.RuntimeService" | "runtime.v1.ImageService"
+    )
+        && !method.is_empty()
+        && method.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+pub fn control_calls(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let (connections, features) = Network::new(c, f)?.rows(Some("control_socket"), false)?;
+    let controls = c.reader.control_sockets(&all())?;
+    let by_id: HashMap<&str, &Value> = connections
+        .iter()
+        .filter_map(|row| Some((row["source_record_id"].as_str()?, row)))
+        .collect();
+    let pods = c.pods()?;
+    let mut calls = Vec::new();
+    let mut complete = 0;
+    let mut partial = 0;
+    for call in controls.calls {
+        if !is_recovered_cri_call(call.method.as_deref(), &call.status) {
+            continue;
+        }
+        let Some(connection) = by_id.get(call.connection_id.as_str()) else {
+            continue;
+        };
+        let node = connection["node_name"].as_str().unwrap_or_default();
+        let path = connection["observed"]["paths"]
+            .as_array()
+            .and_then(|paths| paths.iter().find_map(Value::as_str));
+        let target_name = call.target_pod.as_deref().and_then(|uid| {
+            pods.iter()
+                .find(|pod| pod.pod_uid == uid)
+                .and_then(|pod| pod.pod_name.as_deref())
+        });
+        complete += usize::from(call.status == "complete");
+        partial += usize::from(call.status == "partial");
+        calls.push(json!({
+            "id": call.id,
+            "connection_id": call.connection_id,
+            "node_name": node,
+            "method": call.method,
+            "status": call.status,
+            "grpc_status": call.grpc_status,
+            "exit_code": call.exit_code,
+            "stream_id": call.stream_id,
+            "unix_path": path,
+            "evidence_ids": call.evidence_ids,
+            "target_pod": call.target_pod,
+            "target_pod_name": target_name,
+        }));
+    }
+    let mut page = f.page(calls);
+    page["connection_count"] = json!(connections.len());
+    page["complete_count"] = json!(complete);
+    page["partial_count"] = json!(partial);
+    page["feature_status"] = features["control_socket"]["status"].clone();
+    Ok(page)
 }
 
 pub fn peers(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
@@ -853,6 +1089,21 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
             .into_iter()
             .find(|r| r["id"] == id)
             .ok_or(ApiError::Missing)?;
+        if item["kind"] == "session" {
+            if let (Some(address), Some(pid)) = (
+                item["observed"]["socket_address"].as_str(),
+                item["observed"]["host_pid"].as_i64(),
+            ) {
+                let mut matching = c.network_records()?.sockets.iter().filter(|socket| {
+                    socket.sock_address == address
+                        && socket.owner_pids.contains(&pid)
+                        && item["node_id"].as_str() == Some(c.node_id(&socket.node_name))
+                });
+                if let (Some(socket), None) = (matching.next(), matching.next()) {
+                    item["observed"]["socket_evidence_id"] = json!(socket_evidence_id(c, socket));
+                }
+            }
+        }
         item["related_indicator_ids"] = json!(ioc_reader::indicators_for_evidence(c, id)?);
         expose_evidence(&mut item);
         return Ok(item);
@@ -888,7 +1139,7 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
                     r["peer_match"] = json!("address_only");
                 }
                 match_address
-            } else if r["peer_id"] == peer_id {
+            } else if r["peer_id"] == peer_id || r["original_peer_id"] == peer_id {
                 r["peer_match"] = json!("endpoint");
                 true
             } else {
@@ -918,6 +1169,75 @@ fn expose_evidence(item: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovered_cri_calls_require_a_cri_method_and_decodable_status() {
+        let runtime = Some("/runtime.v1.RuntimeService/Status");
+        assert!(is_recovered_cri_call(runtime, "complete"));
+        assert!(is_recovered_cri_call(runtime, "partial"));
+        assert!(is_recovered_cri_call(
+            Some("/runtime.v1.ImageService/ListImages"),
+            "partial"
+        ));
+        assert!(!is_recovered_cri_call(runtime, "unsupported"));
+        assert!(!is_recovered_cri_call(None, "partial"));
+        assert!(!is_recovered_cri_call(
+            Some("/grpc.health.v1.Health/Check"),
+            "partial"
+        ));
+        assert!(!is_recovered_cri_call(
+            Some("/runtime.v1.RuntimeService/"),
+            "partial"
+        ));
+        assert!(!is_recovered_cri_call(
+            Some("/runtime.v1.RuntimeService/Status/other"),
+            "partial"
+        ));
+    }
+
+    #[test]
+    fn pod_ip_outside_configured_cluster_cidr_cannot_mark_peer_as_cluster() {
+        let cidr = ["10.42.0.0/24".parse().unwrap()];
+        assert!(trusted_pod_ip("10.42.0.62".parse().unwrap(), &cidr));
+        assert!(!trusted_pod_ip("172.30.250.2".parse().unwrap(), &cidr));
+        assert!(trusted_pod_ip("172.30.250.2".parse().unwrap(), &[]));
+    }
+
+    #[test]
+    fn external_conntrack_peer_requires_applied_destination_translation() {
+        let peer = |address| Peer::from_parts(Some(address), Some(53));
+        let service = peer("10.96.0.2");
+        let pod = peer("10.244.0.3");
+        let public = peer("8.8.8.8");
+        let another_public = peer("1.1.1.1");
+        let scope = |ip| if public_address(ip) { "external_candidate" } else { "cluster" };
+        let flags = IPS_DST_NAT | IPS_DST_NAT_DONE;
+        assert!(external_destination_nat_peer(service, public, Some(flags), scope) == public);
+        assert!(external_destination_nat_peer(service, pod, Some(flags), scope).is_none());
+        assert!(external_destination_nat_peer(public, another_public, Some(flags), scope).is_none());
+        assert!(external_destination_nat_peer(service, public, Some(IPS_DST_NAT), scope).is_none());
+        assert!(external_destination_nat_peer(service, public, Some(1 << 4), scope).is_none());
+        assert!(external_destination_nat_peer(service, public, None, scope).is_none());
+    }
+
+    #[test]
+    fn external_candidate_ips_are_distinct_across_records_and_ports() {
+        let record = |kind, scope, address, port| {
+            json!({"kind": kind, "scope": scope, "peer": {"address": address, "port": port}})
+        };
+        let rows = [
+            record("socket", "external_candidate", "1.1.1.1", 53),
+            record("socket", "external_candidate", "1.1.1.1", 443),
+            record("conntrack", "external_candidate", "1.1.1.1", 53),
+            record("conntrack", "external_candidate", "8.8.8.8", 53),
+            record("timewait", "external_candidate", "4.2.2.2", 443),
+            record("conntrack", "cluster", "10.0.0.1", 443),
+        ];
+        assert_eq!(
+            external_candidates(&rows),
+            json!({"ip_count": 2, "socket_count": 2, "conntrack_count": 2})
+        );
+    }
 
     #[test]
     fn socket_groups_separate_local_and_listening_sockets_from_ip_peers() {

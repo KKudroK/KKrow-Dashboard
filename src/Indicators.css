@@ -85,7 +85,6 @@
   background: #399dff;
 }
 .indicators-active-filters { padding: 8px 18px; display: flex; gap: 14px; align-items: center; }
-.indicators-ip-note { margin: 0; padding: 0 18px 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .indicators-active-filters .btn:where(:not(.live-filter-trigger)) { min-height: 32px; }
 .indicators-footer {
   display: flex;
@@ -110,7 +109,6 @@
   margin-top: 6px;
   overflow-wrap: anywhere;
 }
-.indicators-preview-title .indicators-hash { font-size: 16px; max-width: 34ch; }
 .indicators-score {
   display: grid;
   gap: 7px;
@@ -149,7 +147,6 @@
 .indicators-finding > span { min-width: 0; overflow-wrap: anywhere; }
 .indicators-finding small { display: block; margin-top: 2px; }
 .indicators-finding svg { flex: none; color: var(--muted); }
-.indicators-domain-button { margin-top: 43px; }
 
 .indicators-queue-grid { grid-template-columns: minmax(0, 710fr) minmax(0, 446fr); }
 .indicators-queue-row { grid-template-columns: minmax(90px, 1fr) minmax(0, 2.26fr) minmax(80px, .95fr) 18px; min-height: 83px; }
@@ -176,22 +173,13 @@
 .indicators-context-record > div { display: grid; min-width: 0; gap: 8px; }
 .indicators-context-record > div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .indicators-context-record .blue { min-width: 118px; font-size: 13px; }
-.indicators-context-record .mono, .indicators-file-info .mono { overflow-wrap: anywhere; }
-.indicators-context-reputation, .indicators-file-info { display: flex; flex-direction: column; flex: 1; }
-.indicators-context-reputation { padding-block: 26px 31px; }
+.indicators-context-record .mono { overflow-wrap: anywhere; }
+.indicators-context-reputation { display: flex; flex-direction: column; flex: 1; padding-block: 26px 31px; }
 .indicators-context-reputation p { font-size: 22px; margin-top: 16px; overflow-wrap: anywhere; }
 .indicators-context-reputation strong { font-size: 28px; margin: 43px 0 25px; }
 .indicators-context-reputation .facts div { min-height: 50px; }
 .indicators-context-reputation .btn { margin-top: auto; align-self: flex-start; min-width: 220px; }
 .indicators-context-reputation .btn.primary:not(:hover) { background: #0664ff; border-color: #0664ff; box-shadow: none; }
-.indicators-file-info { padding-block: 2px 25px; }
-.indicators-file-info .facts div { grid-template-columns: minmax(108px, 20.8%) minmax(0, 1fr); min-height: 49px; }
-.indicators-hash-note { margin-top: 14px; font-size: 12px; line-height: 1.6; }
-.indicators-file-bottom { margin-top: auto; padding-top: 21px; }
-.indicators-file-bottom p { font-size: 14px; margin: 16px 0 29px; }
-.indicators-file-links { display: flex; gap: 10px; flex-wrap: wrap; }
-.indicators-file-links .indicators-finding { flex: 1 1 200px; min-height: 49px; }
-.indicators-file-links .btn { min-width: 140px; }
 
 .indicators-screen.live-screen .indicators-active-filters { padding-block: 9px 0; }
 .indicators-active-filters .live-filter-options { left: 0; right: auto; }
@@ -210,6 +198,35 @@
 .indicators-zero-summary .metrics { gap: 13px; margin-bottom: 17px; }
 .indicators-zero-summary .metric { min-height: 85px; }
 .indicators-zero-summary .metric:last-child strong { color: #c4ced7; font-size: 18px; }
+
+@media (min-width: 737px) and (min-height: 640px) {
+  .app:has(> .workspace > main > .indicators-dashboard) {
+    display: flex;
+    flex-direction: column;
+    height: var(--layout-dynamic-height);
+    min-height: 0;
+    overflow: clip;
+  }
+  .workspace:has(> main > .indicators-dashboard),
+  main:has(> .indicators-dashboard),
+  .indicators-dashboard {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .workspace:has(> main > .indicators-dashboard) > .topbar,
+  .indicators-dashboard > :is(.page-title, .vt-settings, .metrics, .indicators-zero-summary) { flex: none; }
+  main:has(> .indicators-dashboard) { width: 100%; margin-block: 0; }
+  .indicators-dashboard .indicators-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .indicators-dashboard .indicators-grid > .panel { min-height: 0; }
+  .indicators-dashboard .indicators-grid > .panel > :is(.panel-head, .indicators-active-filters, .pager, .indicators-footer) { flex: none; }
+  .indicators-dashboard .indicators-grid :is(.indicators-list, .indicators-preview) { min-height: 0; overflow: auto; }
+  .indicators-dashboard .indicators-grid .indicators-list { flex: 1 1 0; max-height: none; }
+  .indicators-dashboard .indicators-grid .indicators-local-empty { flex: 1; min-height: 0; }
+  .indicators-dashboard .indicators-zero-panel { flex: 1; min-height: 0; }
+}
 
 @media (min-width: 840.8px) {
   .indicators-screen .metric { justify-content: flex-start; padding-block-start: 16px; gap: 11px; }

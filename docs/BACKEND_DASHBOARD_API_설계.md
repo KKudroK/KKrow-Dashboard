@@ -74,7 +74,7 @@ analysis.db와 연결된 근거 파일은 CLI가 완료한 스냅샷으로 취�
 | /network/evidence의 근거 | evidence_id, kind, node_id, source_record_id, details | owner_process_ids, fd, local, peer, peer_match, state, related_indicator_ids |
 | /indicators의 지표 | id, kind, value, status, report_status, evidence_count | stats, vt_analyzed_at, looked_up_at |
 
-목록의 total은 필터를 적용한 전체 건수이며 현재 페이지의 길이가 아니다. 각 증거 항목의 observed는 수집된 사실만 담는다. 없는 필드를 빈 텍스트로 채우지 않는다. 유효한 kind는 network에서 socket, timewait, conntrack, arp, session, control_socket, pod_relation이고 Indicators에서 ip, domain, sha256, url이다. 유효하지 않은 값은 400이다. control_sockets의 feature_status가 unavailable이면 해당 탭에도 그 상태와 이유를 전달한다.
+목록의 total은 필터를 적용한 전체 건수이며 현재 페이지의 길이가 아니다. 각 증거 항목의 observed는 수집된 사실만 담는다. 없는 필드를 빈 텍스트로 채우지 않는다. 유효한 kind는 network에서 socket, timewait, conntrack, arp, session, control_socket, pod_relation이고 Indicators에서 ip, domain이다. 유효하지 않은 값은 400이다. control_sockets의 feature_status가 unavailable이면 해당 탭에도 그 상태와 이유를 전달한다.
 
 예를 들어 함수 상세에서 CFG가 저장되지 않았다면 200 응답에 id, view=cfg, available=false, reason=representation_missing, cfg=null, execution_history=false를 보낸다. 함수 자체가 없을 때만 404다. 이를 통해 지원하지 않는 화면과 관측 건수 0을 구분한다.
 
@@ -104,7 +104,7 @@ Pod 목록과 집계는 UID별로 중복을 제거한다. 로컬 프로세스나
 
 ### Indicators
 
-지표 종류는 ip, domain, sha256, url로 정규화한다. 전체 URL은 로컬 근거로만 표시하며 외부 조회 대상에서 제외한다. lookup_status는 Worker 작업 상태이고 report_status는 found, no_report 또는 null이다. stats가 null이면 미조회 또는 보고서 없음이며 무해 0건과 다르다. vt_analyzed_at과 looked_up_at은 별개다. ioc.db가 아직 없으면 로컬 후보를 보여주되 lookup_status는 not_started, report_status는 null, /case의 reputation.available은 false로 반환한다. 조회 현황은 Worker가 기록한 작업만 읽는다.
+지표 종류는 ip와 domain이다. 절대 HTTP 또는 HTTPS URL에서는 호스트만 추출해 IP 또는 도메인 후보로 합친다. lookup_status는 Worker 작업 상태이고 report_status는 found, no_report 또는 null이다. stats가 null이면 미조회 또는 보고서 없음이며 무해 0건과 다르다. vt_analyzed_at과 looked_up_at은 별개다. ioc.db가 아직 없으면 화면 표시 조건에 맞는 후보의 lookup_status는 not_started, report_status는 null, /case의 reputation.available은 false로 반환한다. 조회 현황은 Worker가 기록한 IP와 도메인 작업을 읽는다.
 
 ## 저장소 연결과 현재 코드의 수정 지점
 

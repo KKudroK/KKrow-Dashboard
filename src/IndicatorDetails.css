@@ -19,7 +19,6 @@
 .ioc-value-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .ioc-value-summary > div span, .ioc-value-summary small { font-size: 12px; }
 .ioc-value-summary p { margin-top: 20px; font-size: clamp(20px, calc(var(--layout-width) * .0215), 30px); line-height: 1.3; letter-spacing: .035em; overflow-wrap: anywhere; }
-.ioc-value-summary .ioc-summary-hash { font-size: clamp(17px, calc(var(--layout-width) * .016), 23px); letter-spacing: .01em; }
 
 .ioc-details-grid { display: grid; grid-template-columns: minmax(0, 650fr) minmax(0, 506fr); gap: 16px; min-height: 595px; }
 .ioc-details-side { display: grid; grid-template-rows: minmax(240px, 279fr) minmax(264px, 300fr); gap: 16px; min-width: 0; }

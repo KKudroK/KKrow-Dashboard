@@ -60,6 +60,9 @@ pub struct Config {
     pub ioc_db: Option<PathBuf>,
     #[arg(long, default_value = "8765")]
     pub port: u16,
+    /// Listen address. Keep loopback for local runs; Docker binds all container interfaces.
+    #[arg(long, default_value = "127.0.0.1")]
+    pub bind: IpAddr,
     #[arg(long, default_value = "dist")]
     pub gui_dir: PathBuf,
     /// Network ranges known to belong to the captured cluster. Repeat as needed.

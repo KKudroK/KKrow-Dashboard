@@ -1,20 +1,6 @@
 use rrudrok_storage::{AnalysisReader, IndicatorCandidate};
 use url::{Host, Url};
 
-pub fn is_complete_file_hash(row: &IndicatorCandidate) -> bool {
-    row.indicator_kind == "sha256"
-        && row.hash_coverage.as_deref() == Some("complete")
-        && row
-            .recovered_bytes
-            .zip(row.size_bytes)
-            .is_some_and(|(recovered, size)| recovered == size && size > 0)
-        && row.indicator_value.len() == 64
-        && row
-            .indicator_value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-}
-
 pub fn read(
     reader: &AnalysisReader,
     kind: Option<&str>,
@@ -22,23 +8,22 @@ pub fn read(
     if !reader.caps.has_table("indicator_candidates") {
         return Ok(vec![]);
     }
-    let mut rows = reader.indicator_candidates(kind, usize::MAX, 0)?;
-    if kind.is_none_or(|kind| matches!(kind, "ip" | "domain")) {
-        let hosts = if kind.is_none() {
-            rows.iter().filter_map(url_host).collect::<Vec<_>>()
-        } else {
-            reader
-                .indicator_candidates(Some("url"), usize::MAX, 0)?
-                .iter()
-                .filter_map(url_host)
-                .collect()
-        };
-        rows.extend(
-            hosts
-                .into_iter()
-                .filter(|row| kind.is_none_or(|k| k == row.indicator_kind)),
-        );
+    if kind.is_some_and(|kind| !matches!(kind, "ip" | "domain")) {
+        return Ok(vec![]);
     }
+    let mut rows = Vec::new();
+    for candidate_kind in ["ip", "domain"] {
+        if kind.is_none_or(|kind| kind == candidate_kind) {
+            rows.extend(reader.indicator_candidates(Some(candidate_kind), usize::MAX, 0)?);
+        }
+    }
+    rows.extend(
+        reader
+            .indicator_candidates(Some("url"), usize::MAX, 0)?
+            .iter()
+            .filter_map(url_host)
+            .filter(|row| kind.is_none_or(|kind| kind == row.indicator_kind)),
+    );
     Ok(rows)
 }
 

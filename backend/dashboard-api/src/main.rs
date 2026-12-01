@@ -18,7 +18,7 @@ async fn main() -> Result<()> {
         config.gui_dir.join("index.html").is_file(),
         "Build the GUI first or specify --gui-dir"
     );
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
+    let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .context("Could not bind the local dashboard port")?;
     let startup = bootstrap::prepare(&config);

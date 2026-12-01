@@ -3,18 +3,21 @@ use crate::{
     ioc_reader,
     routes::{ApiError, ApiResult, Filters},
 };
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 use rrudrok_storage::{
     reader::{CodeUnitView, DbCapabilities, FdView, NetView, PodView, ProcessView},
     AnalysisReader, QueryFilter,
 };
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     cell::OnceCell,
     collections::{BTreeMap, BTreeSet, HashMap},
+    fs,
+    io::ErrorKind,
 };
 
 pub struct Catalog<'a> {
@@ -128,7 +131,18 @@ impl<'a> Catalog<'a> {
 
     pub fn process_row(&self, p: &ProcessView) -> anyhow::Result<Value> {
         let container_names = self.read_once(&self.container_names, || {
-            read_container_names(&self.reader.conn, &self.reader.caps)
+            let mut names = read_container_names(&self.reader.conn, &self.reader.caps)?;
+            let path = self.config.case_dir.join("container_names.json");
+            match fs::read(&path) {
+                Ok(bytes) => {
+                    let captured: Vec<CapturedContainerName> = serde_json::from_slice(&bytes)
+                        .with_context(|| format!("Read {}", path.display()))?;
+                    extend_container_names(&mut names, self.processes()?, &captured);
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(error).with_context(|| format!("Read {}", path.display())),
+            }
+            Ok(names)
         })?;
         let (code_units, cfg_units) = if let Some(target) = &p.target_id {
             self.code_counts()?.get(target).copied().unwrap_or_default()
@@ -171,6 +185,58 @@ fn read_container_names(
         }
     }
     Ok(names)
+}
+
+#[derive(Deserialize)]
+struct CapturedContainerName {
+    node_name: String,
+    pod_uid: String,
+    container_id: String,
+    container_name: String,
+}
+
+fn container_identity(p: &ProcessView) -> Option<(&str, &str, &str)> {
+    Some((
+        &p.node_name,
+        stored_pod_uid(p.pod_uid.as_deref())?,
+        p.container_id.as_deref()?,
+    ))
+}
+
+fn extend_container_names(
+    names: &mut HashMap<String, String>,
+    processes: &[ProcessView],
+    captured: &[CapturedContainerName],
+) {
+    let stored = processes.iter().filter_map(|p| {
+        Some((container_identity(p)?, names.get(&p.process_key)?.as_str()))
+    });
+    let captured = captured.iter().map(|c| {
+        (
+            (c.node_name.as_str(), c.pod_uid.as_str(), c.container_id.as_str()),
+            c.container_name.trim(),
+        )
+    });
+    let mut by_container = HashMap::new();
+    for (identity, name) in stored.chain(captured).filter(|(_, name)| !name.is_empty()) {
+        by_container
+            .entry(identity)
+            .and_modify(|saved| {
+                if *saved != Some(name) {
+                    *saved = None;
+                }
+            })
+            .or_insert(Some(name));
+    }
+    let additions: Vec<_> = processes
+        .iter()
+        .filter(|p| !names.contains_key(&p.process_key))
+        .filter_map(|p| {
+            let name = (*by_container.get(&container_identity(p)?)?)?;
+            Some((p.process_key.clone(), name.to_owned()))
+        })
+        .collect();
+    names.extend(additions);
 }
 
 pub fn id(prefix: &str, fields: impl Serialize) -> String {
@@ -456,7 +522,7 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 }
 
 pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    let rows = c
+    let mut rows = c
         .processes()?
         .iter()
         .filter(|p| {
@@ -469,6 +535,9 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         })
         .map(|p| c.process_row(p))
         .collect::<anyhow::Result<Vec<_>>>()?;
+    if f.view.as_deref() == Some("cfg") {
+        rows.sort_by_key(|row| row["cfg_units"].as_u64().unwrap_or(0) == 0);
+    }
     Ok(f.page(rows))
 }
 
@@ -505,6 +574,7 @@ pub(crate) fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
 }
 
 pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    Filters::require_values(f.view.as_deref(), &["cfg", "pseudocode"])?;
     let target_id = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
     if !c
         .processes()?
@@ -517,7 +587,15 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         target_id: Some(target_id.clone()),
         ..all()
     };
-    let rows = c.reader.code(&query)?.into_iter().filter(|unit| code_target_id(unit) == *target_id).map(|unit| json!({
+    let rows = c.reader.code(&query)?.into_iter()
+        .filter(|unit| code_target_id(unit) == *target_id)
+        .filter(|unit| match f.view.as_deref() {
+            Some("cfg") => unit.representations.iter().any(|kind| kind.starts_with("control_flow:")),
+            Some("pseudocode") => unit.representations.iter().any(|kind|
+                kind.starts_with("rust_like:") || kind.starts_with("pseudocode:")),
+            _ => true,
+        })
+        .map(|unit| json!({
         "id": function_id(c, &unit), "node_id": unit.source_node_id.as_deref().unwrap_or_else(|| c.node_id(&unit.node_name)), "node_name": unit.node_name,
         "unit_id": unit.unit_id, "target_id": target_id, "name": unit.name,
         "start_addr": unit.start_addr, "end_addr": unit.end_addr, "source_file": unit.source_file,

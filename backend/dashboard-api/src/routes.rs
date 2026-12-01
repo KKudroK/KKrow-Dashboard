@@ -52,6 +52,10 @@ pub struct Filters {
     pub offset: Option<usize>,
     pub node: Option<String>,
     pub pod_uid: Option<String>,
+    pub baseline_pod_uid: Option<String>,
+    pub target_pod_uid: Option<String>,
+    pub baseline_node: Option<String>,
+    pub target_node: Option<String>,
     pub process_id: Option<String>,
     pub target_id: Option<String>,
     pub has_target: Option<bool>,
@@ -72,6 +76,10 @@ impl Filters {
             || [
                 &self.node,
                 &self.pod_uid,
+                &self.baseline_pod_uid,
+                &self.target_pod_uid,
+                &self.baseline_node,
+                &self.target_node,
                 &self.process_id,
                 &self.target_id,
                 &self.peer_id,
@@ -407,6 +415,8 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
         .route("/functions", list(repository::functions))
         .route("/functions/{id}", detail(repository::function))
         .route("/network/summary", list(network::summary))
+        .route("/network/control-calls", list(network::control_calls))
+        .route("/network/pod-diff", list(network::pod_diff))
         .route("/network/peers", list(network::peers))
         .route("/network/tcp-queues", list(network::tcp_queues))
         .route("/network/evidence", list(network::evidence))

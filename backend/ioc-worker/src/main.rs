@@ -143,10 +143,7 @@ async fn main() -> Result<()> {
 
 fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Store, usize)> {
     let reader = AnalysisReader::open_for_dashboard(&case_dir)?;
-    ensure!(
-        reader.caps.has_table("indicator_candidates"),
-        "This result format has no stored indicator candidates"
-    );
+    let has_candidates = reader.caps.has_table("indicator_candidates");
     let run_id: String =
         reader
             .conn
@@ -164,6 +161,9 @@ fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Sto
     );
     let rows = rrudrok_ioc_candidates::read(&reader, None)?;
     drop(reader);
+    if !has_candidates {
+        eprintln!("This result format has no stored indicator candidates; waiting with no lookup targets for {case_id}.");
+    }
     let ioc_path = args
         .ioc_db
         .clone()

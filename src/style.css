@@ -1,20 +1,13 @@
-@font-face {
-  font-family: "Pretendard Variable";
-  src: url('./assets/fonts/PretendardVariable.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 45 920;
-  font-display: swap;
-}
+@import './font.css';
 
 :root {
   color-scheme: dark;
-  --dashboard-scale: 0.8;
+  --dashboard-scale: 0.9;
   /* CSS zoom leaves viewport units and media query thresholds in browser pixels. */
   --layout-width: calc(100vw / var(--dashboard-scale));
   --layout-height: calc(100vh / var(--dashboard-scale));
   --layout-dynamic-height: calc(100dvh / var(--dashboard-scale));
   zoom: var(--dashboard-scale);
-  --font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif;
   font-family: var(--font-family);
   font-synthesis: none;
   --bg: #171c22;
@@ -33,7 +26,7 @@
 }
 * { box-sizing: border-box }
 body { margin: 0; min-width: 320px }
-button, select, input { font: inherit }
+button, select, input, textarea { font: inherit }
 button, a, select { -webkit-tap-highlight-color: transparent }
 button, select { color: inherit }
 button, a { touch-action: manipulation }

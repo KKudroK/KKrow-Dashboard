@@ -32,11 +32,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'GUI API type check failed.' }
         & $node.Source node_modules/vite/bin/vite.js build
         if ($LASTEXITCODE -ne 0) { throw 'GUI build failed.' }
-        $workerExe = Join-Path $buildDir 'rust/debug/rrudrok-ioc-worker.exe'
-        if (!(Test-Path -LiteralPath $workerExe -PathType Leaf)) {
-            & $cargo.Source build --locked --manifest-path backend/ioc-worker/Cargo.toml
-            if ($LASTEXITCODE -ne 0) { throw 'IoC Worker build failed.' }
-        }
+        & $cargo.Source build --locked --manifest-path backend/ioc-worker/Cargo.toml
+        if ($LASTEXITCODE -ne 0) { throw 'IoC Worker build failed.' }
         & $cargo.Source run --locked --manifest-path backend/dashboard-api/Cargo.toml -- @dashboardArgs
     } else {
         if (!(Test-Path -LiteralPath (Join-Path $guiDir 'index.html') -PathType Leaf) -or

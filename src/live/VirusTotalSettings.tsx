@@ -55,7 +55,7 @@ export default function VirusTotalSettings({ targetCount, compact = false }: { t
     <div className="vt-settings-heading">
       <div>
         <strong>VirusTotal 자동 조회</strong>
-        <p>{!status ? '상태 확인 중' : status.running ? targetCount === 0 ? '연결됨, 조회 대상 없음' : 'Worker 실행 중' : status.configured ? '키 등록됨, Worker 중지됨' : 'API 키 등록 필요'}</p>
+        <p>{!status ? '상태 확인 중' : status.running ? targetCount === 0 ? 'Worker 실행 중, 조회 대상 없음' : 'Worker 실행 중' : status.configured ? '키 등록됨, Worker 중지됨' : 'API 키 등록 필요'}</p>
       </div>
       {status?.configured && <button className="btn" type="button" onClick={() => { setEditing(value => !value); setError(''); }}>
         {editing ? '닫기' : '키 변경'}

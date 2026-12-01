@@ -1,0 +1,16 @@
+.git
+.cargo
+node_modules
+dist
+target
+.env
+.env.*
+secrets
+output
+*.db
+*.db-shm
+*.db-wal
+docs
+Start-*.ps1
+Start-*.sh
+Set-VirusTotalKey.ps1

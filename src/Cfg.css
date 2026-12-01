@@ -5,6 +5,15 @@
   --blue: #399dff;
   --amber: #ffb744;
   color: var(--fg);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+main:has(> .cfg-screen) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--layout-dynamic-height) - 56px);
+  padding-bottom: 20px;
 }
 .cfg-screen .page-title { min-height: 76px; align-items: flex-start; margin-bottom: 25px; }
 .cfg-screen h1 { font-size: clamp(27px, calc(var(--layout-width) * .025), 36px); font-weight: 600; }
@@ -22,7 +31,7 @@
 }
 .cfg-screen .cfg-code-link.primary:hover { background: #207cff; }
 .cfg-code-link img { flex: none; }
-.cfg-layout { display: grid; grid-template-columns: minmax(0, 795fr) minmax(0, 361fr); gap: 16px; }
+.cfg-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 795fr) minmax(0, 361fr); gap: 16px; }
 .cfg-layout .panel { border-color: transparent; border-radius: 16px; }
 .cfg-layout .cfg-flow-panel {
   background: linear-gradient(#1b2026, #1b2026) padding-box,
@@ -133,9 +142,10 @@
   border-radius: 7px;
 }
 
-.live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 597px; }
-.live-cfg-graph { max-height: max(440px, calc(var(--layout-dynamic-height) - 325px)); overflow: auto; }
-.live-cfg-graph .cfg-canvas { min-width: 615px; }
+.live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 460px; }
+.live-cfg-flow > .empty, .cfg-inspector > .empty { flex: 1; align-content: center; justify-content: center; min-height: 0; }
+.live-cfg-graph { min-height: 0; overflow: auto; }
+.live-cfg-graph .cfg-canvas { min-width: 615px; min-height: 460px; }
 .live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
 .live-cfg-graph .cfg-branch-label {
   transform: translateX(-50%);
@@ -161,8 +171,11 @@
   padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #232a33;
   box-shadow: 0 8px 18px #0005; display: grid; gap: 9px;
 }
-.live-cfg-options .live-filter { justify-content: space-between; }
-.live-cfg-options .live-filter select { min-width: 0; flex: 0 1 77%; max-width: 77%; }
+.live-cfg-options .live-filter-control { justify-content: space-between; }
+.live-cfg-options .live-filter-menu { flex: 0 1 77%; width: 77%; }
+.live-cfg-options .live-filter-trigger { width: 100%; justify-content: space-between; }
+.live-cfg-options .live-filter-trigger span { min-width: 0; max-width: none; }
+.live-cfg-options .live-filter-options { width: 100%; max-width: none; }
 .live-cfg-options .pager { min-height: 36px; padding: 1px 4px; }
 
 @media (max-width: 752px) {

@@ -63,6 +63,15 @@ function containerSubtext(container: ContainerChoice) {
   return processNames.size ? '프로세스 ' + [...processNames].join(', ') : undefined;
 }
 
+function processRuntime(process: Process, includeVersion = false) {
+  const rawFamily = process.runtime_family?.trim() || process.runtime?.trim();
+  const family = rawFamily === 'go' ? 'Go' : rawFamily === 'rust' ? 'Rust' :
+    rawFamily === 'native' ? 'Native' : rawFamily;
+  const version = includeVersion ? process.runtime_version?.trim() : null;
+  const shownVersion = family === 'Go' ? version?.replace(/^go(?=\d)/i, '') : version;
+  return [family, shownVersion].filter(Boolean).join(' ') || '런타임 미확인';
+}
+
 function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations }: {
   pods: WorkloadCard[]; podCount: number; containers: WorkloadCard[]; containerCount: number;
   processes: WorkloadCard[]; relations: Relation[];
@@ -131,7 +140,7 @@ function RelationshipGraph({ pods, podCount, containers, containerCount, process
     };
   }, [relations]);
 
-  return <div className="graph-scroll" role="region" tabIndex={0} aria-label="워크로드 계층">
+  return <div className="graph-scroll" role="region" aria-label="워크로드 계층">
     <div className="graph live-workload-graph" ref={graphRef}>
       {!!relations.length && <canvas ref={canvasRef} className="live-workload-relations" aria-hidden="true"/>}
       <Column name="POD" color="blue" items={pods} count={podCount}
@@ -156,13 +165,12 @@ function IdentityValue({ name, label, value }: { name: string; label: string; va
 }
 
 function ProcessDetails({ process: p }: { process: Process }) {
-  return <div className="detail-body">
+  return <div className="detail-body" role="region" aria-label="선택한 프로세스 정보" tabIndex={0}>
     <h3>{p.comm}</h3><p className="muted">PID {p.host_pid}</p>
     <Facts items={[
-      ['노드', p.node_name], ['런타임', [p.runtime_family, p.runtime_version].filter(Boolean).join(' ') || '—'],
+      ['노드', p.node_name], ['런타임', processRuntime(p, true)],
       p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
-      p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인'],
-      ['매칭 상태', shown(p.match_status)]
+      p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인']
     ]}/>
     <div className="bottom-actions" role="group" aria-label="프로세스 관련 화면">
       <a className="btn primary" href={href('network', { process_id: p.id })}>Network 열기</a>
@@ -241,7 +249,8 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
                 };
               })}
               processes={processes.map(item => ({
-                id: item.id, title: item.comm, sub: 'PID ' + item.host_pid,
+                id: item.id, title: item.comm, sub: 'PID ' + item.host_pid + ' / ' + processRuntime(item),
+                tooltip: [item.comm, 'PID ' + item.host_pid, '런타임: ' + processRuntime(item, true)].join('\n'),
                 selected: item.id === selectedProcess?.id, to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
               }))}/>
             <footer className="trail"><span title={trail}>{trail}</span></footer>

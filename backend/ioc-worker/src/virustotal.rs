@@ -51,7 +51,6 @@ impl VirusTotal {
         let path = match kind {
             "ip" => "ip_addresses",
             "domain" => "domains",
-            "sha256" => "files",
             _ => {
                 return Reply {
                     status: None,

@@ -181,6 +181,7 @@ fn prepare_cfg(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, link: &
         "/processes",
         Filters {
             has_target: Some(true),
+            view: (!link.pseudocode).then(|| "cfg".to_owned()),
             ..page_at(link.target_page)
         },
         None,
@@ -188,15 +189,9 @@ fn prepare_cfg(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, link: &
     )
     .and_then(|data| {
         let targets = items(data);
-        targets
-            .iter()
-            .find(|row| row["cfg_units"].as_u64().unwrap_or(0) > 0)
-            .or_else(|| {
-                targets
-                    .iter()
-                    .find(|row| row["code_units"].as_u64().unwrap_or(0) > 0)
-            })
-            .or_else(|| targets.first())
+        targets.iter()
+            .find(|row| row[if link.pseudocode { "code_units" } else { "cfg_units" }]
+                .as_u64().unwrap_or(0) > 0)
             .and_then(|row| row["target_id"].as_str().map(str::to_owned))
     });
     let process_target = link.process_id.as_deref().and_then(|id| {
@@ -239,6 +234,7 @@ fn prepare_cfg(responses: &mut Vec<PreparedResponse>, catalog: &Catalog, link: &
         "/functions",
         Filters {
             target_id: Some(target.clone()),
+            view: Some(if link.pseudocode { "pseudocode" } else { "cfg" }.to_owned()),
             ..page_at(link.page)
         },
         None,
@@ -373,6 +369,7 @@ fn prepare_network(
         ("timewait", None),
         ("conntrack", None),
         ("socket", Some("external_candidate")),
+        ("conntrack", Some("external_candidate")),
         ("arp", None),
         ("session", None),
         ("control_socket", None),
@@ -387,7 +384,7 @@ fn prepare_network(
                 offset: Some(0),
                 kind: Some(kind.into()),
                 scope: scope.map(str::to_owned),
-                protocol: (kind == "socket").then(|| "tcp".into()),
+                protocol: (kind == "socket" && scope.is_none()).then(|| "tcp".into()),
                 ..Filters::default()
             },
             None,
@@ -475,13 +472,7 @@ fn prepare_indicators(responses: &mut Vec<PreparedResponse>, catalog: &Catalog) 
         None,
         ioc_reader::indicators,
     );
-    for kind in [
-        None,
-        Some("ip"),
-        Some("domain"),
-        Some("sha256"),
-        Some("url"),
-    ] {
+    for kind in [None, Some("ip"), Some("domain")] {
         let indicators = read(
             responses,
             catalog,

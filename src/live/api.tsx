@@ -111,25 +111,46 @@ function publish(entry: RequestEntry, snapshot: ResponseSnapshot) {
   entry.listeners.forEach(listener => listener());
 }
 
-function loadResponse(cache: ResponseCache, url: string) {
-  const entry = requestEntry(cache, url);
-  if (entry.pending) return entry.pending;
+async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('로컬 Dashboard API에 연결할 수 없습니다.');
+  }
+  if (!response.ok) {
+    const messages: Record<number, string> = {
+      400: '잘못된 조회 조건입니다.',
+      404: '요청한 레코드가 없습니다.',
+      503: '분석 결과 또는 근거를 읽을 수 없습니다.'
+    };
+    throw new Error(messages[response.status] || 'Dashboard API 응답에 문제가 있습니다.');
+  }
+  return response.json();
+}
 
-  entry.pending = fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(requestTimeoutMs) })
-    .then(async response => {
-      if (!response.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('로컬 Dashboard API에 연결할 수 없습니다.');
-      }
-      if (!response.ok) {
-        const messages: Record<number, string> = {
-          400: '잘못된 조회 조건입니다.',
-          404: '요청한 레코드가 없습니다.',
-          503: '분석 결과 또는 근거를 읽을 수 없습니다.'
-        };
-        throw new Error(messages[response.status] || 'Dashboard API 응답에 문제가 있습니다.');
-      }
-      return response.json() as Promise<unknown>;
-    })
+async function fetchAllPages(url: string, signal: AbortSignal): Promise<Page<unknown>> {
+  const first = await fetchJson(url, signal) as Page<unknown>;
+  if (first.offset + first.items.length >= first.total) return first;
+
+  const items = [...first.items];
+  const nextUrl = new URL(url, window.location.origin);
+  while (first.offset + items.length < first.total) {
+    const offset = first.offset + items.length;
+    nextUrl.searchParams.set('offset', String(offset));
+    const next = await fetchJson(nextUrl.pathname + nextUrl.search, signal) as Page<unknown>;
+    if (!next.items.length || next.offset !== offset || next.total !== first.total ||
+        next.case_id !== first.case_id || next.run_id !== first.run_id) {
+      throw new Error('조회 중 기록이 변경되었습니다. 다시 불러와 주세요.');
+    }
+    items.push(...next.items);
+  }
+  return { ...first, items };
+}
+
+function loadResponse(cache: ResponseCache, url: string, key: string, allPages: boolean) {
+  const entry = requestEntry(cache, key);
+  if (entry.pending) return entry.pending;
+  const signal = AbortSignal.timeout(requestTimeoutMs);
+  entry.pending = (allPages ? fetchAllPages(url, signal) : fetchJson(url, signal))
     .then(data => {
       entry.updatedAt = Date.now();
       publish(entry, { data });
@@ -145,19 +166,20 @@ function loadResponse(cache: ResponseCache, url: string) {
   return entry.pending;
 }
 
-export function useApi<T>(path?: string | null, filters: RouteParams = {}, refreshMs = 0): ApiQuery<T> {
-  const url = path && apiUrl(path, filters);
+export function useApi<T>(path?: string | null, filters: RouteParams = {}, refreshMs = 0, allPages = false): ApiQuery<T> {
+  const url = path ? apiUrl(path, filters) : '';
+  const key = allPages ? url + '#all-pages' : url;
   const cache = useContext(ApiCacheContext);
   const subscribe = useCallback((listener: () => void) => {
     if (!url) return () => {};
-    const entry = requestEntry(cache, url);
+    const entry = requestEntry(cache, key);
     entry.listeners.add(listener);
     return () => {
       entry.listeners.delete(listener);
       trimCache(cache);
     };
-  }, [cache, url]);
-  const snapshot = useCallback(() => url ? cache.get(url)?.snapshot ?? emptySnapshot : emptySnapshot, [cache, url]);
+  }, [cache, url, key]);
+  const snapshot = useCallback(() => url ? cache.get(key)?.snapshot ?? emptySnapshot : emptySnapshot, [cache, url, key]);
   const current = useSyncExternalStore(subscribe, snapshot);
 
   useEffect(() => {
@@ -165,10 +187,10 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      await loadResponse(cache, url);
+      await loadResponse(cache, url, key, allPages);
       if (active && refreshMs > 0) timer = setTimeout(load, refreshMs);
     };
-    const age = Date.now() - (cache.get(url)?.updatedAt ?? 0);
+    const age = Date.now() - (cache.get(key)?.updatedAt ?? 0);
     const wait = (refreshMs || reuseForMs) - age;
     if (wait <= 0) void load();
     else if (refreshMs > 0) timer = setTimeout(load, wait);
@@ -176,13 +198,13 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
       active = false;
       clearTimeout(timer);
     };
-  }, [cache, url, refreshMs]);
+  }, [cache, url, key, refreshMs, allPages]);
 
   return {
     data: current.data as T | undefined,
     error: current.error,
     loading: Boolean(url && current.data === undefined && !current.error),
-    retry: () => { if (url) void loadResponse(cache, url); }
+    retry: () => { if (url) void loadResponse(cache, url, key, allPages); }
   };
 }
 
