@@ -1,11 +1,16 @@
-import React, { useId, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useId, useMemo, useRef } from 'react';
+import { Search } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { RecoveredEditor } from '../RecoveredCode';
 import FilterMenu from './FilterMenu';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import codeIcon from '../assets/cfg/code.png';
+import { InvestigationSkeleton } from './Skeleton';
 import '../Cfg.css';
+
+const loadInvestigation = () => import('./CfgInvestigation');
+const Investigation = lazy(loadInvestigation);
 
 const canvasWidth = 792;
 const blockWidth = 230;
@@ -166,7 +171,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
         }) : block.terminator === 'return' ? '함수 종료' : '—'],
-        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">관측 PC 없음</span>],
+        ...(block.goroutine_ids?.length ? [['고루틴', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
         ['원본 레코드', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
       ]}/>
       <div className="cfg-snippet">
@@ -184,7 +189,18 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
   </section>;
 }
 
-export default function Cfg({ params, onPrepared }: LiveScreenProps) {
+export default function Cfg(props: LiveScreenProps) {
+  return props.params.view === 'investigation' ? <InvestigationRoute {...props}/> : <CfgGraph {...props}/>;
+}
+
+function InvestigationRoute(props: LiveScreenProps) {
+  if (useScreenPreparation(props.onPrepared)) return null;
+  return <Suspense fallback={<InvestigationSkeleton/>}>
+    <Investigation {...props}/>
+  </Suspense>;
+}
+
+function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const targetPage = usePage({ page: params.target_page });
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
@@ -227,7 +243,20 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
   const blockSource = useApi<FunctionDetail>(view === 'cfg' && currentDetail ? functionPath : null, {
     view: 'pseudocode', target_id: functionOnly ? undefined : target
   });
-  if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
+  const preparing = useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource);
+  const { case_id: caseId, run_id: runId } = activeCase;
+  const preloadTarget = !preparing && view === 'cfg' && !scopeConflict && !functions.loading
+    && !detail.loading && !blockSource.loading && target
+    && (activeProcess?.code_units !== 0 || (activeProcess.cfg_units ?? 0) > 0) ? target : undefined;
+  useEffect(() => {
+    if (!preloadTarget) return;
+    let active = true;
+    void loadInvestigation().then(({ preloadClues }) => {
+      if (active) return preloadClues(preloadTarget, { case_id: caseId, run_id: runId });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [preloadTarget, caseId, runId]);
+  if (preparing) return null;
   if (scopeConflict) return <div className="cfg-screen live-screen">
     <Title>CFG</Title><Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
   </div>;
@@ -340,10 +369,15 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
       codeLink={selectFunction} graphLink={link({ function_id: id, view: null, empty: null })}/>;
   }
 
-  return <div className="cfg-screen live-screen">
-    <Title sub={header} end={!!cfg?.blocks?.length && id && storedText && <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
-      <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
-    </a>}>CFG</Title>
+  return <div className="cfg-screen live-screen cfg-graph-screen">
+    <Title sub={header} end={<div className="cfg-page-actions">
+      {!!cfg?.blocks?.length && id && storedText && <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
+        <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
+      </a>}
+      {target && <a className="btn primary cfg-code-link" href={link({
+        view: 'investigation', process_id: params.process_id || activeProcess?.id, function_id: id, block: selected,
+      })}><Search size={17} aria-hidden="true"/>조사 단서</a>}
+    </div>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">
         <PanelHead title={cfg?.blocks?.length ? currentDetail?.name || '함수 제어 흐름도' : '함수 제어 흐름도'}

@@ -1,7 +1,7 @@
 import type { FunctionListItem } from '../src/live/contracts';
-import type { Evidence } from './evidence';
+import type { Evidence, Pseudocode } from './evidence';
 
-export type IndexedFunction = FunctionListItem & { evidence: Evidence[] };
+export type IndexedFunction = FunctionListItem & { evidence: Evidence[]; source?: Pick<Pseudocode, 'code' | 'mode'> };
 export type CodeIndex = { total: number; checked: number; functions: IndexedFunction[] };
 export type ClueAvailability = Record<string, boolean>;
 

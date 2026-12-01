@@ -5,7 +5,6 @@ import { usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type
 import NodeFilter from './NodeFilter';
 import PodDiff from './PodDiff';
 import ControlCalls, { recoveredControlCalls } from './ControlCalls';
-import SessionPreview from './SessionPreview';
 import NetworkEvidenceOverview, { MiniBars, evidenceSections, type Bar, type EvidenceSection } from '../NetworkEvidenceOverview';
 import type {
   NetworkEvidence, NetworkEvidencePage, NetworkKind,
@@ -14,8 +13,8 @@ import type {
 import '../Network.css';
 
 const kinds: [NetworkKind, string][] = [
-  ['socket', '소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['arp', 'ARP'],
-  ['session', '세션'], ['control_socket', '제어 소켓'], ['pod_relation', 'Pod 관계']
+  ['socket_reference', '소켓 본체 미복원 참조'], ['socket', '소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['arp', 'ARP'],
+  ['session', '세션'], ['control_socket', '제어 소켓'], ['pod_relation', 'Pod 관계'], ['chain', '통신 경로 기록']
 ];
 const socketCategories = [
   ['socket', 'TCP 소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']
@@ -38,13 +37,14 @@ const socketDetailTitles: Record<SocketCategory, string> = {
   socket: 'Socket Detail', 'all-sockets': 'Socket Detail', timewait: 'TIME_WAIT Detail', conntrack: 'Conntrack Detail', external: 'Candidate Detail'
 };
 const detailTitles: Partial<Record<NetworkKind, string>> = {
-  arp: 'Neighbor Detail', session: 'Session Detail', control_socket: 'Call Detail', pod_relation: '관계 상세'
+  arp: 'Neighbor Detail', session: 'Session Detail', control_socket: 'Call Detail', pod_relation: '관계 상세', chain: '통신 경로 상세',
+  socket_reference: '소켓 참조 상세'
 };
 const socketSources: Record<SocketCategory, string> = {
   socket: 'kernel_sockets', 'all-sockets': 'kernel_sockets', timewait: 'kernel_timewait_sockets', conntrack: 'kernel_conntrack', external: 'kernel_sockets'
 };
 const scopes: [NetworkScope, string][] = [
-  ['cluster', '클러스터 내부'], ['external_candidate', '외부 후보'], ['loop', '루프백'], ['unknown', '범위 미확인']
+  ['cluster', '클러스터 내부'], ['external_candidate', '외부 후보'], ['loop', '루프백'], ['unknown', '미확인']
 ];
 const externalScope = 'external_candidate';
 const peerServiceLabels: Record<NetworkPeerServiceKind, string> = {
@@ -72,7 +72,10 @@ const labels: Record<string, string> = {
   peer_pod_uid: '상대 Pod UID', paths: '후보 경로', holders: '소유 프로세스', facts: '관측값',
   reasons: '제약', calls: '저장된 호출', relation_kind: '관계 유형',
   flow_category: '흐름 유형', source_node: '출발 노드', destination_node: '목적 노드',
-  source_pod_uid: '출발 Pod UID', destination_pod_uid: '목적 Pod UID'
+  source_pod_uid: '출발 Pod UID', destination_pod_uid: '목적 Pod UID',
+  chain_kind: '통신 경로 유형', source_process: '출발 프로세스', destination_process: '목적 프로세스',
+  reference_source: '참조 근거', socket_record_missing: '소켓 본체 기록 누락',
+  service_address: '서비스 주소', summary: '복원된 기록', correlation_ids: '연관 기록 ID'
 };
 
 function endpoint(value: unknown) {
@@ -119,26 +122,63 @@ function ScopeSummary({ query, scope, link, filter }: {
   query: ApiQuery<NetworkSummary>; scope?: NetworkScope; link: Link; filter: React.ReactNode;
 }) {
   return <section className="panel network-scope">
-    <QueryState query={query}>{data => <>
+    <QueryState query={query}>{data => {
+      const incompleteSockets = data.socket_scopes?.unknown ?? 0;
+      const missingSocketReferences = data.counts.socket_reference ?? 0;
+      const unknownCount = incompleteSockets + missingSocketReferences;
+      const classifiedCount = data.socket_peer_count + unknownCount;
+      const scopeCounts = { ...data.socket_scopes, unknown: unknownCount };
+      const separateCount = socketGroups.reduce((total, [group]) => total + (data.socket_groups[group] ?? 0), 0);
+      const evidenceMetric = (label: string, count: number, changes: RouteParams) => {
+        const content = <>{label} <strong>{count}</strong></>;
+        return count > 0 ? <a href={link(changes)}>{content}</a> :
+          <span title="해당 근거 없음">{content}</span>;
+      };
+      return <>
       <div className="network-scope-heading">
         <h2>통신 범위</h2>{filter}
         <span className="network-scope-total"><b>{data.counts.socket}</b> 저장된 소켓</span>
       </div>
-      <p className="network-scope-basis">상대 IP가 확인된 소켓 <b>{data.socket_peer_count}개</b></p>
-      <ScopeBar counts={data.socket_scopes || {}} max={data.socket_peer_count}/>
+      <p className="network-scope-basis">통신 범위 집계 근거 <b>{classifiedCount}개</b> (상대 IP 확인 {data.socket_peer_count}개, 상대 IP 미복원 소켓 {incompleteSockets}개, 소켓 본체 미복원 참조 {missingSocketReferences}개)</p>
+      <ScopeBar counts={scopeCounts} max={classifiedCount}/>
       <div className="network-scopes">{scopes.map(([key, label]) => {
-        const count = data.socket_scopes?.[key];
+        const count = scopeCounts[key];
         const conntrack = key === externalScope ? data.external_candidates?.conntrack_count : undefined;
-        const socketShare = count == null ? '—' : count + ' / ' + (data.socket_peer_count ? (100 * count / data.socket_peer_count).toFixed(1) : '0.0') + '%';
+        const socketShare = count == null ? '—' : count + ' / ' + (classifiedCount ? (100 * count / classifiedCount).toFixed(1) : '0.0') + '%';
         const changes = count === 0 && conntrack ? externalEvidence('conntrack') : { scope: scope === key ? null : key, page: null };
+        if (key === 'unknown') return <a key={key} className={'network-scope-unknown ' + scopeTone[key]}
+          href={link({ view: 'unknown', tab: null, kind: null, scope: null, socket_group: null,
+            peer_id: null, peer_address: null, evidence_id: null, queue_socket: null, page: null })}
+          title="상대 IP를 복원하지 못한 연결형 소켓과 소켓 본체가 없는 FD 참조">
+          <span><i className="dot" aria-hidden="true"/>{label}</span>
+          <small className="network-scope-stats">
+            <span>소켓 <strong>{incompleteSockets}</strong></span>
+            <span>FD 참조 <strong>{missingSocketReferences}</strong></span>
+          </small>
+        </a>;
+        if (key === externalScope) {
+          const socketTarget = externalEvidence('socket');
+          const conntrackTarget = externalEvidence('conntrack');
+          const titleTarget = (count ?? 0) > 0 ? socketTarget : conntrack ? conntrackTarget : null;
+          const titleContent = <><i className="dot" aria-hidden="true"/>{label}</>;
+          return <div key={key} className={'network-scope-multi ' + scopeTone[key]}
+            title="Pod, Service, 클러스터 대역으로 확인되지 않은 상대 IP">
+            {titleTarget ? <a className="network-scope-title" href={link(titleTarget)}>{titleContent}</a> :
+              <span>{titleContent}</span>}
+            <small className="network-scope-stats network-scope-unknown-stats">
+              {evidenceMetric('소켓', count ?? 0, socketTarget)}
+              {evidenceMetric('conntrack', conntrack ?? 0, conntrackTarget)}
+            </small>
+          </div>;
+        }
         return <a key={key} className={scopeTone[key]} aria-current={scope === key ? 'true' : undefined}
           href={link(changes)}>
           <span><i className="dot" aria-hidden="true"/>{label}</span>
-          <small>{conntrack == null ? socketShare : `소켓 ${socketShare} / conntrack ${conntrack}`}</small>
+          <small>{socketShare}</small>
         </a>;
       })}</div>
       <section className="network-socket-groups" aria-labelledby="network-socket-groups-heading">
-        <h3 id="network-socket-groups-heading">상대 IP가 없는 소켓 <span>{data.counts.socket - data.socket_peer_count}개</span></h3>
+        <h3 id="network-socket-groups-heading">별도 소켓 유형 <span>{separateCount}개</span></h3>
         <div className="network-socket-group-list">{socketGroups.map(([key, label]) =>
           <a key={key} href={link({ view: 'evidence', tab: 'evidence', kind: 'all-sockets', scope: null,
             socket_group: key, page: null })}>
@@ -146,8 +186,36 @@ function ScopeSummary({ query, scope, link, filter }: {
           </a>
         )}</div>
       </section>
-    </>}</QueryState>
+    </>;
+    }}</QueryState>
   </section>;
+}
+
+function UnknownScope({ query, link }: { query: ApiQuery<NetworkSummary>; link: Link }) {
+  return <QueryState query={query}>{data => {
+    const items = [
+      {
+        title: '상대 IP 미복원 소켓', count: data.socket_scopes?.unknown ?? 0,
+        description: '연결 기록은 있지만 상대 IP가 없거나 해석되지 않은 소켓입니다.',
+        kind: 'all-sockets'
+      },
+      {
+        title: '소켓 본체 미복원 참조', count: data.counts.socket_reference ?? 0,
+        description: 'FD가 가리키는 소켓 주소에 해당하는 소켓 기록이 없습니다.',
+        kind: 'socket_reference'
+      }
+    ] as const;
+    return <section className="panel network-unknown-page">
+      <PanelHead title="미확인 근거" sub="저장된 기록에서 통신 상대나 소켓 본체를 복원하지 못한 경우"/>
+      <div className="network-unknown-options">{items.map(item => <div className="network-unknown-option" key={item.kind}>
+        <div><h3>{item.title}</h3><p>{item.description}</p></div>
+        <strong>{item.count}건</strong>
+        {item.count > 0 ? <a className="btn" href={link({ view: 'evidence', tab: 'evidence', kind: item.kind,
+          scope: 'unknown', socket_group: null, evidence_id: null, page: null })}>기록 보기</a> :
+          <span className="network-unknown-none">해당 기록 없음</span>}
+      </div>)}</div>
+    </section>;
+  }}</QueryState>;
 }
 
 function PodDistribution({ query, link, params, scope }: {
@@ -155,7 +223,7 @@ function PodDistribution({ query, link, params, scope }: {
 }) {
   const count = (row: SocketDistribution) => scope ? row.scopes[scope] : row.socket_count;
   return <section className="panel">
-    <PanelHead title="Pod별 통신 분포" sub="상대 IP가 확인된 소켓" end={params.pod_uid && <a className="btn"
+    <PanelHead title="Pod별 통신 분포" sub="저장된 소켓의 통신 범위" end={params.pod_uid && <a className="btn"
       href={link({ pod_uid: null, page: null })}>Pod 전체</a>}/>
     <QueryState query={query}>{data => {
       const pods = (data.socket_pods || []).filter(row => count(row) > 0);
@@ -225,6 +293,16 @@ function fds(row: NetworkEvidence) {
   ).join(', ') || '—';
 }
 
+function socketReferenceFds(row: NetworkEvidence) {
+  const descriptors = Array.isArray(row.details.descriptors) ? row.details.descriptors : [];
+  return descriptors.flatMap(record => {
+    if (!record || typeof record !== 'object') return [];
+    const descriptor = record as Record<string, unknown>;
+    if (typeof descriptor.host_pid !== 'number' || typeof descriptor.fd !== 'number') return [];
+    return ['PID ' + descriptor.host_pid + ' / FD ' + descriptor.fd];
+  }).join(', ') || '—';
+}
+
 function socketOwnerLabel(row: NetworkEvidence) {
   return row.owner_labels?.join(', ') || (Array.isArray(row.details.owner_pids) &&
     row.details.owner_pids.map(pid => 'PID ' + pid).join(', ')) || '—';
@@ -233,6 +311,8 @@ function socketOwnerLabel(row: NetworkEvidence) {
 function recordCells(row: NetworkEvidence, category?: SocketCategory) {
   const local = endpoint(row.local), peer = endpoint(row.peer);
   if (row.kind === 'arp') return [peer, shown(row.details.mac), shown(row.details.interface), shown(row.state)];
+  if (row.kind === 'socket_reference') return [shown(row.details.socket_address), row.node_name,
+    typeof row.details.reference_count === 'number' ? row.details.reference_count + '개' : '—', '미복원'];
   if (row.kind === 'control_socket') return [strings(row.details.paths).join(', ') || '경로 미확인', row.node_name,
     controlSocketHolders(row.details.holders).join(', ') || '—', controlPeerEvidence(row)];
   if (row.kind === 'session') {
@@ -352,12 +432,15 @@ function sessionFacts(row: NetworkEvidence, ownerProcess?: Process): Fact[] {
     row.owner_labels?.length === 1 ? row.owner_labels[0] :
     typeof pid === 'number' ? 'PID ' + pid + ' / 프로세스 연결 미확인' : '프로세스 연결 미확인';
   const bytes = row.details.byte_length;
+  const methodOrStatus = row.details.method_or_status;
+  const methodLabel = typeof methodOrStatus === 'string' && /^(?:HTTP\/\d|\d{3}(?:\s|$))/.test(methodOrStatus)
+    ? '응답 상태' : 'HTTP 메서드';
   const ownerId = row.owner_process_ids?.length === 1 ? row.owner_process_ids[0] : undefined;
   return [
     ['프로세스', ownerId ? <a href={href('workload', { process_id: ownerId })}>{process}</a> : process],
     ['FD', shown(row.details.fd)],
     ['호스트', shown(row.details.host_header)],
-    ['HTTP 메서드 또는 응답 상태', shown(row.details.method_or_status)],
+    [methodLabel, shown(methodOrStatus)],
     ['버퍼 크기', typeof bytes === 'number' ? bytes.toLocaleString() + ' B' : '—'],
     ['근거 소스', shown(row.details.source_kind)]
   ];
@@ -398,9 +481,7 @@ function controlSocketFacts(row: NetworkEvidence): Fact[] {
     ['소켓 보유 프로세스', controlSocketHolders(row.details.holders, true).join(', ') || '—'],
     ['연결 근거', controlPeerEvidence(row)],
     ['러드럭 기록 상태', shown(row.state)],
-    ['근거 소스', strings(row.details.facts).map(fact => factLabels[fact] || fact).join(', ') || '—'],
-    ['확인 한계', strings(row.details.reasons).map(reason =>
-      reason === 'sender_ambiguous' ? '실제 송신 프로세스 미확인' : reason).join(', ') || '—']
+    ['근거 소스', strings(row.details.facts).map(fact => factLabels[fact] || fact).join(', ') || '—']
   ];
 }
 
@@ -416,36 +497,47 @@ function EvidenceDetails({ query, selected, ownerProcess, kind, category: select
     {!selected && !query.data && !query.loading && !query.error && <Empty>표에서 기록을 선택하세요.</Empty>}
     <QueryState query={query}>{row => {
       const socket = row.kind === 'socket';
+      const socketReference = row.kind === 'socket_reference';
       const protocol = typeof row.details.protocol === 'string' ? row.details.protocol.toUpperCase() : undefined;
       const isTcp = socket && protocol === 'TCP';
       const arp = row.kind === 'arp';
       const session = row.kind === 'session';
-      const title = socket ? 'Socket ' + sourceName(row) : category === 'conntrack' ? 'Conntrack ' + sourceName(row) :
+      const title = socketReference ? '소켓 참조 ' + shown(row.details.socket_address) :
+        socket ? 'Socket ' + sourceName(row) : category === 'conntrack' ? 'Conntrack ' + sourceName(row) :
         category === 'timewait' ? 'TIME_WAIT ' + sourceName(row) : session ? sessionPod(row, ownerProcess) : evidenceTitle(row);
       const owner = socket ? socketOwnerLabel(row) : '—';
-      const sub = arp ? 'ARP / neighbor ' + sourceName(row) : session ? sourceName(row) : row.kind === 'control_socket' ? row.node_name :
+      const sessionSource = sourceName(row);
+      const sessionSub = sessionSource.startsWith(row.node_name + ':')
+        ? sessionSource.slice(row.node_name.length + 1) : sessionSource;
+      const sub = socketReference ? row.node_name + ' / kernel_fds' :
+        arp ? 'ARP / neighbor ' + sourceName(row) : session ?
+        sessionSub :
+        row.kind === 'control_socket' ? row.node_name :
         owner !== '—' && (category === 'socket' || category === 'all-sockets') ? owner :
         [row.node_name, category ? protocol : sourceName(row)].filter(Boolean).join(' / ');
-      const facts: Fact[] = category ? socketFacts(row, category) : session ? sessionFacts(row, ownerProcess) : arp ? [
+      const facts: Fact[] = socketReference ? [
+        ['FD가 가리키는 소켓 주소', shown(row.details.socket_address)],
+        ['소켓 본체', '저장된 커널 소켓 기록 없음'],
+        ['FD 참조', socketReferenceFds(row)],
+        ['근거', shown(row.details.reference_source)]
+      ] : category ? socketFacts(row, category) : session ? sessionFacts(row, ownerProcess) : arp ? [
         ['MAC 주소', shown(row.details.mac)], ['인터페이스', shown(row.details.interface)],
         ['상태', shown(row.state)], ['노드', row.node_name]
       ] :
         row.kind === 'control_socket' ? controlSocketFacts(row) : [
         ['유형', kinds.find(([key]) => key === row.kind)?.[1] || row.kind],
-        ['출발지', endpoint(row.local)], ['상대', endpoint(row.peer)], ['상태', shown(row.state)],
+        ['출발지', endpoint(row.local)], ['상대', endpoint(row.peer)], [row.kind === 'chain' ? '신뢰도' : '상태', shown(row.state)],
         ...Object.entries(row.details).filter(([key, value]) => value != null && (row.kind !== 'pod_relation' || key !== 'tier'))
           .map(([key, value]): [string, React.ReactNode, string] =>
           [labels[key] || key, typeof value === 'object' ?
             <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : shown(value), key])
       ];
       const socketId = session && typeof row.details.socket_evidence_id === 'string' ? row.details.socket_evidence_id : null;
-      const preview = session && typeof row.details.preview_utf8 === 'string' ? row.details.preview_utf8 : null;
       return <div className={session ? 'network-detail network-session-detail' : 'network-detail'} tabIndex={0}>
         <h3>{title}</h3>
-        <p className="mono">{sub}</p>
+        <p className="mono" title={session ? sessionSource : undefined}>{sub}</p>
         {selected?.peer_match === 'address_only' && <p>IP 일치 / 포트 없음</p>}
         <Facts items={facts}/>
-        {preview && <SessionPreview key={row.evidence_id} text={preview}/>}
         {row.kind === 'control_socket' && <ControlCalls key={row.evidence_id} calls={row.details.calls} selected={callId}/>}
         {isTcp && category && <div className="network-detail-actions">
           <a className="btn primary" href={link({ view: 'evidence', tab: 'queues', queue_socket: row.evidence_id, evidence_id: null })}>TCP 큐 보기</a>
@@ -547,12 +639,18 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
   page: number; selected?: NetworkEvidence; ownerProcess?: Process; caseId: string; filters: React.ReactNode;
   bars?: readonly Bar[]; otherArpStates?: string; overviewHref: string;
 }) {
-  const columns = category ? socketColumns[category] : kind === 'session' ? ['Pod', '근거 소스', '프로토콜', '크기'] :
+  const columns = category ? socketColumns[category] : kind === 'socket_reference' ?
+    ['FD가 가리키는 주소', '노드', 'FD 참조', '소켓 본체'] : kind === 'session' ? ['Pod', '근거 소스', '프로토콜', '크기'] :
     kind === 'arp' ? ['IP 주소', 'MAC 주소', '인터페이스', '상태'] :
-    kind === 'control_socket' ? ['Unix 소켓 경로 후보', '노드', '소켓 보유 프로세스', '연결 근거'] : ['기록', '로컬/출발지', '상대/대상', '상태'];
-  const title = category ? 'Socket Records' : kind === 'arp' ? 'ARP Neighbors' : kind === 'session' ? 'HTTP & TLS Sessions' :
+    kind === 'control_socket' ? ['Unix 소켓 경로 후보', '노드', '소켓 보유 프로세스', '연결 근거'] :
+    ['기록', '로컬/출발지', '상대/대상', kind === 'chain' ? '신뢰도' : '상태'];
+  const title = category === 'all-sockets' && params.scope === 'unknown' ? '상대 IP 미복원 소켓' :
+    category === 'external' ? '외부 후보 소켓' :
+    category === 'conntrack' && params.scope === externalScope ? '외부 후보 conntrack' :
+    category ? 'Socket Records' : kind === 'arp' ? 'ARP Neighbors' : kind === 'session' ? 'HTTP & TLS Sessions' :
     kind === 'control_socket' ? '제어 소켓 기록' : kinds.find(([key]) => key === kind)?.[1];
-  const source = category ? socketSources[category] : kind === 'arp' ? caseId + ' / kernel_arp_neighbors' :
+  const source = category ? socketSources[category] : kind === 'socket_reference' ? caseId + ' / kernel_fds' :
+    kind === 'arp' ? caseId + ' / kernel_arp_neighbors' :
     kind === 'session' ? caseId + ' / session_buffers' : kind === 'control_socket' ? caseId + ' / control_socket_connections' : undefined;
   const externalConntrack = category === 'conntrack' && params.scope === externalScope;
   const activeCategory = externalConntrack ? 'external' : category;
@@ -606,12 +704,13 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
 
 export default function Network({ params, activeCase, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
+  const unknownView = params.view === 'unknown';
   const podDiffView = params.view === 'pod-diff' || params.tab === 'pod-diff';
   const queueView = params.tab === 'queues';
   const evidenceView = !podDiffView && (queueView || params.view === 'evidence' || Boolean(params.evidence_id) || (params.tab === 'evidence' && !params.peer_id));
   const evidenceHome = evidenceView && params.tab === 'overview' && !params.evidence_id;
   const peerView = Boolean(params.peer_id) && !evidenceView && !podDiffView;
-  const overview = !evidenceView && !peerView && !podDiffView;
+  const overview = !unknownView && !evidenceView && !peerView && !podDiffView;
   const kind = kinds.find(([key]) => key === params.kind)?.[0] ||
     kinds.find(([key]) => params.evidence_id?.startsWith(key + '_'))?.[0] || 'socket';
   const distributionKind = evidenceView && !evidenceHome && (kind === 'arp' || kind === 'session' || kind === 'control_socket') ? kind : null;
@@ -628,10 +727,12 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
   const evidenceOverviewLink = href('network', { ...filters, view: 'evidence', tab: 'overview' });
   const evidenceSectionLink = (section: EvidenceSection) => section === 'diff'
     ? link({ view: 'pod-diff', tab: 'pod-diff', node: null, pod_uid: null, process_id: null,
-      peer_id: null, evidence_id: null, page: null })
+      peer_id: null, peer_address: null, evidence_id: null, page: null })
     : link({ view: 'evidence', tab: section === 'queues' ? 'queues' : 'evidence',
       kind: section === 'queues' ? null : evidenceKinds[section], socket_group: null,
       scope: externalConntrack || section === 'unix' ? null : scope,
+      peer_id: section === 'unix' ? null : params.peer_id,
+      peer_address: section === 'unix' ? null : params.peer_address,
       baseline_pod_uid: null, target_pod_uid: null, baseline_node: null, target_node: null,
       page: null, evidence_id: null, queue_socket: null, call_id: null });
   const evidenceLink = peerView ? evidenceSectionLink('sockets') : scope
@@ -648,7 +749,7 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
   const queues = useApi<TcpQueuePage>(queueView ? '/network/tcp-queues' : null, {
     ...recordFilters, socket_evidence_id: params.queue_socket, offset: params.queue_socket ? 0 : recordFilters.offset
   });
-  const evidenceRecords = useApi<NetworkEvidencePage>(overview || evidenceHome || queueView || podDiffView ? null : '/network/evidence', {
+  const evidenceRecords = useApi<NetworkEvidencePage>(unknownView || overview || evidenceHome || queueView || podDiffView ? null : '/network/evidence', {
     ...recordFilters, kind: peerView ? 'socket' : kind, socket_group: selectedGroup?.[0],
     ...(distributionKind && { limit: 200, offset: 0 }),
     protocol: !peerView && category === 'socket' ? 'tcp' : undefined
@@ -680,21 +781,23 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
     {params.process_id && <a className="btn" href={link({ process_id: null, page: null, evidence_id: null, queue_socket: null })}>프로세스 필터 해제</a>}
   </div>;
   return <div className="network-screen live-screen">
-    <Title end={evidenceView || podDiffView ? <nav className={'tabs network-tabs' + (evidenceHome ? ' network-overview-tabs' : '')} aria-label="네트워크 탭">
+    <Title end={evidenceView || podDiffView ? <nav className="tabs network-tabs" aria-label="네트워크 탭">
         <a className={evidenceHome ? 'active' : undefined} aria-current={evidenceHome ? 'page' : undefined} href={evidenceOverviewLink}>Overview</a>
-        {evidenceSections.filter(([section]) => !params.peer_id || section !== 'unix').map(([section, label]) => {
+        {evidenceSections.map(([section, label]) => {
           const active = section === 'diff' ? podDiffView : !podDiffView && !evidenceHome &&
-            (section === 'queues' ? queueView : !queueView && (evidenceKinds[section] === kind || (section === 'sockets' && Boolean(category))));
+            (section === 'queues' ? queueView : !queueView && (evidenceKinds[section] === kind || (section === 'sockets' && (Boolean(category) || kind === 'socket_reference'))));
           return <a key={section} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}
             href={evidenceSectionLink(section)}>{label}</a>;
         })}
-      </nav> : <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
+      </nav> : unknownView ? <a className="btn" href={href('network', filters)}>통신 범위로 돌아가기</a> :
+      <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
         {peerView && <a className="btn" href={statistics}>통계로 돌아가기</a>}
         {overview && params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}
         <a className="btn" href={evidenceLink}>Evidence</a>
-      </div>}>{evidenceHome ? 'Evidence' : 'Network'}</Title>
+      </div>}>{unknownView ? '미확인 근거' : evidenceHome ? 'Evidence' : 'Network'}</Title>
     <div className="network-body" key={[params.view, params.tab, params.kind, params.peer_id].join('/')}>
-    {podDiffView ? <PodDiff params={params} caseId={activeCase.case_id} link={link}/> : evidenceHome ?
+    {unknownView ? <UnknownScope query={summary} link={link}/> :
+      podDiffView ? <PodDiff params={params} caseId={activeCase.case_id} link={link}/> : evidenceHome ?
       <QueryState query={summary}>{data => {
         const tcpCount = data.tcp_socket_count ?? overviewSockets.data?.total;
         const tcpStates = data.tcp_states ?? (overviewSockets.data && countStates(overviewSockets.data.items));
@@ -717,13 +820,20 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
     </> : peerView ? <PeerSockets query={records} params={params} link={link} page={page} caseId={activeCase.case_id}/>
       : queueView ? <TcpQueues query={queues} params={params} link={link} page={page} caseId={activeCase.case_id} filters={recordControls}/>
       : <>
-        {distributionKind ? distribution && <Metrics items={distribution.metrics}/> : <QueryState query={summary}>{data => <Metrics items={[
+        {distributionKind ? distribution && <Metrics items={distribution.metrics}/> : <QueryState query={summary}>{data => <Metrics items={(category === 'external' || externalConntrack) ? [
+            ['외부 후보 소켓', data.socket_scopes?.external_candidate ?? 0],
+            ['외부 후보 conntrack', data.external_candidates?.conntrack_count ?? 0]
+          ] : scope === 'unknown' &&
+          (category === 'all-sockets' || category === 'socket' || kind === 'socket_reference') ? [
+            ['상대 IP 미복원 소켓', data.socket_scopes?.unknown ?? 0],
+            ['소켓 본체 미복원 참조', data.counts.socket_reference ?? 0]
+          ] : [
+          kind === 'socket_reference' ? ['소켓 본체 미복원 참조', data.counts.socket_reference ?? '—'] :
           selectedGroup ? [selectedGroup[1], data.socket_groups[selectedGroup[0]]] :
-            category === 'external' ? ['외부 후보 소켓', records.data?.total ?? '—'] :
             category === 'all-sockets' && selectedScope ? [selectedScope[1] + ' 소켓', data.socket_scopes?.[selectedScope[0]] ?? '—'] :
             category && category !== 'all-sockets' ? ['TCP 소켓', data.tcp_socket_count ?? '—'] : ['소켓', data.counts.socket],
           ['TIME_WAIT', data.counts.timewait],
-          externalConntrack ? ['외부 후보 conntrack', records.data?.total ?? '—'] : ['conntrack', data.counts.conntrack],
+          ['conntrack', data.counts.conntrack],
           ['ARP', data.counts.arp]
         ]}/>}</QueryState>}
         <EvidenceRecords query={records} detail={detail} params={params} link={link}

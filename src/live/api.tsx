@@ -216,11 +216,13 @@ export function useScreenPreparation(onPrepared: LiveScreenProps['onPrepared'], 
   return Boolean(onPrepared);
 }
 
-export function QueryState<T>({ query, children }: { query: ApiQuery<T>; children: (data: T) => ReactNode }) {
+export function QueryState<T>({ query, children, fallback = null }: {
+  query: ApiQuery<T>; children: (data: T) => ReactNode; fallback?: ReactNode;
+}) {
   if (query.error) return <div className="live-state" role="alert">
     <p>{query.error}</p><button type="button" className="btn" onClick={query.retry}>다시 불러오기</button>
   </div>;
-  return query.data ? children(query.data) : null;
+  return query.data ? children(query.data) : fallback;
 }
 
 export function usePage(params: RouteParams) {

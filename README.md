@@ -42,8 +42,8 @@ Docker Desktop을 실행하고, Docker 빌드에 사용할 SSH 에이전트에 �
 PowerShell에서 분석 결과 폴더를 지정한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다. 폴더에는 analysis.db와 동반 근거가 있어야 합니다.
 
 ~~~powershell
-$env:CASE_DIR = (Resolve-Path -LiteralPath 'N:\GUI\output\RS04-S1\analysis').Path
-$env:CASE_ID = 'RS04-S1'
+$env:CASE_DIR = (Resolve-Path -LiteralPath (Read-Host '러드럭 분석 결과 폴더 경로')).Path
+$env:CASE_ID = 'example-case'
 docker compose up --build -d
 ~~~
 
@@ -59,8 +59,8 @@ Compose는 호스트의 127.0.0.1에만 포트를 공개합니다. 컨테이너 
 컨테이너 안에서 사건 폴더 이름은 case로 보이므로 CASE_ID로 화면에 표시할 사건 이름을 지정합니다. 한 Compose 프로젝트에는 한 사건 결과를 연결하고, 다른 사건을 열 때는 별도의 Compose 프로젝트 이름과 상태 볼륨을 사용합니다.
 
 ~~~powershell
-docker compose -p rs04-s1 up --build -d
-docker compose -p rs04-s1 down
+docker compose -p example-case up --build -d
+docker compose -p example-case down
 ~~~
 
 Docker 엔진이 실행되지 않거나 SSH 키로 rrudrok에 접근할 수 없으면 이미지를 빌드할 수 없습니다. 인터넷 연결은 첫 빌드의 기본 이미지, 패키지, 비공개 Git 의존성 다운로드에도 필요합니다.

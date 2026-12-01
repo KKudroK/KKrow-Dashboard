@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { Facts, Metrics, PanelHead, Title, Empty, go, href } from '../ui';
+import { Facts, Metrics, PanelHead, Title, Empty, go, href, type Fact } from '../ui';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type LiveScreenProps } from './api';
 import type { Container, Page, Process, RouteParams, Workload as WorkloadRow } from './contracts';
 import NodeFilter from './NodeFilter';
@@ -69,7 +69,7 @@ function processRuntime(process: Process, includeVersion = false) {
     rawFamily === 'native' ? 'Native' : rawFamily;
   const version = includeVersion ? process.runtime_version?.trim() : null;
   const shownVersion = family === 'Go' ? version?.replace(/^go(?=\d)/i, '') : version;
-  return [family, shownVersion].filter(Boolean).join(' ') || '런타임 미확인';
+  return [family, shownVersion].filter(Boolean).join(' ') || null;
 }
 
 function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations }: {
@@ -165,13 +165,16 @@ function IdentityValue({ name, label, value }: { name: string; label: string; va
 }
 
 function ProcessDetails({ process: p }: { process: Process }) {
+  const runtime = processRuntime(p, true);
+  const facts: Fact[] = [
+    ['노드', p.node_name],
+    ['런타임', runtime || '미확인'],
+    p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
+    p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인']
+  ];
   return <div className="detail-body" role="region" aria-label="선택한 프로세스 정보" tabIndex={0}>
     <h3>{p.comm}</h3><p className="muted">PID {p.host_pid}</p>
-    <Facts items={[
-      ['노드', p.node_name], ['런타임', processRuntime(p, true)],
-      p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
-      p.container_name ? ['컨테이너', <IdentityValue name={p.container_name} label="ID" value={p.container_id}/>] : ['컨테이너 ID', p.container_id || '미확인']
-    ]}/>
+    <Facts items={facts}/>
     <div className="bottom-actions" role="group" aria-label="프로세스 관련 화면">
       <a className="btn primary" href={href('network', { process_id: p.id })}>Network 열기</a>
       {p.target_id && (p.cfg_units ?? 0) > 0 && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>}
@@ -249,8 +252,10 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
                 };
               })}
               processes={processes.map(item => ({
-                id: item.id, title: item.comm, sub: 'PID ' + item.host_pid + ' / ' + processRuntime(item),
-                tooltip: [item.comm, 'PID ' + item.host_pid, '런타임: ' + processRuntime(item, true)].join('\n'),
+                id: item.id, title: item.comm,
+                sub: 'PID ' + item.host_pid + ' / ' + (processRuntime(item) || '런타임 미확인'),
+                tooltip: [item.comm, 'PID ' + item.host_pid,
+                  '런타임: ' + (processRuntime(item, true) || '미확인')].join('\n'),
                 selected: item.id === selectedProcess?.id, to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
               }))}/>
             <footer className="trail"><span title={trail}>{trail}</span></footer>

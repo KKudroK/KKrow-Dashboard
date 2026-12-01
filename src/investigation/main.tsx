@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CaseSummary, FunctionDetail, FunctionListItem, NetworkEvidence, NetworkEvidencePage, Page, Process } from '../live/contracts';
 import { extractFindings, type Finding, type FindingKind } from './findings';
+import './standalone.css';
 import './style.css';
 
 async function api<T>(path: string, signal: AbortSignal): Promise<T> {

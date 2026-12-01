@@ -2,7 +2,7 @@ import type { ControlFlow } from '../src/live/contracts';
 
 export type RecoveredLiteral = { kind?: string; text?: string; address?: string; pc?: string };
 export type CallRecord = { pc: string; target?: string | null; target_name?: string | null; args?: unknown[] };
-export type CallFlow = Omit<ControlFlow, 'calls'> & { calls?: CallRecord[] };
+export type CallFlow = Pick<ControlFlow, 'blocks'> & { calls?: CallRecord[] | null };
 export type StringReference = {
   address: string;
   pc?: string;

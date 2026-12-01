@@ -96,7 +96,11 @@ Pod 목록과 집계는 UID별로 중복을 제거한다. 로컬 프로세스나
 
 ### Network
 
-/network/peers의 socket_count는 정규화된 목적지 IP와 포트 조합별 소켓 레코드 수다. 포트가 저장되지 않은 소켓은 port=null 그룹에 속한다. scope는 loop, cluster, external_candidate, unknown 중 하나다.
+/network/peers의 socket_count는 정규화된 목적지 IP와 포트 조합별 소켓 레코드 수다. 포트가 저장되지 않은 소켓은 port=null 그룹에 속한다. scope는 loop, cluster, external_candidate, unknown 중 하나다. 상대 IP가 루프백이면 loop, 복원된 Pod IP나 저장된 Service IP 또는 설정된 클러스터 대역에 속하면 cluster, 그 밖의 해석 가능한 상대 IP는 공인과 사설을 구분하지 않고 external_candidate로 분류한다. 이 이름은 클러스터 소속으로 확인되지 않은 상대 후보를 뜻하며 실제 외부 통신이나 악성 여부를 확정하지 않는다.
+
+unknown은 연결 상태 등으로 상대 IP가 있어야 하는 소켓 기록에서 IP가 없거나 해석되지 않을 때 사용한다. 정상적인 Unix, Netlink, 수신 대기, 미연결 UDP 소켓은 이 집계에서 제외하고 별도 유형 목록에 둔다. 같은 노드의 소켓 FD가 저장된 소켓 주소를 참조하는데 kernel_sockets 행이 없는 경우는 별도 socket_reference 근거로 보존하고 counts.socket_reference에 센다. 이 기록은 소켓 자체를 복원한 것과 구분한다. 소켓 행과 참조가 모두 없으면 누락 건수를 추정하지 않는다. 개요의 미확인 항목에는 불완전한 소켓 기록과 누락된 소켓 행의 FD 참조 건수를 각각 표시한다.
+
+conntrack에서 목적지 NAT와 완료 플래그가 확인되고 원래 목적지와 응답 방향 출발지 IP가 다르면, 주소 종류와 관계없이 변환 후 상대를 분류에 사용한다. 원래 목적지는 근거로 함께 보존한다.
 
 /network/tcp-queues는 같은 노드와 네트워크 네임스페이스의 소켓 주소로 저장된 TCP 상태를 연결한다. socket_evidence_id를 전달하면 선택한 소켓의 큐만 읽는다. LISTEN 소켓은 큐 목록과 합계에서 제외한다. queue와 queue_totals는 receive_unread_bytes, send_not_sent_bytes, send_unacknowledged_bytes를 제공한다. 저장된 0은 숫자 0으로, 해당 범위에 저장된 값이 없으면 null로 반환한다. queue_totals는 페이지를 나누기 전에 필터 범위 안에서 저장된 값만 더한다.
 

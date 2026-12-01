@@ -155,35 +155,35 @@
   --ci-scroll-track: #202831;
   --ci-scroll-thumb: #5f7790;
 }
-:is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences) {
+:is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences) {
   scrollbar-gutter: stable;
   scrollbar-color: auto;
   scrollbar-width: auto;
 }
 @media (forced-colors: none) {
   @supports selector(::-webkit-scrollbar) {
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar {
       width: 9px;
       height: 9px;
     }
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-track {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-track {
       background: var(--ci-scroll-track);
       border-radius: 8px;
     }
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-thumb {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-thumb {
       background: var(--ci-scroll-thumb);
       border: 2px solid var(--ci-scroll-track);
       border-radius: 8px;
     }
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-thumb:hover {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-thumb:hover {
       background: #88a5c3;
     }
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-button {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences)::-webkit-scrollbar-button {
       display: none;
     }
   }
   @supports not selector(::-webkit-scrollbar) {
-    :is(html, .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences) {
+    :is(html:has(.ci-app), .ci-workspace, .ci-process-list, .ci-finding-scroll, .ci-code-scroll, .ci-record, .ci-occurrences) {
       scrollbar-color: var(--ci-scroll-thumb) var(--ci-scroll-track);
       scrollbar-width: thin;
     }

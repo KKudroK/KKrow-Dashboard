@@ -19,6 +19,7 @@ main:has(> .cfg-screen) {
 .cfg-screen h1 { font-size: clamp(27px, calc(var(--layout-width) * .025), 36px); font-weight: 600; }
 .cfg-screen h2 { letter-spacing: -.015em; font-weight: 650; }
 .cfg-screen .page-title p { color: #c2cbd0; margin-top: 9px; font: 15px var(--font-family); word-spacing: .3em; }
+.cfg-page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cfg-screen .cfg-code-link.primary {
   width: 172px;
   max-width: 100%;
@@ -28,9 +29,10 @@ main:has(> .cfg-screen) {
   border-radius: 7px;
   background: #0664ff;
   box-shadow: none;
+  line-height: 18px;
 }
 .cfg-screen .cfg-code-link.primary:hover { background: #207cff; }
-.cfg-code-link img { flex: none; }
+.cfg-screen .cfg-code-link :is(img, svg) { flex: none; width: 17px; height: 17px; }
 .cfg-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 795fr) minmax(0, 361fr); gap: 16px; }
 .cfg-layout .panel { border-color: transparent; border-radius: 16px; }
 .cfg-layout .cfg-flow-panel {
@@ -143,8 +145,59 @@ main:has(> .cfg-screen) {
 }
 
 .live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 460px; }
+.app:has(> .workspace > main > .cfg-graph-screen) {
+  display: flex;
+  flex-direction: column;
+  height: var(--layout-dynamic-height);
+  min-height: 0;
+  overflow: clip;
+}
+.workspace:has(> main > .cfg-graph-screen),
+main:has(> .cfg-graph-screen),
+.cfg-graph-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.workspace:has(> main > .cfg-graph-screen) > .topbar,
+.cfg-graph-screen > .page-title { flex: none; }
+main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; overflow: hidden; }
+.cfg-graph-screen .cfg-layout { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.cfg-graph-screen .cfg-layout > .panel { min-height: 0; }
+.cfg-graph-screen .cfg-layout .panel-head { flex: none; }
+.cfg-graph-screen .live-cfg-flow { min-height: 0; }
+.cfg-graph-screen .cfg-detail-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+.cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content) {
+  --cfg-scroll-track: #202831;
+  --cfg-scroll-thumb: #5f7790;
+  scrollbar-gutter: stable;
+}
+@media (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content)::-webkit-scrollbar { width: 9px; height: 9px; }
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content)::-webkit-scrollbar-track {
+      background: var(--cfg-scroll-track);
+      border-radius: 8px;
+    }
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content)::-webkit-scrollbar-thumb {
+      background: var(--cfg-scroll-thumb);
+      border: 2px solid var(--cfg-scroll-track);
+      border-radius: 8px;
+    }
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content)::-webkit-scrollbar-thumb:hover { background: #88a5c3; }
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content)::-webkit-scrollbar-button { display: none; }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .cfg-graph-screen :is(.live-cfg-graph, .cfg-detail-content) {
+      scrollbar-color: var(--cfg-scroll-thumb) var(--cfg-scroll-track);
+      scrollbar-width: thin;
+    }
+  }
+}
 .live-cfg-flow > .empty, .cfg-inspector > .empty { flex: 1; align-content: center; justify-content: center; min-height: 0; }
-.live-cfg-graph { min-height: 0; overflow: auto; }
+.live-cfg-graph { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .live-cfg-graph .cfg-canvas { min-width: 615px; min-height: 460px; }
 .live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
 .live-cfg-graph .cfg-branch-label {
@@ -181,6 +234,8 @@ main:has(> .cfg-screen) {
 @media (max-width: 752px) {
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }
   .live-cfg-flow { min-height: 440px; }
+  .cfg-graph-screen .cfg-layout { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .cfg-graph-screen .live-cfg-flow { min-height: 0; }
 }
 @media (max-width: 512px) {
   .cfg-screen .page-title { margin-bottom: 18px; }

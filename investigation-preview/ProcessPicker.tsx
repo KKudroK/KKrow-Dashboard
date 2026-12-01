@@ -30,10 +30,11 @@ function processLabel(row: AnalysisProcess) {
   return row.comm + ' / PID ' + row.pid + ' / ' + row.node_name;
 }
 
-export function ProcessPicker({ groups, selected, onSelect }: {
+export function ProcessPicker({ groups, selected, onSelect, onPreview }: {
   groups: Record<Group, AnalysisProcess[]>;
   selected: AnalysisProcess;
   onSelect: (id: string) => void;
+  onPreview?: (process: AnalysisProcess) => void;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
@@ -84,6 +85,8 @@ export function ProcessPicker({ groups, selected, onSelect }: {
           {visible.map(({ group, rows }) => <section className={'ci-process-group ' + group} key={group} aria-label={groupLabels[group]}>
             <h3>{groupLabels[group]}<span>{rows.length}</span></h3>
             {rows.map(row => <button type="button" key={row.id} aria-pressed={row.id === selected.id}
+              onPointerEnter={onPreview && row.id !== selected.id ? () => onPreview(row) : undefined}
+              onFocus={onPreview && row.id !== selected.id ? () => onPreview(row) : undefined}
               onClick={() => { close(); if (row.id !== selected.id) onSelect(row.id); }}>
               {processLabel(row)}
             </button>)}

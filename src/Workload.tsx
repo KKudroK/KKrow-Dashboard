@@ -17,7 +17,7 @@ const graphGeometry: React.CSSProperties & Record<`--${string}`, string> = {
   '--workload-heading-height': `${headingHeight}px`
 };
 
-type WorkloadNode = { name: string; pid?: number; kind?: string };
+type WorkloadNode = { name: string; pid?: number; runtime?: string };
 
 function NodeColumn<T extends WorkloadNode>({ label, icon, color, items, selected, onPick }: {
   label: string;
@@ -31,7 +31,7 @@ function NodeColumn<T extends WorkloadNode>({ label, icon, color, items, selecte
     <div className="node-list">{items.map((item,i)=><button type="button" key={item.pid || item.name} className={'node '+(i===selected?'selected':'')}
       aria-pressed={i===selected} onClick={()=>onPick(item)}>
       {icon}<span><b>{item.name}</b>{item.pid &&
-        <small className={item.kind === '커널 전용' ? 'workload-kernel' : undefined}>PID {item.pid} / {item.kind}</small>}</span>
+        <small>PID {item.pid} / {item.runtime || '런타임 미확인'}</small>}</span>
     </button>)}</div></div>;
 }
 function Edges({ source, count, color }: { source: number; count: number; color: string }) {
@@ -42,7 +42,7 @@ function Edges({ source, count, color }: { source: number; count: number; color:
 }
 
 function ProcessActions({ pod, container, process }: DemoContext) {
-  if (process.kind === '커널 전용') return null;
+  if (process.kind === 'PodDump 분석 대상 미연결') return null;
   if (container.name === 'istio-proxy') {
     return <div className="bottom-actions">
       <a className="btn" href={href('workload', { pid: pod.containers[0].processes[0].pid })}>같은 Pod 보기</a>
@@ -78,7 +78,11 @@ export default function Workload({params}: { params: UrlParams }) {
       </section>
       <section className="panel inspector"><PanelHead title="프로세스 상세"/><div className="detail-body">
         <h3>{process.name}</h3><p className="mono muted">PID {process.pid}</p>
-        <Facts items={[['노드','worker-01'],['런타임',process.runtime],['Pod UID',pod.uidLabel]]}/>
+        <Facts items={[
+          ['노드', 'worker-01'],
+          ['런타임', process.runtime || '미확인'],
+          ['Pod UID', pod.uidLabel]
+        ]}/>
         <ProcessActions pod={pod} container={container} process={process}/>
       </div></section>
     </div></div>;

@@ -20,6 +20,8 @@ use std::{
     io::ErrorKind,
 };
 
+mod legacy_code;
+
 pub struct Catalog<'a> {
     pub config: &'a Config,
     pub reader: AnalysisReader,
@@ -574,7 +576,7 @@ pub(crate) fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
 }
 
 pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    Filters::require_values(f.view.as_deref(), &["cfg", "pseudocode"])?;
+    Filters::require_values(f.view.as_deref(), &["cfg", "pseudocode", "investigation"])?;
     let target_id = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
     if !c
         .processes()?
@@ -587,6 +589,9 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         target_id: Some(target_id.clone()),
         ..all()
     };
+    if f.view.as_deref() == Some("investigation") {
+        return investigation_functions(c, f, &query, target_id);
+    }
     let rows = c.reader.code(&query)?.into_iter()
         .filter(|unit| code_target_id(unit) == *target_id)
         .filter(|unit| match f.view.as_deref() {
@@ -607,6 +612,109 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 fn representation<'a>(detail: &'a Value, kind: &str) -> Option<&'a Value> {
     let record = detail.get(kind)?;
     Some(record.get("payload").unwrap_or(record))
+}
+
+fn saved_function_detail(c: &Catalog, unit: &CodeUnitView) -> anyhow::Result<Value> {
+    Ok(c.reader
+        .code_unit_detail_in_source(
+            &unit.node_name,
+            unit.source_node_id.as_deref(),
+            &unit.unit_id,
+            &unit.target_id,
+        )?
+        .and_then(|code| code.detail)
+        .unwrap_or_default())
+}
+
+fn pseudocode(detail: &Value) -> Option<Value> {
+    ["rust_like", "pseudocode"].iter().find_map(|key| {
+        let mut payload = representation(detail, key)?.clone();
+        let code = payload
+            .get("code")
+            .or_else(|| payload.get("text"))
+            .or_else(|| payload.get("source"))
+            .and_then(Value::as_str)?
+            .to_owned();
+        payload["code"] = json!(code);
+        Some(payload)
+    })
+}
+
+fn investigation_functions(
+    c: &Catalog,
+    f: &Filters,
+    query: &QueryFilter,
+    target: &str,
+) -> ApiResult {
+    let has = |unit: &CodeUnitView, kind: &str| {
+        unit.representations
+            .iter()
+            .any(|entry| entry.split_once(':').is_some_and(|(name, _)| name == kind))
+    };
+    let units = c
+        .reader
+        .code(query)?
+        .into_iter()
+        .filter(|unit| code_target_id(unit) == target)
+        .filter(|unit| {
+            has(unit, "control_flow") || has(unit, "rust_like") || has(unit, "pseudocode")
+        })
+        .collect::<Vec<_>>();
+    // Most processes fit within the byte budget. Avoid reopening the catalog
+    // between small batches when the caller asks for the full investigation.
+    let limit = f.limit.unwrap_or(1000);
+    let offset = f.offset.unwrap_or(0);
+    // Leave room for the page and case metadata under the API response limit.
+    let budget = 3 * 1024 * 1024;
+    let mut bytes = 0;
+    let mut items = Vec::new();
+    let mut sources = HashMap::new();
+    for unit in units.iter().skip(offset).take(limit) {
+        let records = sources
+            .entry(unit.source_node_id.as_deref())
+            .or_insert_with(|| legacy_code::Records::open(&c.reader, unit.source_node_id.as_deref()));
+        let detail = records
+            .as_mut()
+            .and_then(|records| records.read(&unit.unit_id).ok())
+            .unwrap_or_else(|| saved_function_detail(c, unit).unwrap_or_default());
+        let source = pseudocode(&detail).map(|source| {
+            json!({
+                "code": source["code"], "mode": source["mode"], "line_map": source["line_map"],
+                "literals": source["literals"],
+            })
+        });
+        let flow = representation(&detail, "control_flow")
+            .filter(|payload| payload.is_object())
+            .map(|payload| {
+                let blocks = payload["blocks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|block| json!({"start": block["start"], "end": block["end"]}))
+                    .collect::<Vec<_>>();
+                json!({"blocks": blocks, "calls": payload["calls"]})
+            });
+        let mut item = json!({
+            "id": function_id(c, unit), "target_id": target, "name": unit.name,
+            "start_addr": unit.start_addr, "end_addr": unit.end_addr,
+            "complete": (source.is_some() || !(has(unit, "rust_like") || has(unit, "pseudocode")))
+                && (flow.is_some() || !has(unit, "control_flow")),
+            "pseudocode": source, "cfg": flow,
+        });
+        let mut size = serde_json::to_vec(&item)?.len() + 1;
+        if size > budget {
+            item["pseudocode"] = Value::Null;
+            item["cfg"] = Value::Null;
+            item["complete"] = json!(false);
+            size = serde_json::to_vec(&item)?.len() + 1;
+        }
+        if bytes + size > budget && !items.is_empty() {
+            break;
+        }
+        bytes += size;
+        items.push(item);
+    }
+    Ok(json!({"items": items, "total": units.len(), "limit": limit, "offset": offset}))
 }
 
 fn code_address(value: &str) -> Option<u64> {
@@ -736,34 +844,12 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
             return Err(ApiError::Missing);
         }
     }
-    let detail = c
-        .reader
-        .code_unit_detail_in_source(
-            &unit.node_name,
-            unit.source_node_id.as_deref(),
-            &unit.unit_id,
-            &unit.target_id,
-        )?
-        .and_then(|code| code.detail)
-        .unwrap_or_default();
-    let keys: &[&str] = if view == "cfg" {
-        &["control_flow"]
+    let detail = saved_function_detail(c, unit)?;
+    let mut content = if view == "cfg" {
+        representation(&detail, "control_flow").cloned()
     } else {
-        &["rust_like", "pseudocode"]
+        pseudocode(&detail)
     };
-    let mut content = keys.iter().find_map(|key| {
-        let mut payload = representation(&detail, key)?.clone();
-        if view == "pseudocode" {
-            let code = payload
-                .get("code")
-                .or_else(|| payload.get("text"))
-                .or_else(|| payload.get("source"))
-                .and_then(Value::as_str)?
-                .to_owned();
-            payload["code"] = json!(code);
-        }
-        Some(payload)
-    });
     if view == "cfg" {
         if let Some(cfg) = content.as_mut().filter(|cfg| cfg.is_object()) {
             cfg_details(c, &unit, &detail, cfg)?;

@@ -10,6 +10,7 @@ import LiveWorkload from './live/Workload';
 import LiveCfg from './live/Cfg';
 import LiveNetwork from './live/Network';
 import LiveIndicators from './live/Indicators';
+import ScreenSkeleton from './live/Skeleton';
 import { CaseApiCache, QueryState, useApi } from './live/api';
 import type { CaseSummary, UrlParams } from './live/contracts';
 import { href, useRoute } from './ui';
@@ -94,19 +95,22 @@ function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params:
   }, []);
   const showRequested = useCallback(() => setVisible(requested), [requested]);
   const defaultsReady = preparedDefaults.size === defaultRoutes.length;
-  const initialRouteReady = defaultsReady && !visible && preparedDefaults.has(requested.key);
+  const requestedIsDefault = defaultRoutes.some(route => route.key === requested.key);
+  const requestedDefaultReady = preparedDefaults.has(requested.key);
   useLayoutEffect(() => {
-    if (initialRouteReady) showRequested();
-  }, [initialRouteReady, showRequested]);
+    if (requestedDefaultReady && visible?.key !== requested.key) showRequested();
+  }, [requestedDefaultReady, requested.key, visible?.key, showRequested]);
 
-  const View = visible?.screen.live;
+  const readyRoute = visible?.key === requested.key ? visible : undefined;
+  const View = readyRoute?.screen.live;
   return <>
-    {visible && View && <DashboardShell current={visible.screen.id} caseId={activeCase.case_id}>
-      <View params={visible.params} activeCase={activeCase}/>
-    </DashboardShell>}
+    <DashboardShell current={screen.id} caseId={activeCase.case_id}>
+      {readyRoute && View ? <View params={readyRoute.params} activeCase={activeCase}/> :
+        <ScreenSkeleton screen={screen.id} params={params}/>}
+    </DashboardShell>
     {!defaultsReady && defaultRoutes.map(route =>
       <PrepareView key={route.key} route={route} activeCase={activeCase} onReady={markDefault}/>)}
-    {defaultsReady && !initialRouteReady && visible?.key !== requested.key &&
+    {!requestedIsDefault && visible?.key !== requested.key &&
       <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested}/>}
   </>;
 }
@@ -122,7 +126,9 @@ function Dashboard() {
   if (active.error) return <DashboardShell current={screen.id} caseId="로컬 결과">
     <QueryState query={active}>{() => null}</QueryState>
   </DashboardShell>;
-  if (!active.data) return null;
+  if (!active.data) return <DashboardShell current={screen.id} caseId="불러오는 중">
+    <ScreenSkeleton screen={screen.id} params={params}/>
+  </DashboardShell>;
   const data = active.data;
   return <CaseApiCache key={JSON.stringify([data.case_id, data.run_id])} activeCase={data}>
     <FunctionTabsProvider><CaseDashboard screen={screen} params={params} activeCase={data}/></FunctionTabsProvider>

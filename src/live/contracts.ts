@@ -106,7 +106,13 @@ export type FunctionDetail = (CaseRef & { id: string; target_id: string; name: s
   | { available: true; view: 'pseudocode'; pseudocode: RecoveredPseudocode }
 );
 
-export type NetworkKind = 'socket' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation';
+export type NetworkKind = 'socket' | 'socket_reference' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation' | 'chain';
+export interface PodDiffEvidence {
+  id: string;
+  kind: 'socket' | 'session' | 'chain';
+  node_id: string;
+  pod_uid: string;
+}
 export interface PodDiffPod {
   pod_uid: string;
   pod_name: string | null;
@@ -123,7 +129,7 @@ export interface PodDiffPair {
   target: Pick<PodDiffPod, 'pod_uid' | 'pod_name' | 'pod_namespace' | 'node_name' | 'state'>;
   baseline_only: number;
   target_only: number;
-  network_diffs: { side: 'left_only' | 'right_only'; kind: string; summary: string }[];
+  network_diffs: { side: 'left_only' | 'right_only'; kind: string; summary: string; evidence?: PodDiffEvidence | null }[];
 }
 export interface PodDiffData extends CaseRef {
   available: boolean;

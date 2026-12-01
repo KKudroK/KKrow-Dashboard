@@ -7,14 +7,14 @@ export const pods: DemoPod[] = [
   { name: 'checkout-api-7c9d', uidLabel: 'c920…8d44', containers: [
     { name: 'checkout-api', processes: [
       { pid: 18420, name: 'checkoutd', runtime: 'Go 1.26.8', kind: 'Go' },
-      { pid: 18401, name: 'tini', runtime: '확인 불가', kind: '커널 전용' }
+      { pid: 18401, name: 'tini', runtime: '', kind: 'PodDump 분석 대상 미연결' }
     ] },
     { name: 'istio-proxy', processes: [{ pid: 18436, name: 'envoy', runtime: 'C++', kind: 'C++' }] }
   ] },
   { name: 'payment-worker-64fb', uidLabel: '534c…8021', containers: [
     { name: 'payment-worker', processes: [
       { pid: 21102, name: 'paymentd', runtime: 'Go 1.26.8', kind: 'Go' },
-      { pid: 21090, name: 'tini', runtime: '확인 불가', kind: '커널 전용' }
+      { pid: 21090, name: 'tini', runtime: '', kind: 'PodDump 분석 대상 미연결' }
     ] }
   ] },
   { name: 'inventory-svc-8a2c', uidLabel: 'a53b…0ef1', containers: [

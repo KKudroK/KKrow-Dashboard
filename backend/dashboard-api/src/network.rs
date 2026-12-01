@@ -5,7 +5,7 @@ use crate::{
 };
 use ipnet::IpNet;
 use rrudrok_storage::diff::{diff_from_profiles, DiffOptions, PodDiffPair, PodDiffProfile};
-use rrudrok_storage::reader::{DbCapabilities, NetView, ProcessView, SocketView};
+use rrudrok_storage::reader::{DbCapabilities, FdView, NetView, ProcessView, SocketView};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::{
@@ -14,6 +14,7 @@ use std::{
 };
 
 mod peer_service;
+mod pod_diff_evidence;
 
 const KINDS: &[&str] = &[
     "socket",
@@ -23,6 +24,8 @@ const KINDS: &[&str] = &[
     "session",
     "control_socket",
     "pod_relation",
+    "chain",
+    "socket_reference",
 ];
 const SCOPES: &[&str] = &["loop", "cluster", "external_candidate", "unknown"];
 const SOCKET_GROUPS: &[&str] = &["unix", "netlink", "tcp_listen", "no_peer"];
@@ -39,8 +42,60 @@ fn trusted_pod_ip(ip: IpAddr, cluster_cidr: &[IpNet]) -> bool {
     cluster_cidr.is_empty() || cluster_cidr.iter().any(|cidr| cidr.contains(&ip))
 }
 
+fn peer_scope(
+    ip: IpAddr,
+    pod_ips: &BTreeSet<IpAddr>,
+    service_ips: &BTreeSet<IpAddr>,
+    cluster_cidr: &[IpNet],
+) -> &'static str {
+    if ip.is_loopback() {
+        "loop"
+    } else if pod_ips.contains(&ip)
+        || service_ips.contains(&ip)
+        || cluster_cidr.iter().any(|network| network.contains(&ip))
+    {
+        "cluster"
+    } else {
+        "external_candidate"
+    }
+}
+
 pub fn evidence_id(kind: &str, node: Option<&str>, key: impl serde::Serialize) -> String {
     id(kind, (node, key))
+}
+
+fn kind_from_evidence_id(id: &str) -> Option<&'static str> {
+    KINDS
+        .iter()
+        .copied()
+        .filter(|kind| id.strip_prefix(kind).is_some_and(|tail| tail.starts_with('_')))
+        .max_by_key(|kind| kind.len())
+}
+
+fn unmatched_socket_references<'a>(
+    fds: &'a [FdView],
+    sockets: &[SocketView],
+) -> BTreeMap<(String, String), Vec<&'a FdView>> {
+    let saved = sockets
+        .iter()
+        .map(|socket| (socket.node_name.as_str(), socket.sock_address.as_str()))
+        .collect::<BTreeSet<_>>();
+    let mut missing = BTreeMap::<(String, String), Vec<&FdView>>::new();
+    for fd in fds {
+        if !fd.kind.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("socket")) {
+            continue;
+        }
+        let Some(address) = fd.sk_address.as_deref().filter(|address| !address.trim().is_empty()) else {
+            continue;
+        };
+        if !saved.contains(&(fd.node_name.as_str(), address)) {
+            missing
+                .entry((fd.node_name.clone(), address.to_owned()))
+                .or_default()
+                .push(fd);
+        }
+    }
+    missing
 }
 
 fn row(c: &Catalog, kind: &str, node: &str, id: String, key: Value, observed: Value) -> Value {
@@ -76,6 +131,37 @@ fn socket_group(protocol: &str, state: Option<&str>, has_peer: bool) -> Option<&
     } else {
         (!has_peer).then_some("no_peer")
     }
+}
+
+fn unknown_socket_reason(
+    protocol: &str,
+    state: Option<&str>,
+    raw_ip: Option<&str>,
+    raw_port: Option<i64>,
+    peer: Option<Peer>,
+) -> Option<&'static str> {
+    let tcp = protocol.eq_ignore_ascii_case("TCP");
+    let udp = protocol.eq_ignore_ascii_case("UDP");
+    if peer.is_some() || !(tcp || udp) {
+        return None;
+    }
+    if raw_ip.is_some_and(|ip| ip.parse::<IpAddr>().is_err()) {
+        return Some("invalid_peer_ip");
+    }
+    const TCP_REMOTE_STATES: &[&str] = &[
+        "SYN_SENT", "SYN_RECV", "ESTABLISHED", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT",
+        "CLOSE_WAIT", "LAST_ACK", "CLOSING", "NEW_SYN_RECV",
+    ];
+    if (tcp
+        && state.is_some_and(|state| {
+            TCP_REMOTE_STATES
+                .iter()
+                .any(|remote| state.eq_ignore_ascii_case(remote))
+        })) || (udp && raw_port.is_some_and(|port| port > 0))
+    {
+        return Some("missing_peer_ip");
+    }
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -121,7 +207,7 @@ impl<'a> ProcessOwners<'a> {
 impl Peer {
     fn from_parts(address: Option<&str>, port: Option<i64>) -> Option<Self> {
         let ip = address?.parse::<IpAddr>().ok()?.to_canonical();
-        let port = port.map(u16::try_from).transpose().ok()?;
+        let port = port.and_then(|port| u16::try_from(port).ok());
         (!ip.is_unspecified()).then_some(Self { ip, port })
     }
 
@@ -131,12 +217,22 @@ impl Peer {
         }
         let address_only = Self::from_parts(Some(value), None);
         let legacy_endpoint = value.rsplit_once(':').and_then(|(host, port)| {
-            Self::from_parts(Some(host), Some(i64::from(port.parse::<u16>().ok()?)))
+            let host = if let Some(host) = host.strip_prefix('[') {
+                host.strip_suffix(']')?
+            } else {
+                host
+            };
+            Some((
+                Self::from_parts(Some(host), port.parse::<i64>().ok())?,
+                port.parse::<u16>().is_ok(),
+            ))
         });
         match (address_only, legacy_endpoint) {
             // A legacy IPv6 string without brackets may describe either an IP or an IP and port.
-            (Some(_), Some(_)) => None,
-            (a, b) => a.or(b),
+            (Some(_), Some((_, true))) => None,
+            (Some(address), _) => Some(address),
+            (None, Some((peer, _))) => Some(peer),
+            (None, None) => None,
         }
     }
 
@@ -191,23 +287,12 @@ impl<'a, 'config> Network<'a, 'config> {
     }
 
     fn scope(&self, ip: IpAddr) -> &'static str {
-        if ip.is_loopback() {
-            "loop"
-        } else if self.pod_ips.contains(&ip)
-            || self.catalog.config.service_ips.contains(&ip)
-            || self
-                .catalog
-                .config
-                .cluster_cidr
-                .iter()
-                .any(|n| n.contains(&ip))
-        {
-            "cluster"
-        } else if public_address(ip) {
-            "external_candidate"
-        } else {
-            "unknown"
-        }
+        peer_scope(
+            ip,
+            &self.pod_ips,
+            &self.catalog.config.service_ips,
+            &self.catalog.config.cluster_cidr,
+        )
     }
 
     fn set_peer(&self, row: &mut Value, peer: Option<Peer>, raw: Value) {
@@ -223,6 +308,9 @@ impl<'a, 'config> Network<'a, 'config> {
     }
 
     fn rows(&self, kind: Option<&str>, include_details: bool) -> Result<(Vec<Value>, Value), ApiError> {
+        if kind == Some("chain") {
+            return Ok((pod_diff_evidence::chain_rows(self)?, json!({})));
+        }
         let c = self.catalog;
         let wants = |category: &str| kind.is_none_or(|k| k == category);
         let mut rows = Vec::new();
@@ -300,9 +388,22 @@ impl<'a, 'config> Network<'a, 'config> {
                     }).collect::<BTreeMap<_, _>>();
                     item["owner_pods"] = json!(owner_pods.into_values().collect::<Vec<_>>());
                     item["local"] = endpoint(socket.src_ip.as_deref(), socket.src_port);
-                    let port = socket.dst_port.filter(|port| u16::try_from(*port).is_ok());
-                    let peer = Peer::from_parts(socket.dst_ip.as_deref(), port);
-                    if let Some(group) =
+                    let peer = Peer::from_parts(socket.dst_ip.as_deref(), socket.dst_port);
+                    if let Some(reason) = unknown_socket_reason(
+                        &socket.protocol,
+                        socket.state.as_deref(),
+                        socket.dst_ip.as_deref(),
+                        socket.dst_port,
+                        peer,
+                    ) {
+                        self.set_peer(
+                            &mut item,
+                            None,
+                            endpoint(socket.dst_ip.as_deref(), socket.dst_port),
+                        );
+                        item["unknown_reason"] = json!(reason);
+                        item["observed"]["unknown_reason"] = json!(reason);
+                    } else if let Some(group) =
                         socket_group(&socket.protocol, socket.state.as_deref(), peer.is_some())
                     {
                         item["socket_group"] = json!(group);
@@ -311,6 +412,9 @@ impl<'a, 'config> Network<'a, 'config> {
                         self.set_peer(&mut item, peer, Value::Null);
                         item["peer_service"] =
                             json!(peer.and_then(|peer| receivers.find(c, socket, peer)));
+                    }
+                    if peer.is_some_and(|peer| peer.port.is_none()) && socket.dst_port.is_some() {
+                        item["observed"]["destination_port_raw"] = json!(socket.dst_port);
                     }
                     item["state"] = json!(socket.state);
                     rows.push(item);
@@ -364,11 +468,10 @@ impl<'a, 'config> Network<'a, 'config> {
                 item["local"] = item["observed"]["original_source"].clone();
                 let original_destination = item["observed"]["original_destination"].clone();
                 let original_peer = Peer::from_parts(t.orig_dst_ip.as_deref(), t.orig_dst_port);
-                let translated = external_destination_nat_peer(
+                let translated = destination_nat_peer(
                     original_peer,
                     Peer::from_parts(t.reply_src_ip.as_deref(), t.reply_src_port),
                     t.status_bits,
-                    |ip| self.scope(ip),
                 );
                 if translated.is_some() {
                     item["original_peer_id"] = json!(original_peer.map(Peer::id));
@@ -397,6 +500,85 @@ impl<'a, 'config> Network<'a, 'config> {
                 );
                 item["state"] = json!(t.nud_state);
                 rows.push(item);
+            }
+        }
+        if wants("socket_reference") {
+            if !c.has_network_table("kernel_fds") {
+                features.insert("socket_reference".into(), json!({
+                    "available": false, "reasons": ["kernel_fds_not_stored"]
+                }));
+            } else if let Ok(fds) = c.file_descriptors() {
+                features.insert("socket_reference".into(), json!({"available": true, "reasons": []}));
+                let mut owners_by_key = HashMap::<(&str, &str), Option<&ProcessView>>::new();
+                for process in self.processes {
+                    owners_by_key
+                        .entry((&process.node_name, &process.process_key))
+                        .and_modify(|owner| *owner = None)
+                        .or_insert(Some(process));
+                }
+                for ((node, address), references) in
+                    unmatched_socket_references(fds, &c.network_records()?.sockets)
+                {
+                    let mut owners = BTreeMap::<String, &ProcessView>::new();
+                    for fd in &references {
+                        if let Some(owner) = owners_by_key
+                            .get(&(fd.node_name.as_str(), fd.process_key.as_str()))
+                            .copied()
+                            .flatten()
+                        {
+                            owners.insert(c.process_id(owner), owner);
+                        }
+                    }
+                    let process_ids = owners.keys().cloned().collect::<Vec<_>>();
+                    let pods = owners
+                        .values()
+                        .filter_map(|process| process.pod_uid.as_deref())
+                        .collect::<Vec<_>>();
+                    if !self.matches(&node, &pods, &process_ids) {
+                        continue;
+                    }
+                    let owner_pods = owners.values().filter_map(|process| {
+                        let uid = process.pod_uid.as_deref()?;
+                        Some((uid, json!({
+                            "pod_uid": uid, "name": process.pod_name,
+                            "namespace": process.pod_namespace
+                        })))
+                    }).collect::<BTreeMap<_, _>>();
+                    let descriptors = references.iter().map(|fd| json!({
+                        "process_key": fd.process_key, "host_pid": fd.host_pid,
+                        "fd": fd.fd, "file_address": fd.file_address
+                    })).collect::<Vec<_>>();
+                    let mut item = row(
+                        c,
+                        "socket_reference",
+                        &node,
+                        evidence_id("socket_reference", Some(c.node_id(&node)), &address),
+                        json!(address),
+                        json!({
+                            "reference_source": "kernel_fds", "socket_address": address,
+                            "socket_record_missing": true, "reference_count": references.len(),
+                            "descriptors": descriptors
+                        }),
+                    );
+                    item["peer"] = Value::Null;
+                    item["scope"] = json!("unknown");
+                    item["unknown_reason"] = json!("socket_record_missing");
+                    item["observed"]["unknown_reason"] = json!("socket_record_missing");
+                    item["state"] = json!("socket_record_missing");
+                    item["owner_process_ids"] = json!(process_ids);
+                    item["pod_uids"] = json!(pods.into_iter().collect::<BTreeSet<_>>());
+                    item["owner_pods"] = json!(owner_pods.into_values().collect::<Vec<_>>());
+                    if include_details {
+                        item["owner_labels"] = json!(owners.values().map(|process| {
+                            format!("{} / PID {}", process.comm, process.host_pid)
+                        }).collect::<Vec<_>>());
+                    }
+                    rows.push(item);
+                }
+            } else {
+                features.insert("socket_reference".into(), json!({
+                    "available": false, "reasons": ["kernel_fds_read_failed"]
+                }));
             }
         }
         if wants("session") {
@@ -560,43 +742,15 @@ impl<'a, 'config> Network<'a, 'config> {
     }
 }
 
-fn public_address(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !ip.is_private()
-                && !ip.is_loopback()
-                && !ip.is_link_local()
-                && !ip.is_documentation()
-                && a != 0
-                && a < 224
-                && !(a == 100 && (64..128).contains(&b))
-                && !(a == 198 && (18..20).contains(&b))
-                && !(a == 192 && b == 0 && c == 0)
-        }
-        IpAddr::V6(ip) => {
-            if let Some(mapped) = ip.to_ipv4_mapped() {
-                return public_address(mapped.into());
-            }
-            let parts = ip.segments();
-            (parts[0] & 0xe000) == 0x2000 && !(parts[0] == 0x2001 && parts[1] == 0xdb8)
-        }
-    }
-}
-
-fn external_destination_nat_peer(
+fn destination_nat_peer(
     original: Option<Peer>,
     reply_source: Option<Peer>,
     status_bits: Option<i64>,
-    scope: impl Fn(IpAddr) -> &'static str,
 ) -> Option<Peer> {
     let original = original?;
     let reply_source = reply_source?;
     let translated = IPS_DST_NAT | IPS_DST_NAT_DONE;
-    (status_bits? & translated == translated
-        && original.ip != reply_source.ip
-        && scope(original.ip) != "external_candidate"
-        && scope(reply_source.ip) == "external_candidate")
+    (status_bits? & translated == translated && original.ip != reply_source.ip)
         .then_some(reply_source)
 }
 
@@ -655,7 +809,7 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         }
         let scope = entry["scope"]
             .as_str()
-            .expect("sockets outside the separate groups have peer IPs and a scope");
+            .expect("sockets outside ordinary peerless groups have a classified scope");
         *scope_counts.entry(scope).or_default() += 1;
         let owners = entry["owner_pods"]
             .as_array()
@@ -687,22 +841,26 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     });
     Ok(
         json!({"counts": counts, "features": features, "tcp_socket_count": tcp_socket_count, "tcp_states": tcp_states,
-        "socket_peer_count": scope_counts.values().sum::<usize>(),
+        "socket_peer_count": scope_counts.values().sum::<usize>() - scope_counts["unknown"],
         "socket_scopes": scope_counts, "socket_groups": socket_groups, "socket_pods": pods,
         "external_candidates": external_candidates(&rows)}),
     )
 }
 
-fn network_pair(pair: &PodDiffPair) -> Value {
+fn network_pair(pair: &PodDiffPair, evidence: &pod_diff_evidence::Index, signatures: &pod_diff_evidence::Signatures) -> Value {
     let baseline_only = pair.network_diffs.iter().filter(|item| item.side == "left_only").count();
     let target_only = pair.network_diffs.iter().filter(|item| item.side == "right_only").count();
+    let diffs: Vec<_> = pair.network_diffs.iter().map(|item| json!({
+        "side": item.side, "kind": item.kind, "summary": item.summary,
+        "evidence": evidence.resolve(signatures, pair, item),
+    })).collect();
     json!({
         "workload_stem": pair.workload_stem,
         "baseline": pair.baseline,
         "target": pair.target,
         "baseline_only": baseline_only,
         "target_only": target_only,
-        "network_diffs": pair.network_diffs,
+        "network_diffs": diffs,
     })
 }
 
@@ -770,13 +928,18 @@ pub fn pod_diff(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         }
         _ => return Err(ApiError::Invalid),
     };
+    let signatures = profiles.iter().map(|profile| (
+        (profile.pod_ref.node_name.clone(), profile.pod_ref.pod_uid.clone()),
+        profile.network_sigs.clone(),
+    )).collect();
     let view = diff_from_profiles(profiles, &DiffOptions {
         left: f.baseline_pod_uid.clone(),
         right: f.target_pod_uid.clone(),
         namespace: None,
         node,
     })?;
-    let pairs: Vec<Value> = view.pairs.iter().map(network_pair).collect();
+    let evidence = pod_diff_evidence::Index::load(c, &view.pairs);
+    let pairs: Vec<Value> = view.pairs.iter().map(|pair| network_pair(pair, &evidence, &signatures)).collect();
     Ok(json!({
         "available": true,
         "pods": pods,
@@ -1068,12 +1231,7 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     Filters::require_values(f.scope.as_deref(), SCOPES)?;
     Filters::require_values(f.protocol.as_deref(), &["tcp"])?;
     Filters::require_values(f.socket_group.as_deref(), SOCKET_GROUPS)?;
-    let implied_kind = id.and_then(|id| {
-        KINDS.iter().copied().find(|kind| {
-            id.strip_prefix(kind)
-                .is_some_and(|tail| tail.starts_with('_'))
-        })
-    });
+    let implied_kind = id.and_then(kind_from_evidence_id);
     let kind = f.kind.as_deref().or(implied_kind);
     let tcp_only = f.protocol.is_some();
     if (tcp_only || f.socket_group.is_some()) && kind != Some("socket") {
@@ -1204,20 +1362,37 @@ mod tests {
     }
 
     #[test]
-    fn external_conntrack_peer_requires_applied_destination_translation() {
+    fn every_non_cluster_peer_ip_is_an_external_candidate() {
+        let pod_ips = BTreeSet::from(["10.42.0.63".parse().unwrap()]);
+        let service_ips = BTreeSet::from(["10.43.0.1".parse().unwrap()]);
+        let cluster_cidr = ["10.42.0.0/24".parse().unwrap()];
+        let scope = |ip| peer_scope(ip, &pod_ips, &service_ips, &cluster_cidr);
+        assert_eq!(scope("127.0.0.1".parse().unwrap()), "loop");
+        assert_eq!(scope("10.42.0.63".parse().unwrap()), "cluster");
+        assert_eq!(scope("10.42.0.64".parse().unwrap()), "cluster");
+        assert_eq!(scope("10.43.0.1".parse().unwrap()), "cluster");
+        assert_eq!(scope("172.30.250.2".parse().unwrap()), "external_candidate");
+        assert_eq!(scope("172.66.147.243".parse().unwrap()), "external_candidate");
+        assert_eq!(scope("169.254.1.2".parse().unwrap()), "external_candidate");
+    }
+
+    #[test]
+    fn conntrack_peer_requires_applied_destination_translation() {
         let peer = |address| Peer::from_parts(Some(address), Some(53));
         let service = peer("10.96.0.2");
         let pod = peer("10.244.0.3");
         let public = peer("8.8.8.8");
+        let private = peer("172.30.250.2");
         let another_public = peer("1.1.1.1");
-        let scope = |ip| if public_address(ip) { "external_candidate" } else { "cluster" };
         let flags = IPS_DST_NAT | IPS_DST_NAT_DONE;
-        assert!(external_destination_nat_peer(service, public, Some(flags), scope) == public);
-        assert!(external_destination_nat_peer(service, pod, Some(flags), scope).is_none());
-        assert!(external_destination_nat_peer(public, another_public, Some(flags), scope).is_none());
-        assert!(external_destination_nat_peer(service, public, Some(IPS_DST_NAT), scope).is_none());
-        assert!(external_destination_nat_peer(service, public, Some(1 << 4), scope).is_none());
-        assert!(external_destination_nat_peer(service, public, None, scope).is_none());
+        assert!(destination_nat_peer(service, public, Some(flags)) == public);
+        assert!(destination_nat_peer(service, private, Some(flags)) == private);
+        assert!(destination_nat_peer(service, pod, Some(flags)) == pod);
+        assert!(destination_nat_peer(public, another_public, Some(flags)) == another_public);
+        assert!(destination_nat_peer(public, public, Some(flags)).is_none());
+        assert!(destination_nat_peer(service, public, Some(IPS_DST_NAT)).is_none());
+        assert!(destination_nat_peer(service, public, Some(1 << 4)).is_none());
+        assert!(destination_nat_peer(service, public, None).is_none());
     }
 
     #[test]
@@ -1249,6 +1424,68 @@ mod tests {
         assert_eq!(socket_group("UDP", Some("CLOSE"), false), Some("no_peer"));
         assert_eq!(socket_group("TCP", Some("ESTABLISHED"), true), None);
         assert_eq!(socket_group("UDP", Some("CLOSE"), true), None);
+    }
+
+    #[test]
+    fn unknown_scope_requires_a_broken_or_missing_remote_ip_on_an_ip_connection() {
+        let reason = |protocol, state, address, port| {
+            unknown_socket_reason(
+                protocol,
+                state,
+                address,
+                port,
+                Peer::from_parts(address, port),
+            )
+        };
+        assert_eq!(reason("TCP", Some("ESTABLISHED"), None, None), Some("missing_peer_ip"));
+        assert_eq!(reason("TCP", Some("ESTABLISHED"), Some("0.0.0.0"), None), Some("missing_peer_ip"));
+        assert_eq!(reason("TCP", Some("LISTEN"), None, None), None);
+        assert_eq!(reason("TCP", Some("CLOSE"), None, None), None);
+        assert_eq!(reason("UDP", Some("CLOSE"), None, None), None);
+        assert_eq!(reason("UDP", Some("CLOSE"), None, Some(53)), Some("missing_peer_ip"));
+        assert_eq!(reason("TCP", Some("LISTEN"), Some("broken-ip"), None), Some("invalid_peer_ip"));
+        assert_eq!(reason("OTHER", Some("ESTABLISHED"), None, None), None);
+        assert_eq!(reason("OTHER", Some("ESTABLISHED"), Some("broken-ip"), None), None);
+        assert_eq!(reason("AF_UNIX", Some("ESTABLISHED"), Some("broken-ip"), None), None);
+        assert_eq!(reason("TCP", Some("ESTABLISHED"), Some("8.8.8.8"), Some(70000)), None);
+        assert_eq!(Peer::from_parts(Some("8.8.8.8"), Some(70000)).unwrap().port, None);
+        assert_eq!(Peer::from_saved("8.8.8.8:70000").unwrap().port, None);
+        assert_eq!(Peer::from_saved("8.8.8.8:broken").unwrap().ip,
+            "8.8.8.8".parse::<IpAddr>().unwrap());
+        assert_eq!(Peer::from_saved("[2001:4860:4860::8888]:70000").unwrap().port, None);
+        assert_eq!(Peer::from_saved("2001:db8::1:abcd").unwrap().ip,
+            "2001:db8::1:abcd".parse::<IpAddr>().unwrap());
+        assert_eq!(Peer::from_saved("::ffff:8.8.8.8").unwrap().ip,
+            "8.8.8.8".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn fd_socket_references_require_a_missing_same_node_socket_record() {
+        let fd = |node: &str, address: Option<&str>, kind: &str, number: i64| FdView {
+            node_name: node.into(), process_key: "process".into(), host_pid: 42,
+            fd: number, kind: Some(kind.into()), path: None, unlinked: None,
+            file_address: format!("file-{number}"), sk_address: address.map(str::to_owned),
+        };
+        let socket = SocketView {
+            node_name: "node-a".into(), socket_id: Some(1), sock_address: "0x100".into(),
+            protocol: "TCP".into(), state: Some("ESTABLISHED".into()), netns_inum: None,
+            src_ip: None, src_port: None, dst_ip: None, dst_port: None, unix_path: None,
+            owner_pids: vec![42], payload_recovered_bytes: None, payload_preview: None,
+        };
+        let references = [
+            fd("node-a", Some("0x100"), "socket", 1),
+            fd("node-b", Some("0x100"), "socket", 2),
+            fd("node-b", Some("0x100"), "socket", 3),
+            fd("node-a", Some("0x200"), "socket", 4),
+            fd("node-a", Some("0x300"), "file", 5),
+            fd("node-a", None, "socket", 6),
+        ];
+        let missing = unmatched_socket_references(&references, &[socket]);
+        assert_eq!(missing.len(), 2);
+        assert_eq!(missing[&("node-a".into(), "0x200".into())].len(), 1);
+        assert_eq!(missing[&("node-b".into(), "0x100".into())].len(), 2);
+        assert_eq!(kind_from_evidence_id("socket_reference_abc"), Some("socket_reference"));
+        assert_eq!(kind_from_evidence_id("socket_abc"), Some("socket"));
     }
 
     #[test]

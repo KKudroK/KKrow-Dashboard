@@ -81,7 +81,7 @@ function BlockDetails({ block, pid, codeLink }: {
       <small className="mono cfg-range">{range}</small>
       <Facts items={[
         ['호출 함수', called], ['후속 블록', block.next],
-        ['고루틴', block.goid ? 'goid ' + block.goid : <span className="amber">관측 PC 없음</span>],
+        ...(block.goid != null ? [['고루틴', 'goid ' + block.goid] as const] : []),
         ['원본 레코드', 'CFG-01 / ' + block.id]
       ]}/>
       <div className="cfg-snippet">
