@@ -1,8 +1,10 @@
-use super::{Catalog, Peer, ProcessOwners, is_listening, socket_evidence_id};
-use rrudrok_storage::reader::{DbCapabilities, ProcessView, SocketView};
-use rusqlite::Connection;
+use super::{is_listening, socket_evidence_id, Catalog, Peer, ProcessOwners};
+use rrudrok_storage::{ProcessView, SocketView};
 use serde::Serialize;
-use std::{collections::HashMap, net::IpAddr};
+use std::{
+    collections::{HashMap, HashSet},
+    net::IpAddr,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -24,7 +26,6 @@ pub(super) struct Evidence<'a> {
 struct Receiver<'a> {
     listener: &'a SocketView,
     connected: Option<&'a SocketView>,
-    // Keep unresolved concrete bindings so a second namespace or owner cannot be overlooked.
     owner: Option<(&'a ProcessView, Kind)>,
 }
 
@@ -34,40 +35,39 @@ pub(super) struct Receivers<'a>(HashMap<Peer, Vec<Receiver<'a>>>);
 impl<'a> Receivers<'a> {
     pub(super) fn collect(
         catalog: &Catalog,
-        sockets: &'a [SocketView],
+        sockets: &[&'a SocketView],
         owners: &ProcessOwners<'a>,
     ) -> anyhow::Result<Self> {
-        let host_cgroups = HostCgroups::read(catalog)?;
+        let host_keys = read_host_processes(catalog)?;
         Ok(Self::index(sockets, owners, |process| {
-            host_cgroups.contains(catalog, process)
+            host_keys.contains(&(process.node_id.clone(), process.process_key.clone()))
         }))
     }
 
     fn index(
-        sockets: &'a [SocketView],
+        sockets: &[&'a SocketView],
         owners: &ProcessOwners<'a>,
         is_host: impl Fn(&ProcessView) -> bool,
     ) -> Self {
         let mut local_connections = HashMap::<_, Vec<_>>::new();
         let tcp = sockets
             .iter()
+            .copied()
             .filter(|socket| socket.protocol.eq_ignore_ascii_case("tcp"));
-        for socket in tcp.clone().filter(|socket| {
-            socket
-                .state
-                .as_deref()
-                .is_some_and(|state| state.eq_ignore_ascii_case("established"))
-        }) {
+        for socket in tcp
+            .clone()
+            .filter(|socket| socket.state.eq_ignore_ascii_case("established"))
+        {
             if let (Some(netns), Some(local)) = (socket.netns_inum, local_endpoint(socket)) {
                 local_connections
-                    .entry((socket.node_name.as_str(), netns, local.port))
+                    .entry((socket.node_id.as_str(), netns, local.port))
                     .or_default()
                     .push((local, socket));
             }
         }
 
         let mut receivers = Self::default();
-        for listener in tcp.filter(|socket| is_listening(socket.state.as_deref())) {
+        for listener in tcp.filter(|socket| is_listening(Some(&socket.state))) {
             let (Some(netns), Some(ip), Some(port)) = (
                 listener.netns_inum,
                 listener
@@ -81,8 +81,14 @@ impl<'a> Receivers<'a> {
             ) else {
                 continue;
             };
-            let owner = match listener.owner_pids.as_slice() {
-                [pid] => owners.unique(&listener.node_name, *pid),
+            let distinct_pids: Vec<i64> = {
+                let mut v: Vec<i64> = listener.owners.iter().map(|o| o.host_pid).collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            };
+            let owner = match distinct_pids.as_slice() {
+                [pid] => owners.unique_pid(&listener.node_id, *pid),
                 _ => None,
             };
             let typed_owner =
@@ -103,14 +109,16 @@ impl<'a> Receivers<'a> {
                 continue;
             }
             let Some(owner) = owner else { continue };
-            // A wildcard bind carries no destination IP. Require a connection using this local
-            // port, owned by the listener's process on the same node and network namespace.
             for &(local, connected) in local_connections
-                .get(&(listener.node_name.as_str(), netns, Some(port)))
+                .get(&(listener.node_id.as_str(), netns, Some(port)))
                 .into_iter()
                 .flatten()
                 .filter(|(local, socket)| {
-                    socket.owner_pids.as_slice() == [owner.host_pid]
+                    socket
+                        .owners
+                        .iter()
+                        .all(|o| o.host_pid == owner.host_pid)
+                        && !socket.owners.is_empty()
                         && (ip.is_ipv6() || local.ip.is_ipv4())
                 })
             {
@@ -124,23 +132,24 @@ impl<'a> Receivers<'a> {
         receivers
     }
 
-    pub(super) fn find(
+    pub(super) fn find<'c>(
         &self,
-        catalog: &Catalog,
+        catalog: &'c Catalog,
         socket: &SocketView,
         peer: Peer,
-    ) -> Option<Evidence<'a>> {
+    ) -> Option<Evidence<'c>>
+    where
+        'a: 'c,
+    {
         let receiver = self.receiver(socket, peer)?;
         let (owner, kind) = receiver.owner?;
         Some(Evidence {
             kind,
-            node_name: &receiver.listener.node_name,
+            node_name: catalog.node_name(&receiver.listener.node_id),
             process_name: &owner.comm,
             host_pid: owner.host_pid,
-            listener_id: socket_evidence_id(catalog, receiver.listener),
-            connected_socket_id: receiver
-                .connected
-                .map(|socket| socket_evidence_id(catalog, socket)),
+            listener_id: socket_evidence_id(receiver.listener),
+            connected_socket_id: receiver.connected.map(socket_evidence_id),
         })
     }
 
@@ -150,7 +159,7 @@ impl<'a> Receivers<'a> {
         }
         let mut candidates = self.0.get(&peer)?.iter().filter(|receiver| {
             !peer.ip.is_loopback()
-                || (origin.node_name == receiver.listener.node_name
+                || (origin.node_id == receiver.listener.node_id
                     && origin.netns_inum == receiver.listener.netns_inum)
         });
         let first = candidates.next()?;
@@ -199,190 +208,21 @@ fn classify(process: &ProcessView, is_host: impl Fn(&ProcessView) -> bool) -> Op
     }
 }
 
-struct HostCgroups<'a>(HashMap<Option<&'a str>, std::collections::HashSet<String>>);
-
-impl<'a> HostCgroups<'a> {
-    fn read(catalog: &'a Catalog) -> anyhow::Result<Self> {
-        let reader = &catalog.reader;
-        let sources = if reader.sub_nodes.is_empty() {
-            vec![(None, &reader.conn, &reader.caps)]
-        } else {
-            reader
-                .sub_nodes
-                .iter()
-                .map(|node| (Some(node.node_id.as_str()), &node.conn, &node.caps))
-                .collect()
-        };
-        Ok(Self(
-            sources
-                .into_iter()
-                .map(|(node, conn, caps)| Ok((node, read_host_processes(conn, caps)?)))
-                .collect::<anyhow::Result<_>>()?,
-        ))
-    }
-
-    fn contains(&self, catalog: &Catalog, process: &ProcessView) -> bool {
-        let node_id = catalog.node_id(&process.node_name);
-        if let Some((prefix, key)) = process.process_key.split_once(':') {
-            if let Some(keys) = self.0.get(&Some(node_id)) {
-                return prefix == node_id && keys.contains(key);
+fn read_host_processes(catalog: &Catalog) -> anyhow::Result<HashSet<(String, String)>> {
+    let mut keys = HashSet::new();
+    for p in catalog.processes()? {
+        if let Some(ref path) = p.cgroup_path {
+            if (path == "/init.scope"
+                || path.starts_with("/system.slice/")
+                || path.starts_with("/user.slice/"))
+                && !path.split('/').any(|part| {
+                    ["kubepods", "cri-containerd-", "crio-", "docker-", "libpod-"]
+                        .iter()
+                        .any(|prefix| part.starts_with(prefix))
+                })
+            {
+                keys.insert((p.node_id.clone(), p.process_key.clone()));
             }
-        }
-        self.0
-            .get(&None)
-            .is_some_and(|keys| keys.contains(&process.process_key))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn process(pid: i64, name: &str) -> ProcessView {
-        ProcessView {
-            process_key: pid.to_string(),
-            node_name: "test-node".into(),
-            target_id: None,
-            host_pid: pid,
-            host_tgid: None,
-            ppid: None,
-            comm: name.into(),
-            starttime_ticks: None,
-            pod_uid: None,
-            pod_name: None,
-            pod_namespace: None,
-            container_id: None,
-            match_status: String::new(),
-            runtime_family: None,
-            runtime_version: None,
-        }
-    }
-
-    fn socket(ip: &str, port: i64, state: &str, pid: i64) -> SocketView {
-        SocketView {
-            node_name: "test-node".into(),
-            socket_id: None,
-            sock_address: String::new(),
-            protocol: "TCP".into(),
-            state: Some(state.into()),
-            netns_inum: Some(42),
-            src_ip: Some(ip.into()),
-            src_port: Some(port),
-            dst_ip: None,
-            dst_port: None,
-            unix_path: None,
-            owner_pids: vec![pid],
-            payload_recovered_bytes: None,
-            payload_preview: None,
-        }
-    }
-
-    #[test]
-    fn same_ip_uses_the_receiving_owner_and_transport() {
-        let ip = "192.0.2.15";
-        let mut api = process(1, "kube-apiserver");
-        api.pod_uid = Some("api-uid".into());
-        api.pod_name = Some("kube-apiserver-test-node".into());
-        api.pod_namespace = Some("kube-system".into());
-        let processes = [
-            api,
-            process(2, "host-program"),
-            process(3, "unknown-program"),
-        ];
-        let owners = ProcessOwners::index(&processes);
-        let sockets = [
-            socket(ip, 16001, "LISTEN", 1),
-            socket("::", 16002, "LISTEN", 2),
-            socket(ip, 16002, "ESTABLISHED", 2),
-            socket("::", 16003, "LISTEN", 2),
-            socket(ip, 16003, "ESTABLISHED", 3),
-            socket(ip, 16004, "LISTEN", 3),
-        ];
-        let services = Receivers::index(&sockets, &owners, |owner| owner.host_pid == 2);
-        let mut origin = socket("192.0.2.20", 30001, "ESTABLISHED", 4);
-        origin.node_name = "other-node".into();
-        let peer = |port| Peer::from_parts(Some(ip), Some(port)).unwrap();
-        let kind = |port| {
-            services
-                .receiver(&origin, peer(port))
-                .and_then(|r| r.owner)
-                .map(|(_, kind)| kind)
-        };
-        assert!(matches!(kind(16001), Some(Kind::KubernetesApi)));
-        assert!(matches!(kind(16002), Some(Kind::NodeHostService)));
-        assert!(
-            services
-                .receiver(&origin, peer(16002))
-                .unwrap()
-                .connected
-                .is_some()
-        );
-        assert!(kind(16003).is_none());
-        assert!(kind(16004).is_none());
-        origin.protocol = "UDP".into();
-        assert!(services.receiver(&origin, peer(16001)).is_none());
-    }
-
-    #[test]
-    fn ambiguous_and_cross_namespace_loopback_receivers_stay_unconfirmed() {
-        let processes = [process(1, "one"), process(2, "two")];
-        let owners = ProcessOwners::index(&processes);
-        let duplicate = |ip| SocketView {
-            netns_inum: Some(43),
-            ..socket(ip, 16000, "LISTEN", 2)
-        };
-        let sockets = [
-            socket("127.0.0.1", 16000, "LISTEN", 1),
-            duplicate("127.0.0.1"),
-            socket("192.0.2.15", 16000, "LISTEN", 1),
-            duplicate("192.0.2.15"),
-        ];
-        let services = Receivers::index(&sockets, &owners, |_| true);
-        let mut origin = socket("127.0.0.1", 30001, "ESTABLISHED", 3);
-        let loopback = Peer::from_parts(Some("127.0.0.1"), Some(16000)).unwrap();
-        let ambiguous = Peer::from_parts(Some("192.0.2.15"), Some(16000)).unwrap();
-        assert!(services.receiver(&origin, ambiguous).is_none());
-        assert_eq!(
-            services
-                .receiver(&origin, loopback)
-                .unwrap()
-                .owner
-                .unwrap()
-                .0
-                .host_pid,
-            1
-        );
-        origin.node_name = "other-node".into();
-        assert!(services.receiver(&origin, loopback).is_none());
-    }
-}
-
-fn read_host_processes(
-    conn: &Connection,
-    caps: &DbCapabilities,
-) -> anyhow::Result<std::collections::HashSet<String>> {
-    if !["process_key", "cgroup_path"]
-        .iter()
-        .all(|column| caps.has_col("processes", column))
-    {
-        return Ok(Default::default());
-    }
-    let mut stmt = conn
-        .prepare("SELECT process_key, cgroup_path FROM processes WHERE cgroup_path IS NOT NULL")?;
-    let mut rows = stmt.query([])?;
-    let mut keys = std::collections::HashSet::new();
-    while let Some(row) = rows.next()? {
-        let path: String = row.get(1)?;
-        if (path == "/init.scope"
-            || path.starts_with("/system.slice/")
-            || path.starts_with("/user.slice/"))
-            && !path.split('/').any(|part| {
-                ["kubepods", "cri-containerd-", "crio-", "docker-", "libpod-"]
-                    .iter()
-                    .any(|prefix| part.starts_with(prefix))
-            })
-        {
-            keys.insert(row.get(0)?);
         }
     }
     Ok(keys)

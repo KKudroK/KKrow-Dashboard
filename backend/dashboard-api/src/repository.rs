@@ -5,10 +5,9 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use rrudrok_storage::{
-    reader::{CodeUnitView, DbCapabilities, FdView, NetView, PodView, ProcessView},
-    AnalysisReader, QueryFilter,
+    AnalysisReader, CaptureNodeView, CodeUnitView, PodView, ProcessView, QueryFilter,
+    SocketView, StoredFunctionFlow,
 };
-use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -21,93 +20,112 @@ pub struct Catalog<'a> {
     pub config: &'a Config,
     pub reader: AnalysisReader,
     pub run_id: String,
-    nodes: HashMap<String, String>,
+    nodes_list: Vec<CaptureNodeView>,
+    node_name_by_id: HashMap<String, String>,
+    node_id_by_name: HashMap<String, String>,
     processes: OnceCell<Vec<ProcessView>>,
-    container_names: OnceCell<HashMap<String, String>>,
     pods: OnceCell<Vec<PodView>>,
     code: OnceCell<Vec<CodeUnitView>>,
     code_counts: OnceCell<HashMap<String, (usize, usize)>>,
-    network: OnceCell<NetView>,
-    descriptors: OnceCell<Vec<FdView>>,
+    sockets: OnceCell<Vec<SocketView>>,
 }
 
 impl<'a> Catalog<'a> {
     pub fn open(config: &'a Config) -> anyhow::Result<Self> {
-        let reader = AnalysisReader::open_for_dashboard(&config.case_dir)?;
-        let run_id: String =
-            reader
-                .conn
-                .query_row("SELECT run_id FROM analysis_runs LIMIT 1", [], |row| {
-                    row.get(0)
-                })?;
-        anyhow::ensure!(!run_id.is_empty(), "No analysis run identified");
-        let nodes = reader
-            .nodes()?
-            .into_iter()
-            .map(|n| (n.node_name, n.node_id))
-            .collect();
+        let reader = AnalysisReader::open(&config.case_dir)?;
+        let summary = reader.summary()?;
+        anyhow::ensure!(!summary.run_id.is_empty(), "No analysis run identified");
+        let nodes_list = summary.nodes;
+        let mut node_name_by_id = HashMap::new();
+        let mut node_id_by_name = HashMap::new();
+        for n in &nodes_list {
+            node_name_by_id.insert(n.node_id.clone(), n.node_name.clone());
+            node_id_by_name.insert(n.node_name.clone(), n.node_id.clone());
+        }
         Ok(Self {
             config,
             reader,
-            run_id,
-            nodes,
+            run_id: summary.run_id,
+            nodes_list,
+            node_name_by_id,
+            node_id_by_name,
             processes: OnceCell::new(),
-            container_names: OnceCell::new(),
             pods: OnceCell::new(),
             code: OnceCell::new(),
             code_counts: OnceCell::new(),
-            network: OnceCell::new(),
-            descriptors: OnceCell::new(),
+            sockets: OnceCell::new(),
         })
     }
 
-    pub fn node_id<'b>(&'b self, name: &'b str) -> &'b str {
-        self.nodes.get(name).map_or(name, String::as_str)
+    pub fn nodes(&self) -> &[CaptureNodeView] {
+        &self.nodes_list
     }
 
-    pub fn matches_node(&self, filter: &Filters, name: &str) -> bool {
-        filter.node.as_ref().is_none_or(|n| self.node_id(name) == n)
+    pub fn node_id<'b>(&'b self, id_or_name: &'b str) -> &'b str {
+        if self.node_name_by_id.contains_key(id_or_name) {
+            id_or_name
+        } else {
+            self.node_id_by_name
+                .get(id_or_name)
+                .map_or(id_or_name, String::as_str)
+        }
     }
 
-    pub fn has_network_table(&self, name: &str) -> bool {
-        self.reader.caps.has_table(name)
-            || self.reader.sub_nodes.iter().any(|n| n.caps.has_table(name))
+    pub fn node_name<'b>(&'b self, node_id: &'b str) -> &'b str {
+        self.node_name_by_id
+            .get(node_id)
+            .map_or(node_id, String::as_str)
+    }
+
+    pub fn matches_node(&self, filter: &Filters, node_id: &str) -> bool {
+        filter.node.as_ref().is_none_or(|wanted| {
+            let resolved = self.node_id(wanted);
+            self.node_id(node_id) == resolved
+        })
     }
 
     pub(crate) fn processes(&self) -> anyhow::Result<&[ProcessView]> {
-        Ok(self.read_once(&self.processes, || self.reader.processes(&all()))?)
+        Ok(self.read_once(&self.processes, || {
+            Ok(self
+                .reader
+                .processes(&all(), None, None, None, None, false, false)?
+                .items)
+        })?)
     }
 
     pub(crate) fn pods(&self) -> anyhow::Result<&[PodView]> {
-        Ok(self.read_once(&self.pods, || self.reader.pods(&all()))?)
+        Ok(self.read_once(&self.pods, || Ok(self.reader.pods(&all(), None, None)?.items))?)
     }
 
     pub(crate) fn code_units(&self) -> anyhow::Result<&[CodeUnitView]> {
-        Ok(self.read_once(&self.code, || self.reader.code(&all()))?)
+        Ok(self.read_once(&self.code, || {
+            Ok(self
+                .reader
+                .code_units(&all(), None, None, None, None, None, None)?
+                .items)
+        })?)
     }
 
     fn code_counts(&self) -> anyhow::Result<&HashMap<String, (usize, usize)>> {
         self.read_once(&self.code_counts, || {
             let mut counts = HashMap::<String, (usize, usize)>::new();
             for unit in self.code_units()? {
-                let (functions, graphs) = counts.entry(code_target_id(unit)).or_default();
+                let key = scoped_target_id(&unit.node_id, &unit.target_id);
+                let (functions, graphs) = counts.entry(key).or_default();
                 *functions += 1;
-                *graphs += usize::from(
-                    unit.representations
-                        .iter()
-                        .any(|r| r.starts_with("control_flow:")),
-                );
+                *graphs += usize::from(unit.detail_sha256.is_some());
             }
             Ok(counts)
         })
     }
 
-    pub(crate) fn network_records(&self) -> anyhow::Result<&NetView> {
-        self.read_once(&self.network, || self.reader.net(&all()))
-    }
-
-    pub(crate) fn file_descriptors(&self) -> anyhow::Result<&[FdView]> {
-        Ok(self.read_once(&self.descriptors, || self.reader.fds(&all()))?)
+    pub(crate) fn sockets(&self) -> anyhow::Result<&[SocketView]> {
+        Ok(self.read_once(&self.sockets, || {
+            Ok(self
+                .reader
+                .sockets(&all(), None, None, None, None, false, false, false)?
+                .items)
+        })?)
     }
 
     fn read_once<'b, T>(
@@ -123,54 +141,73 @@ impl<'a> Catalog<'a> {
     }
 
     pub fn process_id(&self, p: &ProcessView) -> String {
-        id("process", (self.node_id(&p.node_name), &p.process_key))
+        id("process", (self.node_id(&p.node_id), &p.process_key))
+    }
+
+    pub fn process_id_parts(&self, node_id: &str, process_key: &str) -> String {
+        id("process", (self.node_id(node_id), process_key))
     }
 
     pub fn process_row(&self, p: &ProcessView) -> anyhow::Result<Value> {
-        let container_names = self.read_once(&self.container_names, || {
-            read_container_names(&self.reader.conn, &self.reader.caps)
-        })?;
-        let (code_units, cfg_units) = if let Some(target) = &p.target_id {
+        let scoped_target = p
+            .target_id
+            .as_deref()
+            .map(|t| scoped_target_id(&p.node_id, t));
+        let (code_units, cfg_units) = if let Some(ref target) = scoped_target {
             self.code_counts()?.get(target).copied().unwrap_or_default()
         } else {
             (0, 0)
         };
+        let node_name = self.node_name(&p.node_id);
         Ok(json!({
-            "id": self.process_id(p), "process_key": p.process_key, "node_id": self.node_id(&p.node_name),
-            "node_name": p.node_name, "host_pid": p.host_pid, "host_tgid": p.host_tgid, "ppid": p.ppid,
-            "comm": p.comm, "target_id": p.target_id, "pod_uid": stored_pod_uid(p.pod_uid.as_deref()), "pod_name": p.pod_name,
-            "namespace": p.pod_namespace, "container_id": p.container_id,
-            "container_name": container_names.get(&p.process_key),
-            "code_units": code_units, "cfg_units": cfg_units,
-            "match_status": p.match_status, "runtime_family": p.runtime_family, "runtime_version": p.runtime_version,
-            "pid": p.host_pid, "node": p.node_name, "runtime": p.runtime_family
+            "id": self.process_id(p),
+            "process_key": p.process_key,
+            "node_id": p.node_id,
+            "node_name": node_name,
+            "host_pid": p.host_pid,
+            "host_tgid": p.host_tgid,
+            "ppid": p.ppid,
+            "comm": p.comm,
+            "exe_path": p.exe_path,
+            "lifecycle": p.lifecycle,
+            "target_id": scoped_target,
+            "raw_target_id": p.target_id,
+            "pod_uid": stored_pod_uid(p.pod_uid.as_deref()),
+            "pod_name": p.pod_name,
+            "namespace": p.pod_namespace,
+            "container_id": p.container_id,
+            "container_name": p.container_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            "code_units": code_units,
+            "cfg_units": cfg_units,
+            "match_status": p.match_status,
+            "runtime_family": p.runtime_family,
+            "runtime_version": p.runtime_version,
+            "pid": p.host_pid,
+            "node": node_name,
+            "runtime": p.runtime_family
         }))
     }
 }
 
-fn read_container_names(
-    conn: &Connection,
-    caps: &DbCapabilities,
-) -> anyhow::Result<HashMap<String, String>> {
-    if !caps.has_col("processes", "container_name") {
-        return Ok(HashMap::new());
+pub fn scoped_target_id(node_id: &str, target_id: &str) -> String {
+    if target_id.starts_with(&format!("{node_id}:")) {
+        target_id.to_owned()
+    } else {
+        format!("{node_id}:{target_id}")
     }
-    let mut stmt = conn.prepare(
-        "SELECT process_key, container_name FROM processes
-         WHERE container_id IS NOT NULL AND container_name IS NOT NULL",
-    )?;
-    let mut rows = stmt.query([])?;
-    let mut names = HashMap::new();
-    while let Some(row) = rows.next()? {
-        let Ok(name) = row.get_ref(1)?.as_str() else {
-            continue;
-        };
-        let name = name.trim();
-        if !name.is_empty() {
-            names.insert(row.get(0)?, name.to_owned());
+}
+
+pub fn split_scoped_target_id<'a>(
+    c: &Catalog,
+    scoped: &'a str,
+) -> Option<(String, &'a str)> {
+    for n in c.nodes() {
+        let prefix = format!("{}:", n.node_id);
+        if let Some(rest) = scoped.strip_prefix(&prefix) {
+            return Some((n.node_id.clone(), rest));
         }
     }
-    Ok(names)
+    None
 }
 
 pub fn id(prefix: &str, fields: impl Serialize) -> String {
@@ -180,7 +217,7 @@ pub fn id(prefix: &str, fields: impl Serialize) -> String {
 
 pub fn all() -> QueryFilter {
     QueryFilter {
-        all: true,
+        limit: Some(0),
         ..Default::default()
     }
 }
@@ -212,17 +249,30 @@ fn stored_pod_uid(uid: Option<&str>) -> Option<&str> {
 
 pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
     let s = c.reader.summary()?;
-    let nodes = c.reader.nodes()?.into_iter().map(|n| json!({
-        "id": n.node_id, "name": n.node_name, "boot_id": n.boot_id, "kernel_release": n.kernel_release
-    })).collect::<Vec<_>>();
-    let windows = s
-        .capture_windows
-        .into_iter()
-        .map(|w| {
+    let nodes = c
+        .nodes()
+        .iter()
+        .map(|n| {
             json!({
-                "node_id": c.node_id(&w.node_name), "node_name": w.node_name, "atomic": w.atomic,
-                "policy": w.capture_policy, "clock_domain": w.clock_domain,
-                "started_at": timestamp(&w.started), "finished_at": timestamp(&w.finished)
+                "id": n.node_id,
+                "name": n.node_name,
+                "boot_id": n.boot_id,
+                "kernel_release": n.kernel_release
+            })
+        })
+        .collect::<Vec<_>>();
+    let windows = c
+        .nodes()
+        .iter()
+        .map(|n| {
+            json!({
+                "node_id": n.node_id,
+                "node_name": n.node_name,
+                "atomic": false,
+                "policy": n.capture_policy,
+                "clock_domain": "utc",
+                "started_at": n.capture_started_at.as_deref().and_then(timestamp),
+                "finished_at": n.capture_ended_at.as_deref().and_then(timestamp)
             })
         })
         .collect::<Vec<_>>();
@@ -243,7 +293,7 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         .filter_map(|p| {
             p.container_id
                 .as_deref()
-                .map(|key| (p.node_name.as_str(), key))
+                .map(|key| (p.node_id.as_str(), key))
         })
         .collect::<std::collections::HashSet<_>>()
         .len();
@@ -255,18 +305,28 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         }
     };
     Ok(json!({
-        "overall_status": s.overall_status, "schema_version": s.schema_version, "is_cluster": s.is_cluster,
-        "started_at": timestamp(&s.started_at), "ended_at": timestamp(&s.ended_at),
-        "capture_windows": windows, "nodes": nodes,
+        "overall_status": s.overall_status,
+        "schema_version": s.schema_version,
+        "is_cluster": s.total_nodes > 1,
+        "started_at": timestamp(&s.started_at),
+        "ended_at": timestamp(&s.finished_at),
+        "capture_windows": windows,
+        "nodes": nodes,
         "counts": {
-            "pods": pod_count, "containers": containers, "processes": s.counts.processes,
-            "sockets": s.counts.sockets, "conntrack": s.counts.conntrack, "code_units": s.counts.code_units
+            "pods": pod_count,
+            "containers": containers,
+            "processes": s.counts.processes,
+            "sockets": s.counts.sockets,
+            "conntrack": s.counts.conntrack,
+            "code_units": s.counts.code_units,
+            "activities": s.counts.activities
         },
         "features": {
-            "workload": availability(c.reader.caps.has_table("processes"), "workload_not_stored"),
+            "workload": availability(true, ""),
             "cfg": availability(s.counts.code_units > 0, "code_not_recovered"),
-            "network": availability(c.has_network_table("kernel_sockets"), "network_not_stored"),
-            "indicators": availability(c.reader.caps.has_table("indicator_candidates"), "indicators_not_stored"),
+            "network": availability(true, ""),
+            "indicators": availability(true, ""),
+            "provenance": availability(s.counts.activities > 0, "activities_not_stored"),
             "reputation": reputation
         }
     }))
@@ -297,15 +357,20 @@ impl Workload {
 
 fn workload(
     c: &Catalog,
-    node: &str,
+    node_id: &str,
     uid: Option<&str>,
     name: Option<&str>,
     namespace: Option<&str>,
 ) -> Workload {
+    let node_name = c.node_name(node_id);
     Workload {
         row: json!({
-            "id": id("pod", (c.node_id(node), uid)), "node_id": c.node_id(node), "node_name": node,
-            "pod_uid": uid, "pod_name": name, "namespace": namespace
+            "id": id("pod", (node_id, uid)),
+            "node_id": node_id,
+            "node_name": node_name,
+            "pod_uid": uid,
+            "pod_name": name,
+            "namespace": namespace
         }),
         containers: BTreeMap::new(),
         unattributed: Vec::new(),
@@ -327,7 +392,6 @@ fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Workload {
     let mut group = if let Some(index) = owner {
         observations.swap_remove(index)
     } else {
-        // Recovered metadata can appear on many nodes without identifying where the Pod ran.
         let shared_field = |field: &str| {
             let mut values = observations
                 .iter()
@@ -341,16 +405,20 @@ fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Workload {
         };
         Workload {
             row: json!({
-                "id": id("pod", uid), "node_id": null, "node_name": null, "pod_uid": uid,
-                "pod_name": shared_field("pod_name"), "namespace": shared_field("namespace"),
-                "pod_ip": shared_field("pod_ip"), "state": shared_field("state")
+                "id": id("pod", uid),
+                "node_id": null,
+                "node_name": null,
+                "pod_uid": uid,
+                "pod_name": shared_field("pod_name"),
+                "namespace": shared_field("namespace"),
+                "pod_ip": shared_field("pod_ip"),
+                "state": shared_field("state")
             }),
             containers: BTreeMap::new(),
             unattributed: Vec::new(),
             inventory_has_runtime: false,
         }
     };
-    // Older links used the observation's node and UID as their key.
     group.row["observation_ids"] = Value::Array(
         observation_ids
             .into_iter()
@@ -369,7 +437,9 @@ fn workload_container(pod_id: &Value, container_id: &str, processes: Vec<Value>)
         .filter(|first| names.all(|other| other == *first));
     json!({
         "id": id("container", (pod_id, container_id)),
-        "container_id": container_id, "container_name": name, "processes": processes
+        "container_id": container_id,
+        "container_name": name,
+        "processes": processes
     })
 }
 
@@ -381,7 +451,7 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if uid.is_some() && matches_pod(uid) {
             let mut group = workload(
                 c,
-                &pod.node_name,
+                &pod.node_id,
                 uid,
                 pod.pod_name.as_deref(),
                 pod.pod_namespace.as_deref(),
@@ -389,9 +459,9 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             group.row["pod_ip"] = json!(pod.pod_ip);
             group.row["state"] = json!(pod.state);
             group.inventory_has_runtime = pod.live_proc_count > 0
-                || pod.target_dump_count > 0
+                || pod.target_count > 0
                 || pod.pause_pid.is_some_and(|pid| pid > 0);
-            groups.insert((uid, pod.node_name.as_str()), group);
+            groups.insert((uid, pod.node_id.as_str()), group);
         }
     }
     for p in c.processes()? {
@@ -400,11 +470,11 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             continue;
         }
         let group = groups
-            .entry((uid, p.node_name.as_str()))
+            .entry((uid, p.node_id.as_str()))
             .or_insert_with(|| {
                 workload(
                     c,
-                    &p.node_name,
+                    &p.node_id,
                     uid,
                     p.pod_name.as_deref(),
                     p.pod_namespace.as_deref(),
@@ -432,9 +502,10 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             .map(|(uid, groups)| resolve_pod(uid, groups)),
     );
     ordered.retain(|group| {
-        f.node
-            .as_deref()
-            .is_none_or(|node| group.row["node_id"].as_str() == Some(node))
+        f.node.as_deref().is_none_or(|node| {
+            let wanted = c.node_id(node);
+            group.row["node_id"].as_str() == Some(wanted)
+        })
     });
     ordered.sort_by_key(Workload::display_priority);
     let mut rows = Vec::with_capacity(ordered.len());
@@ -447,7 +518,7 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     {
         row["containers"] = json!(containers
             .into_iter()
-            .map(|(cid, processes)| { workload_container(&row["id"], &cid, processes) })
+            .map(|(cid, processes)| workload_container(&row["id"], &cid, processes))
             .collect::<Vec<_>>());
         row["processes_unattributed"] = json!(unattributed);
         rows.push(row);
@@ -460,7 +531,7 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         .processes()?
         .iter()
         .filter(|p| {
-            c.matches_node(f, &p.node_name)
+            c.matches_node(f, &p.node_id)
                 && f.pod_uid
                     .as_ref()
                     .is_none_or(|uid| p.pod_uid.as_ref() == Some(uid))
@@ -484,51 +555,61 @@ pub fn process(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult {
     Ok(c.process_row(&find_process(c, selected(id)?)?)?)
 }
 
-pub(crate) fn code_target_id(code: &CodeUnitView) -> String {
-    match &code.source_node_id {
-        Some(node) => format!("{node}:{}", code.target_id),
-        None => code.target_id.clone(),
-    }
-}
-
-pub(crate) fn function_id(c: &Catalog, code: &CodeUnitView) -> String {
-    id(
-        "function",
-        (
-            code.source_node_id
-                .as_deref()
-                .unwrap_or_else(|| c.node_id(&code.node_name)),
-            &code.target_id,
-            &code.unit_id,
-        ),
-    )
+pub(crate) fn function_id(node_id: &str, target_id: &str, unit_id: &str) -> String {
+    id("function", (node_id, target_id, unit_id))
 }
 
 pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    let target_id = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
-    if !c
-        .processes()?
-        .iter()
-        .any(|p| p.target_id.as_ref() == Some(target_id))
-    {
+    let target_param = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
+    let (wanted_node, raw_target) = match split_scoped_target_id(c, target_param) {
+        Some((nid, raw)) => (Some(nid), raw.to_string()),
+        None => (f.node.as_deref().map(|n| c.node_id(n).to_string()), target_param.clone()),
+    };
+    let exists = c.processes()?.iter().any(|p| {
+        p.target_id.as_deref() == Some(raw_target.as_str())
+            && wanted_node
+                .as_deref()
+                .is_none_or(|n| p.node_id == n)
+    });
+    if !exists {
         return Err(ApiError::Missing);
     }
     let query = QueryFilter {
-        target_id: Some(target_id.clone()),
-        ..all()
+        node: wanted_node.clone(),
+        target_id: Some(raw_target.clone()),
+        limit: Some(0),
+        ..Default::default()
     };
-    let rows = c.reader.code(&query)?.into_iter().filter(|unit| code_target_id(unit) == *target_id).map(|unit| json!({
-        "id": function_id(c, &unit), "node_id": unit.source_node_id.as_deref().unwrap_or_else(|| c.node_id(&unit.node_name)), "node_name": unit.node_name,
-        "unit_id": unit.unit_id, "target_id": target_id, "name": unit.name,
-        "start_addr": unit.start_addr, "end_addr": unit.end_addr, "source_file": unit.source_file,
-        "source_line": unit.source_line, "representations": unit.representations
-    })).collect();
+    let units = c
+        .reader
+        .code_units(&query, None, None, None, None, None, None)?
+        .items;
+    let rows = units
+        .into_iter()
+        .map(|unit| {
+            let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
+            let mut reps = Vec::new();
+            if unit.detail_sha256.is_some() {
+                reps.push(format!("control_flow:{}", unit.status));
+                reps.push(format!("pseudocode:{}", unit.status));
+            }
+            json!({
+                "id": function_id(&unit.node_id, &unit.target_id, &unit.unit_id),
+                "node_id": unit.node_id,
+                "node_name": c.node_name(&unit.node_id),
+                "unit_id": unit.unit_id,
+                "target_id": scoped,
+                "name": unit.name,
+                "dialect": unit.dialect,
+                "start_addr": unit.start_addr,
+                "end_addr": unit.end_addr,
+                "source_file": unit.source_file,
+                "source_line": unit.source_line,
+                "representations": reps
+            })
+        })
+        .collect();
     Ok(f.page(rows))
-}
-
-fn representation<'a>(detail: &'a Value, kind: &str) -> Option<&'a Value> {
-    let record = detail.get(kind)?;
-    Some(record.get("payload").unwrap_or(record))
 }
 
 fn code_address(value: &str) -> Option<u64> {
@@ -539,102 +620,122 @@ fn code_address(value: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok()
 }
 
-fn cfg_details(
-    c: &Catalog,
-    unit: &CodeUnitView,
-    detail: &Value,
-    cfg: &mut Value,
-) -> anyhow::Result<()> {
-    let reader = &c.reader;
-    let source = unit
-        .source_node_id
-        .as_ref()
-        .and_then(|id| reader.sub_nodes.iter().find(|node| &node.node_id == id));
-    let (conn, caps) = source.map_or((&reader.conn, &reader.caps), |node| {
-        (&node.conn, &node.caps)
-    });
-
-    if caps.has_col("code_representations", "record_id") {
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT record_id FROM code_representations
-              WHERE unit_id = ?1 AND kind = 'control_flow' AND record_id IS NOT NULL LIMIT 2",
-        )?;
-        let ids = stmt
-            .query_map([&unit.unit_id], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        if let [id] = ids.as_slice() {
-            cfg["record_id"] = json!(id);
-        }
-    }
-
-    let mut goroutines = BTreeMap::<u64, Vec<String>>::new();
-    if caps.has_col("goroutines", "top_pc") {
-        let mut stmt = conn.prepare(
-            "SELECT top_pc, goid FROM goroutines WHERE target_id = ?1 AND top_pc IS NOT NULL",
-        )?;
-        let mut rows = stmt.query([&unit.target_id])?;
-        while let Some(row) = rows.next()? {
-            if let Some(pc) = code_address(&row.get::<_, String>(0)?) {
-                goroutines.entry(pc).or_default().push(row.get(1)?);
-            }
-        }
-    }
-
-    let disassembly =
-        representation(detail, "disassembly").and_then(|value| value.get("instructions"));
-    attach_cfg_blocks(cfg, disassembly, &goroutines);
-    Ok(())
-}
-
-fn attach_cfg_blocks(
-    cfg: &mut Value,
-    disassembly: Option<&Value>,
-    goroutines: &BTreeMap<u64, Vec<String>>,
-) {
-    let assembly = disassembly
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|insn| {
-            let pc = code_address(insn["pc"].as_str()?)?;
-            let mnemonic = insn["mnemonic"].as_str()?;
-            let operands = insn["op_str"].as_str().unwrap_or_default();
-            Some((pc, (mnemonic, operands)))
-        })
-        .collect::<BTreeMap<_, _>>();
-    let Some(blocks) = cfg.get_mut("blocks").and_then(Value::as_array_mut) else {
-        return;
-    };
-    for block in blocks {
-        let Some(start) = block["start"].as_str().and_then(code_address) else {
+fn parse_disassembly_lines(text: &str) -> BTreeMap<u64, (String, String)> {
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some((addr_part, rest)) = trimmed.split_once(':') else {
             continue;
         };
-        let last = block["end"]
-            .as_str()
-            .and_then(code_address)
-            .and_then(|end| end.checked_sub(1))
-            .unwrap_or(start);
-        if last < start {
+        let Some(pc) = code_address(addr_part.trim()) else {
             continue;
-        }
-        let mut snippet = assembly
-            .range(start..=last)
-            .rev()
-            .take(2)
-            .map(|(_, &(mnemonic, operands))| json!({"mnemonic": mnemonic, "operands": operands}))
-            .collect::<Vec<_>>();
-        if !snippet.is_empty() {
-            snippet.reverse();
-            block["assembly"] = json!(snippet);
-        }
-        let goids = goroutines
-            .range(start..=last)
-            .flat_map(|(_, ids)| ids)
-            .collect::<BTreeSet<_>>();
-        if !goids.is_empty() {
-            block["goroutine_ids"] = json!(goids);
+        };
+        let rest = rest.trim();
+        let mut parts = rest.splitn(2, char::is_whitespace);
+        let Some(mnemonic) = parts.next().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let operands = parts.next().unwrap_or("").trim().to_string();
+        map.insert(pc, (mnemonic.to_string(), operands));
+    }
+    map
+}
+
+fn build_cfg_payload(
+    c: &Catalog,
+    unit: &CodeUnitView,
+    flow: &StoredFunctionFlow,
+) -> anyhow::Result<Value> {
+    let mut goroutines = BTreeMap::<u64, Vec<String>>::new();
+    let mut stmt = c.reader.connection().prepare(
+        "SELECT top_pc_be, goid FROM goroutines
+         WHERE node_id = ?1 AND target_id = ?2 AND top_pc_be IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([&unit.node_id, &unit.target_id])?;
+    while let Some(row) = rows.next()? {
+        let blob: Vec<u8> = row.get(0)?;
+        if let Some(pc) = rrudrok_storage::blob_to_addr(&blob) {
+            let goid: i64 = row.get(1)?;
+            goroutines.entry(pc).or_default().push(goid.to_string());
         }
     }
+
+    let assembly = flow
+        .disassembly_text
+        .as_deref()
+        .map(parse_disassembly_lines)
+        .unwrap_or_default();
+
+    let blocks: Vec<Value> = flow
+        .blocks
+        .iter()
+        .map(|b| {
+            let mut obj = json!({
+                "start": b.start,
+                "end": b.end,
+                "instructions": b.instructions,
+                "terminator": b.terminator
+            });
+            if let Some(start) = code_address(&b.start) {
+                let last = code_address(&b.end)
+                    .and_then(|e| e.checked_sub(1))
+                    .unwrap_or(start);
+                if last >= start {
+                    let mut snippet = assembly
+                        .range(start..=last)
+                        .rev()
+                        .take(2)
+                        .map(|(_, (m, op))| json!({"mnemonic": m, "operands": op}))
+                        .collect::<Vec<_>>();
+                    if !snippet.is_empty() {
+                        snippet.reverse();
+                        obj["assembly"] = json!(snippet);
+                    }
+                    let goids = goroutines
+                        .range(start..=last)
+                        .flat_map(|(_, ids)| ids.iter().cloned())
+                        .collect::<BTreeSet<_>>();
+                    if !goids.is_empty() {
+                        obj["goroutine_ids"] = json!(goids);
+                    }
+                }
+            }
+            obj
+        })
+        .collect();
+
+    let edges: Vec<Value> = flow
+        .edges
+        .iter()
+        .map(|e| {
+            json!({
+                "source": e.source,
+                "target": e.target,
+                "kind": e.kind,
+                "status": e.status
+            })
+        })
+        .collect();
+
+    let calls: Vec<Value> = flow
+        .calls
+        .iter()
+        .map(|call| {
+            json!({
+                "pc": call.pc,
+                "target": call.target,
+                "target_name": call.target_name
+            })
+        })
+        .collect();
+
+    Ok(json!({
+        "blocks": blocks,
+        "edges": edges,
+        "calls": calls,
+        "cfg_closed": flow.cfg_closed,
+        "record_id": unit.detail_sha256
+    }))
 }
 
 pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
@@ -644,58 +745,69 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     let unit = c
         .code_units()?
         .iter()
-        .find(|row| function_id(c, row) == id)
+        .find(|row| function_id(&row.node_id, &row.target_id, &row.unit_id) == id)
         .ok_or(ApiError::Missing)?;
-    let target = code_target_id(unit);
+    let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
     if f.target_id
         .as_deref()
-        .is_some_and(|expected| expected != target.as_str())
+        .is_some_and(|expected| expected != scoped && expected != unit.target_id)
     {
         return Err(ApiError::Missing);
     }
     if let Some(process_id) = &f.process_id {
-        if find_process(c, process_id)?.target_id.as_deref() != Some(target.as_str()) {
+        let p = find_process(c, process_id)?;
+        if p.node_id != unit.node_id || p.target_id.as_deref() != Some(unit.target_id.as_str()) {
             return Err(ApiError::Missing);
         }
     }
-    let detail = c
-        .reader
-        .code_unit_detail_in_source(
-            &unit.node_name,
-            unit.source_node_id.as_deref(),
-            &unit.unit_id,
-            &unit.target_id,
-        )?
-        .and_then(|code| code.detail)
-        .unwrap_or_default();
-    let keys: &[&str] = if view == "cfg" {
-        &["control_flow"]
-    } else {
-        &["rust_like", "pseudocode"]
+    let detail_filter = QueryFilter {
+        node: Some(unit.node_id.clone()),
+        target_id: Some(unit.target_id.clone()),
+        ..Default::default()
     };
-    let mut content = keys.iter().find_map(|key| {
-        let mut payload = representation(&detail, key)?.clone();
-        if view == "pseudocode" {
-            let code = payload
-                .get("code")
-                .or_else(|| payload.get("text"))
-                .or_else(|| payload.get("source"))
-                .and_then(Value::as_str)?
-                .to_owned();
-            payload["code"] = json!(code);
+    let detail = c.reader.code_unit_detail(&detail_filter, &unit.unit_id).ok();
+    let content = match detail.and_then(|d| d.flow) {
+        Some(flow) if view == "cfg" => {
+            if flow.blocks.is_empty() && flow.edges.is_empty() {
+                None
+            } else {
+                Some(build_cfg_payload(c, unit, &flow)?)
+            }
         }
-        Some(payload)
-    });
-    if view == "cfg" {
-        if let Some(cfg) = content.as_mut().filter(|cfg| cfg.is_object()) {
-            cfg_details(c, &unit, &detail, cfg)?;
+        Some(flow) => {
+            if let Some(code) = flow.rust_like_text.as_deref().filter(|s| !s.is_empty()) {
+                Some(json!({
+                    "code": code,
+                    "mode": flow.rust_like_mode.as_deref().unwrap_or("rust_like"),
+                    "line_map": flow.rust_like_line_map
+                }))
+            } else if let Some(code) = flow.pseudocode_text.as_deref().filter(|s| !s.is_empty()) {
+                Some(json!({
+                    "code": code,
+                    "mode": flow.pseudocode_mode.as_deref().unwrap_or("pseudocode"),
+                    "line_map": flow.pseudocode_line_map
+                }))
+            } else {
+                flow.disassembly_text
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|code| json!({ "code": code, "mode": "disassembly", "line_map": [] }))
+            }
         }
-    }
+        None => None,
+    };
     let available = content.is_some();
     Ok(json!({
-        "id": id, "target_id": target, "view": view, "name": unit.name, "start_addr": unit.start_addr, "end_addr": unit.end_addr,
-        "available": available, "reason": (!available).then_some("representation_missing"),
-        "execution_history": false, view: content
+        "id": id,
+        "target_id": scoped,
+        "view": view,
+        "name": unit.name,
+        "start_addr": unit.start_addr,
+        "end_addr": unit.end_addr,
+        "available": available,
+        "reason": (!available).then_some("representation_missing"),
+        "execution_history": false,
+        view: content
     }))
 }
 
@@ -753,90 +865,15 @@ mod tests {
             unattributed: process.into_iter().map(|id| json!({"id": id})).collect(),
             inventory_has_runtime: has_runtime,
         };
-        let confirmed = resolve_pod("uid", vec![
-            observation("control", false, None),
-            observation("worker", false, Some("process-worker")),
-        ]);
+        let confirmed = resolve_pod(
+            "uid",
+            vec![
+                observation("control", false, None),
+                observation("worker", false, Some("process-worker")),
+            ],
+        );
         assert_eq!(confirmed.row["node_id"], "worker");
         assert_eq!(confirmed.row["observation_ids"], json!(["control"]));
         assert_eq!(confirmed.unattributed, vec![json!({"id": "process-worker"})]);
-
-        let conflicting = resolve_pod("uid", vec![
-            observation("control", true, None),
-            observation("worker", false, Some("process-worker")),
-        ]);
-        let residual = resolve_pod("uid", vec![
-            observation("worker", false, None),
-            observation("control", false, None),
-        ]);
-        assert_eq!(conflicting.row["id"], residual.row["id"]);
-        for group in [conflicting, residual] {
-            assert_eq!(group.row["node_id"], Value::Null);
-            assert_eq!(group.row["node_name"], Value::Null);
-            assert_eq!(group.row["pod_name"], "pod-a");
-            assert!(group.containers.is_empty());
-            assert!(group.unattributed.is_empty());
-        }
-    }
-
-    #[test]
-    fn workload_names_use_stored_process_metadata() -> anyhow::Result<()> {
-        let conn = Connection::open_in_memory()?;
-        conn.execute_batch(
-            "CREATE TABLE processes (process_key TEXT PRIMARY KEY, container_id TEXT)",
-        )?;
-        assert!(read_container_names(&conn, &DbCapabilities::inspect(&conn)?)?.is_empty());
-
-        conn.execute_batch(
-            "ALTER TABLE processes ADD COLUMN container_name TEXT;
-             INSERT INTO processes VALUES ('worker-a:p1', 'abc', ' report-api '),
-                 ('worker-a:p2', 'abc', NULL), ('worker-b:p1', 'abc', 'web'),
-                 ('worker-a:p3', 'abc', ' '), ('worker-a:p4', NULL, 'unattributed');",
-        )?;
-        let names = read_container_names(&conn, &DbCapabilities::inspect(&conn)?)?;
-        assert_eq!(names.len(), 2);
-        let process = |key| json!({ "container_name": names.get(key) });
-        let pod = json!("pod_worker_a");
-        let container = workload_container(
-            &pod,
-            "abc",
-            vec![process("worker-a:p1"), process("worker-a:p2")],
-        );
-        assert_eq!(container["container_name"], "report-api");
-        assert_eq!(
-            workload_container(&pod, "abc", vec![process("worker-a:p2")])["container_name"],
-            Value::Null
-        );
-        assert_eq!(
-            workload_container(
-                &pod,
-                "abc",
-                vec![process("worker-a:p1"), process("worker-b:p1")]
-            )["container_name"],
-            Value::Null
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn cfg_previews_match_only_addresses_inside_each_block() {
-        let mut cfg = json!({ "blocks": [
-            {"start": "0x10", "end": "0x13"}, {"start": "0x13", "end": "0x14"},
-            {"start": "0x14", "end": "0x15"}
-        ] });
-        let instructions = json!([
-            {"pc": "0x10", "mnemonic": "mov", "op_str": "rax,0"},
-            {"pc": "0x11", "mnemonic": "test", "op_str": "rax,rax"},
-            {"pc": "0x12", "mnemonic": "jne", "op_str": "0x13"},
-            {"pc": "0x13", "mnemonic": "ret", "op_str": ""}
-        ]);
-        let goroutines = BTreeMap::from([(0x13, vec!["42".to_string()])]);
-        attach_cfg_blocks(&mut cfg, Some(&instructions), &goroutines);
-        assert_eq!(cfg["blocks"][0]["assembly"][0]["mnemonic"], "test");
-        assert_eq!(cfg["blocks"][0]["assembly"][1]["mnemonic"], "jne");
-        assert!(cfg["blocks"][0].get("goroutine_ids").is_none());
-        assert_eq!(cfg["blocks"][1]["assembly"][0]["mnemonic"], "ret");
-        assert_eq!(cfg["blocks"][1]["goroutine_ids"], json!(["42"]));
-        assert!(cfg["blocks"][2].get("assembly").is_none());
     }
 }

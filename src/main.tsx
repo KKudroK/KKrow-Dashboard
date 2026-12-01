@@ -1,6 +1,8 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { GitFork } from 'lucide-react';
 import { FunctionTabsProvider } from './RecoveredCode';
+import LiveProvenance from './live/ProvenanceGraph';
 import LiveWorkload from './live/Workload';
 import LiveCfg from './live/Cfg';
 import LiveNetwork from './live/Network';
@@ -18,6 +20,7 @@ import './Shell.css';
 import './live/live.css';
 
 const screens = [
+  { id: 'provenance', name: 'Provenance Graph', icon: null, live: LiveProvenance },
   { id: 'workload', name: 'Workload Relation', icon: workloadIcon, live: LiveWorkload },
   { id: 'cfg', name: 'CFG', icon: cfgIcon, live: LiveCfg },
   { id: 'network', name: 'Network', icon: networkIcon, live: LiveNetwork },
@@ -29,7 +32,7 @@ type LiveRoute = { key: string; screen: Screen; params: UrlParams };
 
 function Sidebar({ current }: { current: string }) {
   return <aside className="sidebar">
-    <a className="brand" href={href('workload')} aria-label="KKudroK Home">
+    <a className="brand" href={href('provenance')} aria-label="KKudroK Home">
       <img src={logo} alt="" width="48" height="48"/>
       <strong>KKudroK</strong>
     </a>
@@ -42,7 +45,7 @@ function Sidebar({ current }: { current: string }) {
         aria-label={name}
         title={name}
       >
-        <img src={icon} alt="" width="20" height="20"/>
+        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={20} aria-hidden="true"/>}
         <span>{name}</span>
       </a>)}
     </nav>

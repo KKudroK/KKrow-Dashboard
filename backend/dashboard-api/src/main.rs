@@ -3,6 +3,7 @@ mod config;
 mod ioc_reader;
 mod memory;
 mod network;
+mod provenance;
 mod repository;
 mod routes;
 mod vt_control;

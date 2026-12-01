@@ -1,321 +1,418 @@
-//! Bounded views of evidence already published in the selected analysis.db.
-mod proof;
-pub(crate) mod provenance;
+//! Schema v13 read-only memory evidence views (`open_files`, `resource_bindings`,
+//! `kernel_field_reads`, `socket_filters`, `elf_threads`, `goroutines`).
 
 use crate::{
-    repository::{self, Catalog},
+    repository::{self, all, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
-use rrudrok_storage::reader::DbCapabilities;
-use rusqlite::{params, Connection};
+use rrudrok_storage::{blob_to_hex, QueryFilter};
+use rusqlite::params;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
-    Resources,
-    Filters,
-    Threads,
-    Stacks,
-}
+type ProcessScope = (Option<String>, Option<String>, Option<String>);
 
-struct Query {
-    from: &'static str,
-    data: &'static str,
-    key: &'static str,
-    extra: &'static str,
-    table: &'static str,
-}
-
-impl Section {
-    fn query(self) -> Query {
-        match self {
-            Self::Resources => Query{
-                table:"memory_resource_files",
-                from:"FROM memory_resource_files f JOIN kernel_fds k ON k.id=f.fd_row_id
-                      JOIN processes p ON p.process_key=k.process_key AND p.process_key=k.observed_process_key
-                      JOIN memory_sources s ON s.input_id=f.input_id AND s.target_id=p.target_id",
-                key:"CASE f.status WHEN 'typed_private_data' THEN 0 ELSE 1 END,f.fd_row_id", extra:"(?3 IS NULL OR f.fd_number=?3) AND ?4 IS NULL",
-                data:"json_object('fd_row_id',f.fd_row_id,'input_id',f.input_id,'fd',f.fd_number,'path',k.path,
-                    'file_address',k.file_address,'file_key',f.file_key,'target_type',f.target_type,'target_address',f.target_address,
-                    'f_op_symbol',f.f_op_symbol,'status',f.status,'kind',k.kind)"
-            },
-            Self::Filters => Query{
-                table:"kernel_field_reads",
-                from:"FROM kernel_field_reads s
-                      LEFT JOIN kernel_field_reads a ON a.owner_type='sk_filter' AND a.owner_address=s.target_address
-                        AND a.member='prog' AND s.target_type='sk_filter'
-                      LEFT JOIN kernel_field_reads l ON l.owner_type='bpf_prog' AND l.owner_address=a.target_address
-                        AND l.member='len' AND a.target_type='bpf_prog'
-                      LEFT JOIN kernel_fds k ON k.sk_address='0x'||s.owner_address AND k.observed_process_key=k.process_key
-                      LEFT JOIN processes p ON p.process_key=k.process_key",
-                key:"s.owner_address,k.id", extra:"s.owner_type='sock' AND s.member='sk_filter' AND s.status='observed'
-                    AND s.target_address IS NOT NULL AND s.target_address<>'0000000000000000'
-                    AND (?3 IS NULL OR k.fd=?3) AND ?4 IS NULL",
-                data:"json_object('fd_row_id',k.id,'fd',k.fd,'file_address',k.file_address,'socket_address','0x'||s.owner_address,
-                    'family',(SELECT u.family FROM kernel_sockets u WHERE u.sock_address='0x'||s.owner_address LIMIT 1),
-                    'filter_address','0x'||s.target_address,'declared_filter_type',s.target_type,
-                    'program_address','0x'||a.target_address,'declared_program_type',a.target_type,'program_length',
-                    CASE WHEN l.status='observed' AND l.value_text IS NOT NULL THEN CAST(l.value_text AS INTEGER) END,
-                    'status',CASE WHEN l.status='observed' THEN 'observed' ELSE 'partial' END)"
-            },
-            Self::Threads => Query{
-                table:"elf_thread_positions",
-                from:"FROM elf_thread_positions t JOIN elf_notes n USING(note_id) JOIN memory_sources s USING(input_id)
-                      LEFT JOIN processes p ON p.target_id=s.target_id AND p.core_input_id=s.input_id",
-                key:"n.input_id,t.tid,t.note_id",extra:"?3 IS NULL AND ?4 IS NULL",
-                data:"json_object('note_id',t.note_id,'input_id',n.input_id,'tid',t.tid,
-                    'instruction_address','0x'||lower(hex(t.instruction_va)),'stack_address','0x'||lower(hex(t.stack_va)))"
-            },
-            Self::Stacks => Query{
-                table:"goroutines",
-                from:"FROM goroutines g JOIN memory_sources s ON s.target_id=g.target_id
-                      LEFT JOIN processes p ON p.target_id=s.target_id AND p.core_input_id=s.input_id",
-                key:"g.target_id,g.id",extra:"?3 IS NULL AND (?4 IS NULL OR g.goid=?4)",
-                data:"json_object('input_id',s.input_id,'goroutine_id',g.goid,'status',g.status_label,'wait_reason',g.waitreason,
-                    'top_function',g.top_func_name,'top_pc',g.top_pc,'stack_low',g.stack_lo,'stack_high',g.stack_hi,
-                    'frame_count',g.frame_count,'locator',g.json_pointer,'target',g.target_id)"
-            },
+fn process_scope(c: &Catalog, f: &Filters) -> Result<ProcessScope, ApiError> {
+    let mut node_filter = f.node.as_deref().map(|n| c.node_id(n).to_string());
+    let mut pkey_filter = None;
+    let mut target_filter = None;
+    if let Some(ref pid) = f.process_id {
+        let p = repository::find_process(c, pid)?;
+        if let Some(ref wanted) = node_filter {
+            if wanted != &p.node_id {
+                return Err(ApiError::Missing);
+            }
         }
+        node_filter = Some(p.node_id);
+        pkey_filter = Some(p.process_key);
+        target_filter = p.target_id;
     }
-}
-
-struct Node<'a> {
-    id: String,
-    name: String,
-    db: &'a Connection,
-    caps: &'a DbCapabilities,
-    merged: bool,
-}
-
-fn nodes<'a>(c: &'a Catalog<'_>, f: &Filters) -> Result<Vec<Node<'a>>, ApiError> {
-    let mut nodes = Vec::new();
-    if c.reader.sub_nodes.is_empty() {
-        let name: String = c.reader.conn.query_row(
-            "SELECT coalesce(node_name,'') FROM analysis_runs LIMIT 1",
-            [],
-            |r| r.get(0),
-        )?;
-        nodes.push(Node {
-            id: c.node_id(&name).to_string(),
-            name,
-            db: &c.reader.conn,
-            caps: &c.reader.caps,
-            merged: false,
-        });
-    } else {
-        for n in &c.reader.sub_nodes {
-            nodes.push(Node {
-                id: n.node_id.clone(),
-                name: n.node_name.clone(),
-                db: &n.conn,
-                caps: &n.caps,
-                merged: true,
-            });
-        }
-    }
-    nodes.retain(|n| {
-        f.node
-            .as_ref()
-            .is_none_or(|id| id == &n.id || id == &n.name)
-    });
-    if nodes.is_empty() && f.node.is_some() {
-        return Err(ApiError::Missing);
-    }
-    nodes.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(nodes)
-}
-
-struct Selection<'a> {
-    nodes: Vec<Node<'a>>,
-    process_key: Option<String>,
-}
-fn selection<'a>(c: &'a Catalog<'_>, f: &Filters) -> Result<Selection<'a>, ApiError> {
-    let mut nodes = nodes(c, f)?;
-    let mut process_key = None;
-    if let Some(id) = &f.process_id {
-        let p = repository::find_process(c, id)?;
-        nodes.retain(|n| c.node_id(&p.node_name) == n.id);
-        let n = nodes.first().ok_or(ApiError::Missing)?;
-        process_key = Some(if n.merged {
-            p.process_key
-                .strip_prefix(&format!("{}:", n.id))
-                .unwrap_or(&p.process_key)
-                .to_string()
-        } else {
-            p.process_key
-        });
-    }
-    Ok(Selection { nodes, process_key })
-}
-
-fn available(n: &Node, q: &Query) -> bool {
-    n.caps.has_table("memory_sources") && n.caps.has_table(q.table)
-}
-fn availability(supported: usize, total: usize) -> &'static str {
-    if supported == 0 && total != 0 {
-        "unavailable"
-    } else if supported < total {
-        "partial"
-    } else {
-        "available"
-    }
-}
-fn scope(q: &Query, f: &Filters, typed: Option<bool>) -> String {
-    let linked = if q.table == "memory_resource_files" && f.go_linked == Some(true) {
-        " AND EXISTS(SELECT 1 FROM memory_resource_objects b WHERE b.fd_row_id=f.fd_row_id)"
-    } else {
-        ""
-    };
-    let priority = match typed {
-        Some(true) => " AND f.status='typed_private_data'",
-        Some(false) => " AND f.status<>'typed_private_data'",
-        None => "",
-    };
-    format!(
-        "{} WHERE {} AND (?1 IS NULL OR p.pod_uid=?1) AND (?2 IS NULL OR p.process_key=?2){linked}{priority}",
-        q.from, q.extra
-    )
-}
-fn count(
-    node: &Node,
-    q: &Query,
-    f: &Filters,
-    process: Option<&str>,
-    typed: Option<bool>,
-) -> rusqlite::Result<usize> {
-    node.db.query_row(
-        &format!("SELECT count(*) {}", scope(q, f, typed)),
-        params![f.pod_uid, process, f.fd, f.goroutine_id],
-        |r| r.get(0),
-    )
+    Ok((node_filter, pkey_filter, target_filter))
 }
 
 pub fn overview(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    let sel = selection(c, f)?;
-    let mut counts = json!({"resources":0,"filters":0,"threads":0,"stacks":0});
-    let mut summaries = Vec::new();
-    let mut supported = 0;
-    let mut slots = 0;
-    for node in &sel.nodes {
-        let mut n = 0;
-        for (key, section) in [
-            ("resources", Section::Resources),
-            ("filters", Section::Filters),
-            ("threads", Section::Threads),
-            ("stacks", Section::Stacks),
-        ] {
-            slots += 1;
-            let q = section.query();
-            if available(node, &q) {
-                let rows = count(node, &q, f, sel.process_key.as_deref(), None)?;
-                counts[key] = json!(counts[key].as_u64().unwrap_or(0) + rows as u64);
-                n += 1;
-                supported += 1;
-            }
-        }
-        summaries.push(json!({"id":node.id,"name":node.name,"status":availability(n,4)}));
-    }
-    Ok(json!({"status":availability(supported,slots),"counts":counts,"nodes":summaries}))
+    let (node_filter, pkey_filter, target_filter) = process_scope(c, f)?;
+    let qf = QueryFilter {
+        node: node_filter.clone(),
+        pod: f.pod_uid.clone(),
+        target_id: target_filter.clone(),
+        limit: Some(0),
+        ..Default::default()
+    };
+
+    let resources_count = c
+        .reader
+        .open_files(&qf, pkey_filter.as_deref(), None, None, false)?
+        .total;
+    let filters_count = c.reader.socket_filters(&qf)?.total;
+    let threads_count = c.reader.elf_threads(&qf, None)?.total;
+    let stacks_count = c.reader.goroutines(&qf, None, None, None)?.total;
+
+    let nodes: Vec<Value> = c
+        .nodes()
+        .iter()
+        .filter(|n| node_filter.as_deref().is_none_or(|wanted| wanted == n.node_id))
+        .map(|n| json!({"id": n.node_id, "name": n.node_name, "status": "available"}))
+        .collect();
+
+    Ok(json!({
+        "status": "available",
+        "counts": {
+            "resources": resources_count,
+            "filters": filters_count,
+            "threads": threads_count,
+            "stacks": stacks_count
+        },
+        "nodes": nodes
+    }))
 }
 
 pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    list(c, f, Section::Resources)
-}
-pub fn filters(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    list(c, f, Section::Filters)
-}
-pub fn threads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    list(c, f, Section::Threads)
-}
-pub fn stacks(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
-    list(c, f, Section::Stacks)
+    let (node_filter, pkey_filter, target_filter) = process_scope(c, f)?;
+    let qf = QueryFilter {
+        node: node_filter.clone(),
+        pod: f.pod_uid.clone(),
+        target_id: target_filter,
+        limit: Some(0),
+        ..Default::default()
+    };
+    let bindings = c
+        .reader
+        .resource_bindings(&qf, None, None, None)?
+        .items;
+    let mut bindings_by_fd: HashMap<(String, String, i64), Vec<Value>> = HashMap::new();
+    for b in bindings {
+        if let (Some(pk), Some(fd)) = (b.process_key.clone(), b.fd) {
+            bindings_by_fd
+                .entry((b.node_id.clone(), pk, fd))
+                .or_default()
+                .push(json!({
+                    "object_id": b.object_id,
+                    "type_name": b.handle_type,
+                    "address": b.sock_addr,
+                    "runtime_family": b.runtime_family,
+                    "binding_kind": b.binding_kind,
+                    "basis": b.basis
+                }));
+        }
+    }
+
+    let mut rows = Vec::new();
+    for of in c
+        .reader
+        .open_files(&qf, pkey_filter.as_deref(), None, None, false)?
+        .items
+    {
+        if f.fd.is_some_and(|wanted| wanted != of.fd) {
+            continue;
+        }
+        let go_objs = bindings_by_fd
+            .get(&(of.node_id.clone(), of.process_key.clone(), of.fd))
+            .cloned()
+            .unwrap_or_default();
+        if f.go_linked == Some(true) && go_objs.is_empty() {
+            continue;
+        }
+        let target_type = if of.sk_addr.is_some() {
+            Some("sock")
+        } else if of.pipe_inode_addr.is_some() {
+            Some("pipe_inode_info")
+        } else if of.inode_addr.is_some() {
+            Some("inode")
+        } else {
+            None
+        };
+        let target_address = of
+            .sk_addr
+            .clone()
+            .or_else(|| of.pipe_inode_addr.clone())
+            .or_else(|| of.inode_addr.clone());
+        let mut fields = Vec::new();
+        if let Some(ref faddr) = of.file_addr {
+            collect_kernel_fields(c, &of.node_id, "file", faddr, &mut fields)?;
+        }
+        if let (Some(tt), Some(ref taddr)) = (target_type, &target_address) {
+            collect_kernel_fields(c, &of.node_id, tt, taddr, &mut fields)?;
+        }
+        rows.push(json!({
+            "node_id": of.node_id,
+            "node_name": c.node_name(&of.node_id),
+            "process_id": c.process_id_parts(&of.node_id, &of.process_key),
+            "process_key": of.process_key,
+            "host_pid": of.host_pid,
+            "comm": of.comm,
+            "pod_uid": of.pod_uid,
+            "input_id": "lime:primary",
+            "fd": of.fd,
+            "path": of.path,
+            "file_address": of.file_addr,
+            "target_type": target_type,
+            "target_address": target_address,
+            "f_op_symbol": null,
+            "f_pos": of.f_pos,
+            "status": if !go_objs.is_empty() { "typed_private_data" } else { "observed" },
+            "kind": of.kind,
+            "go_objects": go_objs,
+            "go_object_count": go_objs.len(),
+            "fields": fields
+        }));
+    }
+    rows.sort_by(|a, b| {
+        b["go_object_count"]
+            .as_u64()
+            .cmp(&a["go_object_count"].as_u64())
+            .then_with(|| a["fd"].as_i64().cmp(&b["fd"].as_i64()))
+    });
+    let mut page = f.page(rows);
+    page["status"] = json!("available");
+    Ok(page)
 }
 
-fn list(c: &Catalog, f: &Filters, section: Section) -> ApiResult {
-    let sel = selection(c, f)?;
-    let limit = f.limit.unwrap_or(20);
-    if limit > 50
-        || (f.fd.is_some() && !matches!(section, Section::Filters | Section::Resources))
-        || (f.goroutine_id.is_some() && section != Section::Stacks)
-        || (f.go_linked.is_some() && section != Section::Resources)
-    {
-        return Err(ApiError::Invalid);
-    }
-    let offset = f.offset.unwrap_or(0);
-    let mut skip = offset;
-    let mut items = Vec::new();
-    let q = section.query();
-    let mut total = 0;
-    let supported_nodes: Vec<_> = sel
-        .nodes
-        .iter()
-        .filter(|node| available(node, &q))
-        .collect();
-    // Across the entire catalog, display an observed Go object with known private data first.
-    let priorities: &[Option<bool>] = if section == Section::Resources && f.go_linked == Some(true)
-    {
-        &[Some(true), Some(false)]
-    } else {
-        &[None]
+pub fn filters(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let (node_filter, pkey_filter, _) = process_scope(c, f)?;
+    let qf = QueryFilter {
+        node: node_filter,
+        pod: f.pod_uid.clone(),
+        limit: Some(0),
+        ..Default::default()
     };
-    for (typed, node) in priorities
+    let sock_by_key: HashMap<(String, String), &rrudrok_storage::SocketView> = c
+        .sockets()?
         .iter()
-        .flat_map(|p| supported_nodes.iter().map(move |n| (*p, *n)))
-    {
-        let n = count(node, &q, f, sel.process_key.as_deref(), typed)?;
-        total += n;
-        if skip >= n {
-            skip -= n;
-            continue;
-        }
-        if items.len() == limit {
-            continue;
-        }
-        let sql = format!(
-            "SELECT p.process_key,p.host_pid,p.comm,p.pod_uid,{} {} ORDER BY {} LIMIT ?5 OFFSET ?6",
-            q.data,
-            scope(&q, f, typed),
-            q.key
-        );
-        let mut stmt = node.db.prepare(&sql)?;
-        let mut rows = stmt.query(params![
-            f.pod_uid,
-            sel.process_key,
-            f.fd,
-            f.goroutine_id,
-            limit - items.len(),
-            skip
-        ])?;
-        skip = 0;
-        while let Some(r) = rows.next()? {
-            let local: Option<String> = r.get(0)?;
-            let pk = local.map(|k| {
-                if node.merged {
-                    format!("{}:{k}", node.id)
-                } else {
-                    k
-                }
-            });
-            let mut item: Value = serde_json::from_str(r.get_ref(4)?.as_str()?)?;
-            item["node_id"] = json!(node.id);
-            item["node_name"] = json!(node.name);
-            item["process_id"] = json!(pk
-                .as_ref()
-                .map(|k| repository::id("process", (&node.id, k))));
-            item["process_key"] = json!(pk);
-            item["host_pid"] = json!(r.get::<_, Option<i64>>(1)?);
-            item["comm"] = json!(r.get::<_, Option<String>>(2)?);
-            item["pod_uid"] = json!(r.get::<_, Option<String>>(3)?);
-            match section {
-                Section::Resources => proof::resource(node.db, &mut item)?,
-                Section::Filters => proof::filter(node.db, &mut item)?,
-                Section::Threads => proof::thread(node.db, &mut item)?,
-                Section::Stacks => proof::stack(node.db, &mut item)?,
+        .map(|s| ((s.node_id.clone(), s.sock_addr.clone()), s))
+        .collect();
+
+    let mut rows = Vec::new();
+    for sf in c.reader.socket_filters(&qf)?.items {
+        let sock = sock_by_key.get(&(sf.node_id.clone(), sf.sock_addr.clone()));
+        let owner = sock.and_then(|s| {
+            if let Some(ref pk) = pkey_filter {
+                s.owners.iter().find(|o| &o.process_key == pk)
+            } else {
+                s.owners.first()
             }
-            items.push(item);
+        });
+        if pkey_filter.is_some() && owner.is_none() {
+            continue;
         }
+        if let Some(wanted_fd) = f.fd {
+            if owner.is_none_or(|o| o.fd != wanted_fd) {
+                continue;
+            }
+        }
+        let mut fields = Vec::new();
+        collect_kernel_fields(c, &sf.node_id, "sock", &sf.sock_addr, &mut fields)?;
+        if let Some(ref prog) = sf.prog_addr {
+            collect_kernel_fields(c, &sf.node_id, "bpf_prog", prog, &mut fields)?;
+        }
+        let bytecode_hex = sf.content_sha256.as_deref().and_then(|sha| {
+            c.reader
+                .read_bytes_by_sha256(sha, 0, 512, "hex", false)
+                .ok()
+                .map(|b| b.data)
+        });
+        rows.push(json!({
+            "node_id": sf.node_id,
+            "node_name": c.node_name(&sf.node_id),
+            "process_id": owner.map(|o| c.process_id_parts(&sf.node_id, &o.process_key)),
+            "process_key": owner.map(|o| o.process_key.clone()),
+            "host_pid": owner.map(|o| o.host_pid),
+            "comm": owner.and_then(|o| o.comm.clone()),
+            "pod_uid": owner.and_then(|o| o.pod_uid.clone()),
+            "fd": owner.map(|o| o.fd),
+            "socket_address": sf.sock_addr,
+            "family": sock.map(|s| s.family.as_str()),
+            "filter_kind": sf.filter_kind,
+            "program_address": sf.prog_addr,
+            "program_length": sf.insn_count,
+            "summary": sf.summary,
+            "bytecode_sha256": sf.content_sha256,
+            "bytecode_hex": bytecode_hex,
+            "status": "observed",
+            "fields": fields
+        }));
     }
-    Ok(
-        json!({"status":availability(supported_nodes.len(),sel.nodes.len()),"total":total,"limit":limit,"offset":offset,"items":items}),
-    )
+    let mut page = f.page(rows);
+    page["status"] = json!("available");
+    Ok(page)
+}
+
+pub fn threads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let (node_filter, _, target_filter) = process_scope(c, f)?;
+    let qf = QueryFilter {
+        node: node_filter,
+        pod: f.pod_uid.clone(),
+        target_id: target_filter,
+        limit: Some(0),
+        ..Default::default()
+    };
+    let procs_by_target: HashMap<(String, String), &rrudrok_storage::ProcessView> = c
+        .processes()?
+        .iter()
+        .filter_map(|p| {
+            let tid = p.target_id.as_ref()?;
+            Some(((p.node_id.clone(), format!("core:{tid}")), p))
+        })
+        .collect();
+
+    let mut rows = Vec::new();
+    for et in c.reader.elf_threads(&qf, None)?.items {
+        let proc_meta = procs_by_target.get(&(et.node_id.clone(), et.input_id.clone()));
+        let mut functions = Vec::new();
+        if let (Some(rip_s), Some(pm)) = (et.rip.as_deref(), proc_meta) {
+            if let (Some(tid), Some(pc)) = (
+                pm.target_id.as_deref(),
+                rrudrok_storage::parse_hex_addr(rip_s),
+            ) {
+                let pc_be = rrudrok_storage::addr_to_blob(pc);
+                if let Ok(mut stmt) = c.reader.connection().prepare(
+                    "SELECT name FROM code_units
+                     WHERE node_id = ?1 AND target_id = ?2 AND start_addr_be <= ?3 AND end_addr_be > ?3
+                     LIMIT 4",
+                ) {
+                    if let Ok(names) = stmt.query_map(params![&et.node_id, tid, &pc_be[..]], |r| {
+                        r.get::<_, String>(0)
+                    }) {
+                        for n in names.flatten() {
+                            functions.push(n);
+                        }
+                    }
+                }
+            }
+        }
+        rows.push(json!({
+            "node_id": et.node_id,
+            "node_name": c.node_name(&et.node_id),
+            "process_id": proc_meta.map(|p| c.process_id(p)),
+            "process_key": proc_meta.map(|p| p.process_key.clone()),
+            "host_pid": et.pid.or_else(|| proc_meta.map(|p| p.host_pid)),
+            "comm": proc_meta.map(|p| p.comm.clone()),
+            "pod_uid": proc_meta.and_then(|p| p.pod_uid.clone()),
+            "input_id": et.input_id,
+            "note_id": et.thread_index,
+            "tid": et.tid,
+            "instruction_address": et.rip,
+            "stack_address": et.rsp,
+            "orig_rax": et.orig_rax,
+            "functions": functions,
+            "goroutines": [],
+            "fields": []
+        }));
+    }
+    let mut page = f.page(rows);
+    page["status"] = json!("available");
+    Ok(page)
+}
+
+pub fn stacks(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
+    let (node_filter, _, target_filter) = process_scope(c, f)?;
+    let qf = QueryFilter {
+        node: node_filter,
+        pod: f.pod_uid.clone(),
+        target_id: target_filter,
+        limit: Some(0),
+        ..Default::default()
+    };
+    let procs_by_target: HashMap<(String, String), &rrudrok_storage::ProcessView> = c
+        .processes()?
+        .iter()
+        .filter_map(|p| {
+            let tid = p.target_id.as_ref()?;
+            Some(((p.node_id.clone(), tid.clone()), p))
+        })
+        .collect();
+
+    let mut rows = Vec::new();
+    for g in c.reader.goroutines(&qf, None, None, None)?.items {
+        if let Some(ref wanted_goid) = f.goroutine_id {
+            if g.goid.to_string() != *wanted_goid {
+                continue;
+            }
+        }
+        let pm = procs_by_target.get(&(g.node_id.clone(), g.target_id.clone()));
+        let frames: Vec<Value> = g
+            .frames
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(32)
+            .map(|fr| {
+                json!({
+                    "name": fr.get("function").or_else(|| fr.get("func")).or_else(|| fr.get("name")),
+                    "address": fr.get("pc").or_else(|| fr.get("addr")),
+                    "status": fr.get("status").or_else(|| fr.get("frame_status")).unwrap_or(&json!("observed"))
+                })
+            })
+            .collect();
+        let frames_status = if frames.is_empty() {
+            "unavailable"
+        } else {
+            "available"
+        };
+        rows.push(json!({
+            "node_id": g.node_id,
+            "node_name": c.node_name(&g.node_id),
+            "process_id": pm.map(|p| c.process_id(p)),
+            "process_key": pm.map(|p| p.process_key.clone()),
+            "host_pid": g.host_pid.or_else(|| pm.map(|p| p.host_pid)),
+            "comm": g.comm.or_else(|| pm.map(|p| p.comm.clone())),
+            "pod_uid": g.pod_uid.or_else(|| pm.and_then(|p| p.pod_uid.clone())),
+            "input_id": format!("core:{}", g.target_id),
+            "goroutine_id": g.goid.to_string(),
+            "g_addr": g.g_addr,
+            "status": g.status_label,
+            "wait_reason": g.waitreason,
+            "top_function": g.top_func_name,
+            "top_pc": g.top_pc,
+            "stack_low": g.stack_lo,
+            "stack_high": g.stack_hi,
+            "frame_count": g.frame_count,
+            "frames_status": frames_status,
+            "frames": frames
+        }));
+    }
+    let mut page = f.page(rows);
+    page["status"] = json!("available");
+    Ok(page)
+}
+
+fn collect_kernel_fields(
+    c: &Catalog,
+    node_id: &str,
+    type_name: &str,
+    addr_hex: &str,
+    out: &mut Vec<Value>,
+) -> anyhow::Result<()> {
+    let Some(addr) = rrudrok_storage::parse_hex_addr(addr_hex) else {
+        return Ok(());
+    };
+    let addr_be = rrudrok_storage::addr_to_blob(addr);
+    let mut stmt = c.reader.connection().prepare_cached(
+        "SELECT field_name, status, decoded_value, raw_hex, bit_length, pointer_target_be
+         FROM kernel_field_reads
+         WHERE node_id = ?1 AND type_name = ?2 AND addr_be = ?3
+         ORDER BY field_ordinal
+         LIMIT 24",
+    )?;
+    let mut rows = stmt.query(params![node_id, type_name, &addr_be[..]])?;
+    while let Some(r) = rows.next()? {
+        let ptr_be: Option<Vec<u8>> = r.get(5)?;
+        out.push(json!({
+            "input_id": "lime:primary",
+            "type": type_name,
+            "member": r.get::<_, String>(0)?,
+            "status": r.get::<_, String>(1)?,
+            "value": r.get::<_, Option<String>>(2)?,
+            "bytes_hex": r.get::<_, Option<String>>(3)?,
+            "address": ptr_be.as_deref().and_then(blob_to_hex).unwrap_or_else(|| addr_hex.to_string()),
+            "bit_width": r.get::<_, i64>(4)?,
+            "spans": []
+        }));
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn _keep_all_import() -> QueryFilter {
+    all()
 }

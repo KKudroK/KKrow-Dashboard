@@ -1,4 +1,5 @@
-use rrudrok_storage::{AnalysisReader, IndicatorCandidate};
+use rrudrok_storage::{AnalysisReader, IndicatorCandidate, QueryFilter};
+use std::collections::HashMap;
 use url::{Host, Url};
 
 pub fn is_complete_file_hash(row: &IndicatorCandidate) -> bool {
@@ -19,18 +20,51 @@ pub fn read(
     reader: &AnalysisReader,
     kind: Option<&str>,
 ) -> anyhow::Result<Vec<IndicatorCandidate>> {
-    if !reader.caps.has_table("indicator_candidates") {
-        return Ok(vec![]);
-    }
-    let mut rows = reader.indicator_candidates(kind, usize::MAX, 0)?;
-    if kind.is_none_or(|kind| matches!(kind, "ip" | "domain")) {
-        let hosts = if kind.is_none() {
-            rows.iter().filter_map(url_host).collect::<Vec<_>>()
+    let unlimited = QueryFilter {
+        limit: Some(0),
+        ..Default::default()
+    };
+    let node_names: HashMap<String, String> = reader
+        .nodes(&unlimited)?
+        .items
+        .into_iter()
+        .map(|n| (n.node_id, n.node_name))
+        .collect();
+
+    let to_candidate = |v: rrudrok_storage::IndicatorView| IndicatorCandidate {
+        indicator_id: v.indicator_id,
+        indicator_kind: v.indicator_kind,
+        indicator_value: v.indicator_value,
+        node_name: node_names.get(&v.node_id).cloned(),
+        node_id: v.node_id,
+        pod_uid: v.pod_uid,
+        process_key: v.process_key,
+        host_pid: v.host_pid,
+        source_table: v.source_table,
+        source_key: v.source_key,
+        file_path: v.file_path,
+        recovered_bytes: v.recovered_bytes,
+        size_bytes: v.size_bytes,
+        hash_coverage: v.hash_coverage,
+    };
+
+    let mut rows: Vec<IndicatorCandidate> = reader
+        .indicators(&unlimited, kind, None)?
+        .items
+        .into_iter()
+        .map(to_candidate)
+        .collect();
+
+    if kind.is_none_or(|k| matches!(k, "ip" | "domain")) {
+        let hosts: Vec<IndicatorCandidate> = if kind.is_none() {
+            rows.iter().filter_map(url_host).collect()
         } else {
             reader
-                .indicator_candidates(Some("url"), usize::MAX, 0)?
-                .iter()
-                .filter_map(url_host)
+                .indicators(&unlimited, Some("url"), None)?
+                .items
+                .into_iter()
+                .map(to_candidate)
+                .filter_map(|row| url_host(&row))
                 .collect()
         };
         rows.extend(
@@ -59,15 +93,16 @@ fn url_host(row: &IndicatorCandidate) -> Option<IndicatorCandidate> {
         Host::Ipv6(ip) => ("ip", ip.to_string()),
     };
     Some(IndicatorCandidate {
-        indicator_evidence_id: row.indicator_evidence_id,
+        indicator_id: row.indicator_id,
         indicator_kind: kind.into(),
         indicator_value: value,
+        node_id: row.node_id.clone(),
         node_name: row.node_name.clone(),
         pod_uid: row.pod_uid.clone(),
+        process_key: row.process_key.clone(),
         host_pid: row.host_pid,
-        socket_id: row.socket_id,
-        session_id: row.session_id.clone(),
-        drift_id: None,
+        source_table: row.source_table.clone(),
+        source_key: row.source_key.clone(),
         file_path: None,
         recovered_bytes: None,
         size_bytes: None,

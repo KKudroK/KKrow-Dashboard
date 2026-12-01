@@ -142,22 +142,20 @@ async fn main() -> Result<()> {
 }
 
 fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Store, usize)> {
-    let reader = AnalysisReader::open_for_dashboard(&case_dir)?;
-    ensure!(
-        reader.caps.has_table("indicator_candidates"),
-        "This result format has no stored indicator candidates"
-    );
-    let run_id: String =
-        reader
-            .conn
-            .query_row("SELECT run_id FROM analysis_runs LIMIT 1", [], |r| r.get(0))?;
+    let reader = AnalysisReader::open(case_dir)?;
+    let run_id: String = reader.summary()?.run_id;
     let mut cidrs = args.cluster_cidr.clone();
     cidrs.extend(
         reader
-            .pods(&QueryFilter {
-                all: true,
-                ..Default::default()
-            })?
+            .pods(
+                &QueryFilter {
+                    limit: Some(0),
+                    ..Default::default()
+                },
+                None,
+                None,
+            )?
+            .items
             .into_iter()
             .filter_map(|pod| pod.pod_ip?.parse::<std::net::IpAddr>().ok())
             .map(|ip| IpNet::from(policy::canonical_ip(ip))),
@@ -168,7 +166,7 @@ fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Sto
         .ioc_db
         .clone()
         .unwrap_or_else(|| case_dir.join("ioc.db"));
-    let mut store = Store::open(&ioc_path, &case_id, &run_id)?;
+    let mut store = Store::open(&ioc_path, case_id, &run_id)?;
     let excluded_domains: Vec<_> = args
         .exclude_domain
         .iter()
@@ -223,14 +221,8 @@ fn result_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn ready_run_id(path: &Path) -> Option<String> {
-    let reader = AnalysisReader::open_for_dashboard(path).ok()?;
-    if !reader.caps.has_table("indicator_candidates") {
-        return None;
-    }
-    reader
-        .conn
-        .query_row("SELECT run_id FROM analysis_runs LIMIT 1", [], |r| r.get(0))
-        .ok()
+    let reader = AnalysisReader::open(path).ok()?;
+    reader.summary().ok().map(|s| s.run_id)
 }
 
 fn existing_case_id(path: &Path, run_id: &str) -> Option<String> {

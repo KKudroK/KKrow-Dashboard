@@ -61,22 +61,19 @@ fn key(kind: &str, value: &str) -> String {
 }
 
 fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Value, Option<String>) {
-    if let Some(socket_id) = row.socket_id {
-        (
+    match row.source_table.as_str() {
+        "sockets" => (
             Some("socket"),
-            json!(socket_id),
-            Some(evidence_id("socket", None, socket_id)),
-        )
-    } else if let Some(session_id) = &row.session_id {
-        (
+            json!(row.source_key),
+            Some(evidence_id("socket", Some(row.node_id.as_str()), &row.source_key)),
+        ),
+        "sessions" => (
             Some("session"),
-            json!(session_id),
-            Some(evidence_id("session", None, session_id)),
-        )
-    } else if let Some(drift_id) = &row.drift_id {
-        (Some("drift_file"), json!(drift_id), None)
-    } else {
-        (None, Value::Null, None)
+            json!(row.source_key),
+            Some(evidence_id("session", None, &row.source_key)),
+        ),
+        "drift_files" => (Some("drift_file"), json!(row.source_key), None),
+        _ => (None, json!(row.source_key), None),
     }
 }
 
@@ -86,7 +83,7 @@ pub fn indicators_for_evidence(c: &Catalog, id: &str) -> anyhow::Result<Vec<Stri
     }
     let worker_db = worker(c)?;
     let cache = cached(c, worker_db.as_ref())?;
-    let ids: std::collections::BTreeSet<_> = candidate_rows(c, None)?
+    let ids: BTreeSet<_> = candidate_rows(c, None)?
         .iter()
         .filter(|r| {
             candidate_source(r).2.as_deref() == Some(id)
@@ -180,7 +177,11 @@ fn activity(c: &Catalog, f: &Filters, db: Option<&Connection>) -> ApiResult {
     Ok(page)
 }
 
-fn lookup_totals(c: &Catalog, db: &Connection, cache: &HashMap<String, Value>) -> anyhow::Result<Value> {
+fn lookup_totals(
+    c: &Catalog,
+    db: &Connection,
+    cache: &HashMap<String, Value>,
+) -> anyhow::Result<Value> {
     let mut stmt = db.prepare(
         "SELECT kind,value,lookup_status FROM case_lookup_activity WHERE case_id=?1 AND run_id=?2",
     )?;
@@ -193,16 +194,25 @@ fn lookup_totals(c: &Catalog, db: &Connection, cache: &HashMap<String, Value>) -
             completed += 1;
             let kind: String = row.get(0)?;
             let value: String = row.get(1)?;
-            match cache.get(&key(&kind, &value)).and_then(|r| r["report_status"].as_str()) {
+            match cache
+                .get(&key(&kind, &value))
+                .and_then(|r| r["report_status"].as_str())
+            {
                 Some("found") => found += 1,
                 Some("no_report") => no_report += 1,
                 _ => {}
             }
-        } else if matches!(status.as_str(), "pending" | "running" | "retry_wait" | "rate_limited") {
+        } else if matches!(
+            status.as_str(),
+            "pending" | "running" | "retry_wait" | "rate_limited"
+        ) {
             waiting += 1;
         }
     }
-    Ok(json!({"targets": targets, "completed": completed, "found": found, "no_report": no_report, "waiting": waiting}))
+    Ok(json!({
+        "targets": targets, "completed": completed, "found": found,
+        "no_report": no_report, "waiting": waiting
+    }))
 }
 
 pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
@@ -231,10 +241,12 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             continue;
         }
         let key = key(&kind, &value);
-        let mut row = cache.get(&key).cloned().unwrap_or_else(|| json!({
-            "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },
-            "report_status": null, "stats": null, "vt_analyzed_at": null, "looked_up_at": null
-        }));
+        let mut row = cache.get(&key).cloned().unwrap_or_else(|| {
+            json!({
+                "lookup_status": if worker.is_some() && kind == "url" { "local_only" } else { "not_started" },
+                "report_status": null, "stats": null, "vt_analyzed_at": null, "looked_up_at": null
+            })
+        });
         if detail.is_none() {
             if let Some(status) = row["lookup_status"].as_str() {
                 available_statuses.insert(status.to_owned());
@@ -250,19 +262,28 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         row["kind"] = json!(kind);
         row["value"] = json!(value);
         row["evidence_count"] = json!(evidence.len());
-        row["workload_count"] = json!(evidence.iter().filter_map(|r| r.pod_uid.as_deref())
-            .collect::<BTreeSet<_>>().len());
+        row["workload_count"] = json!(evidence
+            .iter()
+            .filter_map(|r| r.pod_uid.as_deref())
+            .collect::<BTreeSet<_>>()
+            .len());
         row["status"] = row["lookup_status"].clone();
         if detail.is_some() {
-            row["evidence"] = json!(evidence.iter().take(200).map(|r| {
-                let (kind, source_id, link) = candidate_source(r);
-                json!({
-                    "id": r.indicator_evidence_id, "kind": kind, "source_record_id": source_id,
-                    "network_evidence_id": link, "node_name": r.node_name, "pod_uid": r.pod_uid,
-                    "host_pid": r.host_pid, "file_path": r.file_path, "hash_coverage": r.hash_coverage,
-                    "recovered_bytes": r.recovered_bytes, "size_bytes": r.size_bytes
+            row["evidence"] = json!(evidence
+                .iter()
+                .take(200)
+                .map(|r| {
+                    let (kind, source_id, link) = candidate_source(r);
+                    json!({
+                        "id": r.indicator_id, "kind": kind, "source_record_id": source_id,
+                        "network_evidence_id": link,
+                        "node_name": r.node_name.as_deref().unwrap_or(&r.node_id),
+                        "pod_uid": r.pod_uid,
+                        "host_pid": r.host_pid, "file_path": r.file_path, "hash_coverage": r.hash_coverage,
+                        "recovered_bytes": r.recovered_bytes, "size_bytes": r.size_bytes
+                    })
                 })
-            }).collect::<Vec<_>>());
+                .collect::<Vec<_>>());
             return Ok(row);
         }
         result.push(row);
@@ -271,9 +292,16 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         return Err(ApiError::Missing);
     }
     let summary = if f.kind.is_none() && f.status.is_none() {
-        let jobs = worker.as_ref().map(|db| lookup_totals(c, db, &cache)).transpose()?;
-        let malicious = worker.as_ref().map(|_| result.iter()
-            .filter(|r| r["stats"]["malicious"].as_u64().unwrap_or_default() > 0).count());
+        let jobs = worker
+            .as_ref()
+            .map(|db| lookup_totals(c, db, &cache))
+            .transpose()?;
+        let malicious = worker.as_ref().map(|_| {
+            result
+                .iter()
+                .filter(|r| r["stats"]["malicious"].as_u64().unwrap_or_default() > 0)
+                .count()
+        });
         Some(json!({"indicators": result.len(), "jobs": jobs, "malicious": malicious}))
     } else {
         None
@@ -283,9 +311,6 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     if let Some(summary) = summary {
         page["summary"] = summary;
     }
-    page["feature"] = availability(
-        c.reader.caps.has_table("indicator_candidates"),
-        "indicators_not_stored",
-    );
+    page["feature"] = availability(true, "");
     Ok(page)
 }

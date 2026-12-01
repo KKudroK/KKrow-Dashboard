@@ -1,7 +1,7 @@
 use crate::{
     bootstrap,
     config::Config,
-    ioc_reader, network,
+    ioc_reader, memory, network, provenance,
     repository::{self, Catalog},
     vt_control::WorkerControl,
 };
@@ -66,13 +66,22 @@ pub struct Filters {
     pub fd: Option<i64>,
     pub goroutine_id: Option<String>,
     pub go_linked: Option<bool>,
+    pub verb: Option<String>,
+    pub temporal_state: Option<String>,
+    pub provenance_scope: Option<String>,
+    pub with_data_only: Option<bool>,
+    pub memory_only: Option<bool>,
+    pub search: Option<String>,
+    pub byte_offset: Option<usize>,
+    pub byte_length: Option<usize>,
 }
 
 impl Filters {
     pub fn validate(&self) -> Result<(), ApiError> {
         if self.fd.is_some_and(|n| n < 0)
-            || !(1..=200).contains(&self.limit.unwrap_or(50))
+            || !(1..=500).contains(&self.limit.unwrap_or(50))
             || self.offset.unwrap_or(0) > i32::MAX as usize
+            || self.byte_length.is_some_and(|n| n == 0 || n > 65536)
             || [
                 &self.node,
                 &self.pod_uid,
@@ -87,6 +96,10 @@ impl Filters {
                 &self.view,
                 &self.status,
                 &self.goroutine_id,
+                &self.verb,
+                &self.temporal_state,
+                &self.provenance_scope,
+                &self.search,
             ]
             .into_iter()
             .flatten()
@@ -133,51 +146,71 @@ pub(crate) fn case_response(
 
 pub(crate) fn response_body(value: &Value) -> Result<Vec<u8>, ApiError> {
     let body = serde_json::to_vec(value)?;
-    if body.len() > 4 * 1024 * 1024 {
-        return Err(anyhow::anyhow!("Dashboard response exceeds 4 MiB").into());
+    if body.len() > 8 * 1024 * 1024 {
+        return Err(anyhow::anyhow!("Dashboard response exceeds 8 MiB").into());
     }
     Ok(body)
 }
 
-fn run(
-    app: App,
-    filters: Filters,
-    id: Option<String>,
-    operation: Operation,
-) -> impl std::future::Future<Output = Response> + Send {
-    async move {
-        let result = async {
-            filters.validate()?;
-            if id
-                .as_ref()
-                .is_some_and(|id| id.len() > 128 || id.is_empty())
-            {
-                return Err(ApiError::Invalid);
-            }
-            let permit = app
-                .reads
-                .clone()
-                .try_acquire_owned()
-                .map_err(|e| ApiError::Storage(e.into()))?;
-            let config = app.config.clone();
-            tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                let catalog = Catalog::open(&config)?;
-                response_body(&case_response(
-                    &catalog,
-                    &filters,
-                    id.as_deref(),
-                    operation,
-                )?)
-            })
-            .await?
+async fn run(app: App, filters: Filters, id: Option<String>, operation: Operation) -> Response {
+    let result = async {
+        filters.validate()?;
+        if id
+            .as_ref()
+            .is_some_and(|id| id.len() > 128 || id.is_empty())
+        {
+            return Err(ApiError::Invalid);
         }
-        .await;
-        match result {
-            Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
-            Err(error) => failure(&app, error),
-        }
+        let permit = app
+            .reads
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| anyhow::anyhow!("Too many concurrent read requests"))?;
+        let config = app.config.clone();
+        let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+            let _permit = permit;
+            let catalog = Catalog::open(&config)?;
+            let value = case_response(&catalog, &filters, id.as_deref(), operation)?;
+            response_body(&value)
+        })
+        .await
+        .map_err(|e| ApiError::Storage(e.into()))??;
+        Ok::<_, ApiError>(body)
     }
+    .await;
+    match result {
+        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Err(error) => failure(&app, error),
+    }
+}
+
+fn list(operation: Operation) -> axum::routing::MethodRouter<App> {
+    get(
+        move |State(app): State<App>, query: Result<Query<Filters>, QueryRejection>| async move {
+            let Ok(Query(filters)) = query else {
+                return failure(&app, ApiError::Invalid);
+            };
+            run(app, filters, None, operation).await
+        },
+    )
+}
+
+fn detail(operation: Operation) -> axum::routing::MethodRouter<App> {
+    get(
+        move |State(app): State<App>,
+              path: Result<Path<String>, PathRejection>,
+              query: Result<Query<Filters>, QueryRejection>| async move {
+            let (Ok(Path(id)), Ok(Query(filters))) = (path, query) else {
+                return failure(&app, ApiError::Invalid);
+            };
+            run(app, filters, Some(id), operation).await
+        },
+    )
+}
+
+fn reply(app: &App, status: StatusCode, code: &str, message: &str) -> Response {
+    let body = json!({"case_id": app.config.case_id(), "error": code, "message": message});
+    (status, axum::Json(body)).into_response()
 }
 
 fn failure(app: &App, error: ApiError) -> Response {
@@ -186,7 +219,7 @@ fn failure(app: &App, error: ApiError) -> Response {
             app,
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "Invalid filter or identifier.",
+            "Invalid request parameter.",
         ),
         ApiError::Missing => reply(
             app,
@@ -195,108 +228,41 @@ fn failure(app: &App, error: ApiError) -> Response {
             "The requested record was not found.",
         ),
         ApiError::Storage(error) => {
-            eprintln!("Dashboard read failed: {error:#}");
+            eprintln!("Dashboard storage read failed: {error:#}");
             reply(
                 app,
                 StatusCode::SERVICE_UNAVAILABLE,
-                "result_unavailable",
-                "The analysis result or requested evidence is unavailable.",
+                "storage_error",
+                "Could not read the analysis database.",
             )
         }
     }
 }
 
-fn reply(app: &App, status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        axum::Json(json!({
-            "case_id": app.config.case_id(), "error": {"code": code, "message": message}
-        })),
-    )
-        .into_response()
-}
-
-fn list(op: Operation) -> axum::routing::MethodRouter<App> {
-    get(
-        move |State(app): State<App>, query: Result<Query<Filters>, QueryRejection>| async move {
-            match query {
-                Ok(Query(filters)) => run(app, filters, None, op).await,
-                Err(_) => failure(&app, ApiError::Invalid),
-            }
-        },
-    )
-}
-
-fn detail(op: Operation) -> axum::routing::MethodRouter<App> {
-    get(
-        move |State(app): State<App>,
-              path: Result<Path<String>, PathRejection>,
-              query: Result<Query<Filters>, QueryRejection>| async move {
-            match (path, query) {
-                (Ok(Path(id)), Ok(Query(filters))) => run(app, filters, Some(id), op).await,
-                _ => failure(&app, ApiError::Invalid),
-            }
-        },
-    )
+fn is_local_host(host: &str) -> bool {
+    let host = host.trim();
+    if let Some(rest) = host.strip_prefix("[::1]") {
+        return rest.is_empty() || rest.starts_with(':');
+    }
+    let name = host.split(':').next().unwrap_or(host);
+    name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1"
 }
 
 fn is_local(request: &Request) -> bool {
-    let authority = request
-        .uri()
-        .authority()
-        .map(|value| value.as_str())
-        .or_else(|| {
-            request
-                .headers()
-                .get(header::HOST)
-                .and_then(|value| value.to_str().ok())
-        });
-    authority
-        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())
-        .is_some_and(|value| {
-            value.host() == "127.0.0.1" || value.host().eq_ignore_ascii_case("localhost")
-        })
+    request
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(is_local_host)
 }
 
 fn local_host_required(app: &App) -> Response {
     reply(
         app,
-        StatusCode::MISDIRECTED_REQUEST,
+        StatusCode::FORBIDDEN,
         "local_host_required",
-        "Use the local dashboard address.",
+        "Local host access is required.",
     )
-}
-
-async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
-    let key_write = request.method() == Method::POST
-        && matches!(
-            request.uri().path(),
-            "/virustotal/key" | "/api/v1/virustotal/key"
-        );
-    let response = if !is_local(&request) {
-        local_host_required(&app)
-    } else if key_write && !same_origin(&request) {
-        reply(
-            &app,
-            StatusCode::FORBIDDEN,
-            "origin_required",
-            "Use this Dashboard page to save the key.",
-        )
-    } else if request.method() == Method::GET || key_write {
-        next.run(request).await
-    } else {
-        let mut response = reply(
-            &app,
-            StatusCode::METHOD_NOT_ALLOWED,
-            "method_not_allowed",
-            "Use GET.",
-        );
-        response
-            .headers_mut()
-            .insert(header::ALLOW, "GET, POST".parse().unwrap());
-        response
-    };
-    private_response(response)
 }
 
 fn same_origin(request: &Request) -> bool {
@@ -312,6 +278,21 @@ fn same_origin(request: &Request) -> bool {
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
         == Some(format!("http://{host}").as_str())
+}
+
+async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
+    if !is_local(&request) {
+        return private_response(local_host_required(&app));
+    }
+    if request.method() != Method::GET && !same_origin(&request) {
+        return private_response(reply(
+            &app,
+            StatusCode::FORBIDDEN,
+            "origin_required",
+            "Cross-origin requests are not allowed.",
+        ));
+    }
+    private_response(next.run(request).await)
 }
 
 #[derive(Deserialize)]
@@ -406,13 +387,16 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     };
     let api = Router::new()
         .route("/case", list(repository::case))
-        .route("/memory/overview", list(crate::memory::overview))
-        .route("/memory/resources", list(crate::memory::resources))
-        .route("/memory/filters", list(crate::memory::filters))
-        .route("/memory/threads", list(crate::memory::threads))
-        .route("/memory/stacks", list(crate::memory::stacks))
-        .route("/provenance/requests", list(crate::memory::provenance::requests))
-        .route("/provenance/activity", list(crate::memory::provenance::activity::list))
+        .route("/memory/overview", list(memory::overview))
+        .route("/memory/resources", list(memory::resources))
+        .route("/memory/filters", list(memory::filters))
+        .route("/memory/threads", list(memory::threads))
+        .route("/memory/stacks", list(memory::stacks))
+        .route("/provenance/graph", list(provenance::graph))
+        .route("/provenance/activities/{id}", detail(provenance::activity_detail))
+        .route("/provenance/requests", list(provenance::requests))
+        .route("/provenance/activity", list(provenance::activity))
+        .route("/bytes/{sha256}", detail(provenance::bytes))
         .route("/workloads", list(repository::workloads))
         .route("/processes", list(repository::processes))
         .route("/processes/{id}", detail(repository::process))

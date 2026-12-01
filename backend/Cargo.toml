@@ -17,7 +17,7 @@ hex = "0.4"
 ipnet = "2.11"
 rrudrok-ioc-candidates = { path = "ioc-candidates" }
 rrudrok-ioc-credentials = { path = "ioc-credentials" }
-rrudrok-storage = { git = "https://github.com/KKudroK/rrudrok.git", rev = "a910bec2af91b4ef59aa0051cc77f8fb65d76f18" }
+rrudrok-storage = { git = "https://github.com/KKudroK/rrudrok.git", rev = "9b5b2d5da94f6806c0ffc24d1c023e774d25b434" }
 rusqlite = "0.32"
 serde_json = "1.0"
 sha2 = "0.10"

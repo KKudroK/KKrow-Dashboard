@@ -183,9 +183,247 @@ export interface FilterEvidence extends MemoryOwner {
 export interface CaseSummary extends CaseRef {
   overall_status: string;
   schema_version: number;
-  counts: { pods: number; containers: number; processes: number; code_units: number; sockets: number; conntrack: number };
+  counts: {
+    pods: number;
+    containers: number;
+    processes: number;
+    code_units: number;
+    sockets: number;
+    conntrack: number;
+    activities?: number;
+  };
   nodes: { id: string; name: string }[];
-  features: Record<'workload' | 'cfg' | 'network' | 'indicators' | 'reputation', Availability>;
+  features: Record<'workload' | 'cfg' | 'network' | 'indicators' | 'reputation', Availability> & {
+    provenance?: Availability;
+  };
+}
+
+export type TemporalState = 'residual' | 'retained' | 'in_progress';
+export type ProvenanceScope = 'focus' | 'memory_only' | 'all';
+
+export interface ProvenanceGraphNode {
+  id: string;
+  kind: string;
+  raw_id: string;
+  label: string;
+  node_id: string;
+  node_name: string;
+  pod_uid: string | null;
+  pod_name: string | null;
+  process_id: string | null;
+  runtime_family: string | null;
+  lifecycle: string | null;
+  activity_count: number;
+  memory_only: boolean;
+}
+
+export interface ProvenanceGraphEdge {
+  activity_id: number;
+  source: string;
+  target: string;
+  subject_kind: string;
+  subject_label: string;
+  subject_process_id: string | null;
+  subject_pod_uid: string | null;
+  subject_pod_name: string | null;
+  verb: string;
+  object_kind: string;
+  object_label: string;
+  object_process_id: string | null;
+  object_pod_uid: string | null;
+  object_pod_name: string | null;
+  temporal_state: TemporalState;
+  certainty: string;
+  basis: string;
+  order_ns: number | null;
+  time_basis: string | null;
+  node_id: string;
+  node_name: string;
+  dst_node_id: string | null;
+  has_data: boolean;
+  data_bytes: number | null;
+  data_preview: string | null;
+  content_sha256: string | null;
+  session_id: string | null;
+  data_buffer_id: number | null;
+  memory_badges: string[];
+  evidence_count: number;
+  evidence_tables: string[];
+  runtime_family: string | null;
+}
+
+export interface ProvenancePodFacet {
+  pod_uid: string;
+  pod_name: string;
+  node_id: string;
+  node_name: string;
+}
+
+export interface ProvenanceProcessFacet {
+  process_id: string;
+  process_key: string;
+  comm: string;
+  host_pid: number;
+  pod_uid: string | null;
+  pod_name: string | null;
+  node_id: string;
+  node_name: string;
+  runtime_family: string | null;
+}
+
+export interface ProvenanceGraphResponse extends CaseRef {
+  status: string;
+  scope: ProvenanceScope;
+  summary: {
+    total_all: number;
+    total_matched: number;
+    temporal: Record<TemporalState, number>;
+    verbs: Record<string, number>;
+    with_data_count: number;
+    memory_only_count: number;
+    available_pods: ProvenancePodFacet[];
+    available_processes: ProvenanceProcessFacet[];
+  };
+  nodes: ProvenanceGraphNode[];
+  edges: ProvenanceGraphEdge[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ActivityEvidenceRow {
+  activity_id: number;
+  ordinal: number;
+  source_table: string;
+  source_key: string;
+  node_id: string;
+  input_id: string | null;
+  address: string | null;
+  file_offset: number | null;
+  byte_length: number | null;
+}
+
+export interface ActivityPayloadPreview {
+  sha256: string;
+  encoding: string;
+  raw_length: number;
+  returned_length: number;
+  truncated: boolean;
+  utf8: string;
+  hex: string;
+}
+
+export interface ActivityDetailResponse extends CaseRef {
+  activity_id: number;
+  node_id: string;
+  node_name: string;
+  dst_node_id: string | null;
+  subject_kind: string;
+  subject_id: string;
+  subject_label: string;
+  subject_process_id: string | null;
+  subject_pod_uid: string | null;
+  verb: string;
+  object_kind: string;
+  object_id: string;
+  object_label: string;
+  object_process_id: string | null;
+  object_pod_uid: string | null;
+  temporal_state: TemporalState;
+  certainty: string;
+  basis: string;
+  order_ns: number | null;
+  time_basis: string | null;
+  has_data: boolean;
+  data_bytes: number | null;
+  data_preview: string | null;
+  content_sha256: string | null;
+  session: {
+    session_id: string;
+    protocol: string;
+    direction: string;
+    source_kind: string;
+    local_endpoint: string | null;
+    remote_endpoint: string | null;
+    method: string | null;
+    host_header: string | null;
+    path_or_uri: string | null;
+    status_code: number | null;
+    tls_sni: string | null;
+    tls_cipher: string | null;
+    decrypted: boolean;
+    byte_length: number;
+  } | null;
+  memory_badges: string[];
+  runtime_family: string | null;
+  detail: Record<string, unknown> & {
+    evidence_chain?: {
+      goroutines?: { goid: number; g_addr?: string; status?: string; waitreason?: string; top_func?: string }[];
+      elf_threads?: { tid: number; input_id?: string; rip?: string; orig_rax?: number }[];
+      stack_frames?: { function?: string; func?: string; pc?: string }[];
+      code_units?: {
+        unit_id: string;
+        name: string;
+        dialect?: string;
+        start_addr?: string;
+        end_addr?: string;
+        source_file?: string;
+        source_line?: number;
+        function_id?: string;
+        target_id?: string;
+      }[];
+      code_edges?: {
+        caller_unit_id?: string;
+        pc?: string;
+        callee_name?: string;
+        callee_addr?: string;
+        edge_kind?: string;
+      }[];
+      runtime_roots?: {
+        root_id: string;
+        kind?: string;
+        func_name?: string;
+        raw_pc?: string;
+        target_object_id?: string;
+      }[];
+      runtime_objects?: {
+        object_id: string;
+        type_name?: string;
+        object_kind?: string;
+        addr?: string;
+        summary?: string;
+      }[];
+      runtime_links?: {
+        source_id: string;
+        dst_id: string;
+        relationship?: string;
+        member_name?: string;
+      }[];
+      resource_bindings?: {
+        binding_id: number;
+        runtime_family?: string;
+        handle_type?: string;
+        fd?: number;
+        resource_kind?: string;
+        sock_addr?: string;
+        file_path?: string;
+        remote_endpoint?: string;
+      }[];
+    };
+  };
+  evidence: ActivityEvidenceRow[];
+  payload: ActivityPayloadPreview | null;
+}
+
+export interface BlobBytesResponse extends CaseRef {
+  sha256: string;
+  encoding: string;
+  total_length: number;
+  offset: number;
+  returned_length: number;
+  truncated: boolean;
+  utf8: string;
+  hex: string;
 }
 
 export interface Process {

@@ -72,28 +72,6 @@ pub struct Config {
     pub preload_cfg: Vec<CfgStartupLink>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_cfg_link_fragment_and_decodes_target_id() {
-        let link: CfgStartupLink = concat!(
-            "http://localhost:8765/#/cfg?target_id=worker%3A42%3A18",
-            "&process_id=process_a&function_id=function_b",
-            "&page=2&target_page=3&view=pseudocode&block=0x10"
-        )
-        .parse()
-        .unwrap();
-        assert_eq!(link.target_id.as_deref(), Some("worker:42:18"));
-        assert_eq!(link.process_id.as_deref(), Some("process_a"));
-        assert_eq!(link.function_id.as_deref(), Some("function_b"));
-        assert_eq!((link.page, link.target_page), (Some(2), Some(3)));
-        assert!(link.pseudocode);
-        assert!("#/network".parse::<CfgStartupLink>().is_err());
-    }
-}
-
 impl Config {
     pub fn resolve(mut self) -> Result<Self> {
         self.case_dir = std::path::absolute(&self.case_dir)?;
@@ -133,5 +111,27 @@ impl Config {
             .as_deref()
             .or_else(|| self.case_dir.file_name().and_then(|name| name.to_str()))
             .unwrap_or("rrudrok")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cfg_link_fragment_and_decodes_target_id() {
+        let link: CfgStartupLink = concat!(
+            "http://localhost:8765/#/cfg?target_id=worker%3A42%3A18",
+            "&process_id=process_a&function_id=function_b",
+            "&page=2&target_page=3&view=pseudocode&block=0x10"
+        )
+        .parse()
+        .unwrap();
+        assert_eq!(link.target_id.as_deref(), Some("worker:42:18"));
+        assert_eq!(link.process_id.as_deref(), Some("process_a"));
+        assert_eq!(link.function_id.as_deref(), Some("function_b"));
+        assert_eq!((link.page, link.target_page), (Some(2), Some(3)));
+        assert!(link.pseudocode);
+        assert!("#/network".parse::<CfgStartupLink>().is_err());
     }
 }

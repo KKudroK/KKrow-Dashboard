@@ -82,17 +82,20 @@ impl Store {
             )?;
             for row in rows {
                 let c = policy::classify(row, scope);
+                let socket_id: Option<i64> = None;
+                let session_id = (row.source_table == "sessions").then_some(row.source_key.as_str());
+                let drift_id = (row.source_table == "drift_files").then_some(row.source_key.as_str());
                 indicator.execute(params![c.kind, c.value])?;
                 evidence.execute(params![
                     self.case,
                     self.run,
                     c.kind,
                     row.indicator_value,
-                    row.indicator_evidence_id,
+                    row.indicator_id,
                     c.value,
-                    row.socket_id,
-                    row.session_id,
-                    row.drift_id,
+                    socket_id,
+                    session_id,
+                    drift_id,
                     c.exclusion
                 ])?;
             }
@@ -306,15 +309,16 @@ mod tests {
 
     fn candidate(id: i64, value: &str) -> IndicatorCandidate {
         IndicatorCandidate {
-            indicator_evidence_id: id,
+            indicator_id: id,
             indicator_kind: "ip".into(),
             indicator_value: value.into(),
-            node_name: None,
+            node_id: "node-1".into(),
+            node_name: Some("node-1".into()),
             pod_uid: None,
+            process_key: None,
             host_pid: None,
-            socket_id: Some(id),
-            session_id: None,
-            drift_id: None,
+            source_table: "sockets".into(),
+            source_key: format!("0x{id:x}"),
             file_path: None,
             recovered_bytes: None,
             size_bytes: None,
