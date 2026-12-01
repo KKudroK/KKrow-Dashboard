@@ -1,9 +1,9 @@
 import React, { useId, useMemo } from 'react';
+import { FileCode2 } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { RecoveredEditor } from '../RecoveredCode';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
-import codeIcon from '../assets/cfg/code.png';
 import '../Cfg.css';
 
 const canvasWidth = 792;
@@ -280,7 +280,7 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
 
   return <div className="cfg-screen live-screen">
     <Title sub={header} end={id && storedText && <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
-      <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
+      <FileCode2 size={15} aria-hidden="true"/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
     </a>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">

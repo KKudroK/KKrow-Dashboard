@@ -1,114 +1,71 @@
-.workload-screen {
-  --blue: #399dff;
-  --amber: #ffb744;
-  --purple: #aa70ff;
-  --border: #49545e;
-  --fg: #e0e5e8;
-  --muted: #a9b5be;
-  color: var(--fg);
+/* ============================================================================
+   Workload Relation — Toss Clean 3-Column Graph
+   ============================================================================ */
+
+.workload-screen .work-grid {
+  min-height: max(540px, calc(var(--layout-height) - 250px));
 }
 
-.workload-screen .page-title { min-height: 49px; }
-.workload-screen .metrics { margin-bottom: 20px; }
-.workload-screen h1 { letter-spacing: -.022em; font-weight: 600; }
-.workload-screen h2 { letter-spacing: -.015em; font-weight: 600; }
-.workload-screen .metric {
-  background: linear-gradient(163deg, #282e37 8%, #1f252b 41%, #1b2128 94%) padding-box,
-    linear-gradient(142deg, #49545e, #2e353e) border-box;
-  border-color: transparent;
-}
-.workload-screen .metric > span { color: var(--muted); font-size: 12px; }
-.workload-screen .panel {
-  background: linear-gradient(106deg, #282e37 8%, #1f252b 41%, #1c2228 86%) padding-box,
-    linear-gradient(140deg, #49545e, #353e48) border-box;
-  border-color: transparent;
-  border-radius: 16px;
-}
-.workload-screen .panel-head { min-height: 82px; padding-block: 14px; }
-.workload-screen .graph-panel .panel-head { background: linear-gradient(125deg, #272e36 15%, #1f252b 58%, #1d2329 98%); }
-.workload-screen .graph-panel .panel-head small { font-family: var(--font-family); }
 .workload-screen .graph-scroll {
-  background: linear-gradient(114deg, #1c2128, #1a2026);
+  background: var(--panel);
   overscroll-behavior-inline: contain;
 }
+
 .workload-screen .graph-scroll:focus-visible { outline-offset: -2px; }
-.workload-screen .column-label { margin-bottom: calc(var(--workload-heading-height) - 18px + var(--workload-card-offset, 0px)); }
-.workload-screen .node-list { gap: var(--workload-node-gap); }
 
-.workload-screen .node-column.blue {
-  --node-fill: #202b37;
-  --node-selection: linear-gradient(149deg, #193d67 8%, #1b3659 52.7%, #213451 85%);
-  --node-selection-edge: linear-gradient(149deg, #428fff 8%, #347bed 48%, #56a5ff 85%);
-}
-.workload-screen .node-column.amber {
-  --node-fill: #302b24;
-  --node-selection: linear-gradient(148deg, #4b391f 10%, #413320 52%, #382f24 85%);
-  --node-selection-edge: linear-gradient(148deg, #ffb444 8%, #a87730 48%, #dea042 85%);
-}
-.workload-screen .node-column.purple {
-  --node-fill: #2b2735;
-  --node-selection: linear-gradient(150deg, #483171 10%, #3f2e61 49%, #382a53 85%);
-  --node-selection-edge: linear-gradient(150deg, #ab78ff 8%, #7f5ac9 48%, #ab78ff 85%);
-}
 .workload-screen .node {
-  height: var(--workload-node-height);
-  background: var(--node-fill);
-  border-color: var(--tone);
-  border-radius: 10px;
-  box-shadow: none;
+  min-height: 60px;
+  padding: 10px 13px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
 }
-.workload-screen .node b { font-weight: 450; }
+
+.workload-screen .node:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
 .workload-screen .node.selected {
-  background:
-    linear-gradient(var(--tone), var(--tone)) left / 3px 100% no-repeat padding-box,
-    var(--node-selection) padding-box,
-    var(--node-selection-edge) border-box;
-  border-color: transparent;
-  box-shadow: 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
+  background: var(--surface-active);
+  border-color: var(--blue);
 }
-.workload-screen .node.selected::before { content: none; }
-.workload-node-icon, .workload-path-icon {
+
+.workload-screen .node.selected .workload-node-icon {
+  color: var(--blue);
+}
+
+.workload-node-icon {
   flex: none;
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-}
-.workload-container-icon {
-  background-color: var(--tone);
-  mask: url('./assets/shell/workload.png') center / contain no-repeat;
-}
-.workload-screen .edges { padding-top: calc(var(--workload-heading-height) + var(--workload-card-offset, 0px)); }
-.workload-screen .node .workload-kernel { color: var(--amber); }
-.workload-screen .inspector .bottom-actions { gap: 12px; max-width: none; }
-.workload-screen .inspector .bottom-actions .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
-.workload-screen .trail { background: linear-gradient(93deg, #21272d -4%, #1f252a 22%, #1b2228 82%); }
-
-@media (min-width: 736.8px) {
-  .workload-screen .page-title, .workload-screen .metrics { margin-bottom: 19px; }
-  .workload-screen .work-grid { min-height: max(572px, calc(var(--layout-height) - 264px)); }
-  .workload-screen .panel-head { padding-inline: 21px; }
-  .workload-screen .detail-body { padding: 21px 19px 19px; }
-  .workload-screen .facts { margin-top: clamp(38px, calc(var(--layout-height) * .06 - 6px), 66px); }
-  .workload-screen .facts div { grid-template-columns: minmax(82px, 28.6%) minmax(0, 1fr); min-height: 56px; }
-  .workload-screen .trail { min-height: 65px; gap: 11px; font-size: 16px; }
+  color: var(--muted);
+  stroke-width: 1.85;
 }
 
-@media (min-width: 1024.8px) {
-  /* Match the three card widths and two connector gaps of the 1440px Figma frame. */
-  .workload-screen .graph {
-    --workload-card-offset: 1px;
-    grid-template-columns: minmax(0, 214fr) minmax(0, 60fr) minmax(0, 204fr) minmax(0, 62fr) minmax(0, 228fr);
-    padding-inline: 20px 22px;
-  }
-  .workload-screen .node { padding-inline: 13px 8px; }
-  .workload-screen .node b { font-size: 16px; letter-spacing: -.018em; }
+.workload-screen .node .workload-kernel { color: var(--amber-fg); }
+
+.workload-screen .inspector .detail-body h3 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
-@media (max-width: 1024px) {
-  .workload-node-icon { width: 16px; }
+.workload-screen .inspector .bottom-actions {
+  gap: 8px;
+  max-width: none;
 }
 
-@media (max-width: 512px) {
-  .workload-screen .panel-head { min-height: 63px; }
-  .workload-screen .metrics { margin-bottom: 14px; }
+.workload-screen .inspector .bottom-actions .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.workload-screen .trail {
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+@media (max-width: 768px) {
+  .workload-screen .work-grid { min-height: auto; }
 }

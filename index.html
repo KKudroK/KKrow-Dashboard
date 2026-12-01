@@ -1,10 +1,21 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#151b22" />
+    <meta name="theme-color" content="#F4F5F7" />
     <title>KKudroK | Investigation Dashboard</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('kkudrok-theme');
+          var theme = saved === 'dark' ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#101012' : '#F4F5F7');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <!-- dashboard-bootstrap -->

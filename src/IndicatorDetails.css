@@ -1,84 +1,162 @@
+/* ============================================================================
+   Indicator Details — Report, Outcome Counts & Findings (Toss Light & Dark)
+   ============================================================================ */
+
 .ioc-details {
-  --fg: #e0e5e8;
-  --blue: #399dff;
   color: var(--fg);
 }
 
-.ioc-details .page-title { min-height: 49px; margin-bottom: 19px; }
-.ioc-details h1 { font-weight: 650; letter-spacing: -.032em; }
-.ioc-details h2 { font-weight: 650; letter-spacing: -.018em; }
-.ioc-details .btn { min-height: 44px; padding-inline: 24px; }
-.ioc-details .page-title .btn { min-width: 144px; }
-.ioc-details .panel {
-  border-color: transparent;
-  border-radius: 16px;
-  background: linear-gradient(112deg, #282e37 8%, #1f252b 51%, #1c2228 90%) padding-box,
-    linear-gradient(136deg, #49545e, #38424b) border-box;
+.ioc-value-summary {
+  padding: 20px 24px;
+  margin-bottom: 16px;
 }
-.ioc-value-summary { min-height: 120px; padding: 17px 21px; margin-bottom: 24px; }
-.ioc-value-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.ioc-value-summary > div span, .ioc-value-summary small { font-size: 12px; }
-.ioc-value-summary p { margin-top: 20px; font-size: clamp(20px, calc(var(--layout-width) * .0215), 30px); line-height: 1.3; letter-spacing: .035em; overflow-wrap: anywhere; }
-.ioc-value-summary .ioc-summary-hash { font-size: clamp(17px, calc(var(--layout-width) * .016), 23px); letter-spacing: .01em; }
 
-.ioc-details-grid { display: grid; grid-template-columns: minmax(0, 650fr) minmax(0, 506fr); gap: 16px; min-height: 595px; }
-.ioc-details-side { display: grid; grid-template-rows: minmax(240px, 279fr) minmax(264px, 300fr); gap: 16px; min-width: 0; }
-.ioc-details .panel-head { min-height: 68px; padding: 15px 21px; }
-.ioc-details .panel-head, .ioc-report-times { border-color: #374049; }
-.ioc-report-content { padding: 33px 21px 24px; }
-.ioc-report-status { font-size: clamp(25px, calc(var(--layout-width) * .025), 36px); font-weight: 700; margin: 1px 0 28px; letter-spacing: -.022em; }
-.ioc-report-engines { display: flex; align-items: baseline; justify-content: space-between; color: var(--muted); font-size: 12px; }
-.ioc-report-engines b { color: var(--fg); font-weight: 500; font-family: var(--font-family); font-size: 14px; }
-.ioc-report-content .ioc-report-bar { height: 8px; margin-top: 11px; }
-.ioc-report-content .ioc-report-bar .gray { background: #49545e; }
-.ioc-report-counts { padding: 0; margin: 23px 0 0; }
-.ioc-report-counts div { display: flex; justify-content: space-between; align-items: center; min-height: 47px; gap: 12px; border-bottom: 1px solid #374049; }
-.ioc-report-counts dt { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 10px; }
-.ioc-report-counts .dot.amber { --tone: #ffb744; }
-.ioc-report-counts .dot.purple { --tone: #aa70ff; }
-.ioc-report-counts .dot.gray { --tone: #a9b5be; }
-.ioc-report-counts dd { margin: 0; font-family: var(--font-family); font-size: 14px; }
-.ioc-report-times { margin-top: auto; border-top: 1px solid #374049; padding: 8px 21px 35px; }
+.ioc-value-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.ioc-value-summary > div span,
+.ioc-value-summary small {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ioc-value-summary p {
+  margin-top: 10px;
+  font-size: clamp(18px, 1.8vw, 26px);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.ioc-value-summary .ioc-summary-hash {
+  font-size: clamp(14px, 1.3vw, 19px);
+}
+
+.ioc-details-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(300px, 1fr);
+  gap: 16px;
+}
+
+.ioc-details-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
+.ioc-report-content { padding: 24px 20px 20px; }
+
+.ioc-report-status {
+  font-size: clamp(22px, 2vw, 30px);
+  font-weight: 700;
+  margin: 0 0 20px;
+  letter-spacing: -0.025em;
+}
+
+.ioc-report-engines {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ioc-report-engines b {
+  color: var(--fg);
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.ioc-report-content .ioc-report-bar {
+  height: 8px;
+  margin-top: 10px;
+}
+
+.ioc-report-counts {
+  padding: 0;
+  margin: 18px 0 0;
+}
+
+.ioc-report-counts div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 42px;
+  gap: 12px;
+  border-bottom: 1px solid var(--subtle);
+}
+
+.ioc-report-counts div:last-child { border-bottom: 0; }
+
+.ioc-report-counts dt {
+  color: var(--fg-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ioc-report-counts dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.ioc-report-times {
+  margin-top: auto;
+  border-top: 1px solid var(--subtle);
+  padding: 8px 20px 16px;
+}
+
 .ioc-details .facts { margin: 0; }
-.ioc-details .facts div { grid-template-columns: minmax(115px, 22%) minmax(0, 1fr); min-height: 49px; border-color: #374049; }
-.ioc-details .facts dt { font-size: 12px; }
-.ioc-details .facts dd { font-family: var(--font-family); font-size: 13px; }
-.ioc-report-content .facts { margin-top: 40px; }
-.ioc-report-content .facts div { min-height: 54px; }
-.ioc-report-content .btn { min-width: 180px; margin-top: 28px; }
+.ioc-details .facts div { grid-template-columns: minmax(112px, 30%) minmax(0, 1fr); min-height: 42px; }
+.ioc-details .facts dt { font-size: 12.5px; }
+.ioc-details .facts dd { font-size: 13px; }
+.ioc-report-content .facts { margin-top: 24px; }
+.ioc-report-content .btn { min-width: 160px; margin-top: 20px; }
 
-.ioc-finding-list { display: grid; gap: 14px; padding: 21px 19px; }
+.ioc-finding-list {
+  display: grid;
+  gap: 8px;
+  padding: 16px 20px;
+}
+
 .ioc-finding-list :is(a, .live-finding-card) {
   display: grid;
   grid-template-columns: minmax(70px, 20%) minmax(0, 1fr) 16px;
   gap: 8px;
   align-items: center;
-  min-height: 62px;
-  padding: 7px 11px;
-  background: linear-gradient(110deg, #363d47, #282f38);
-  border: 1px solid #49545e;
-  border-radius: 7px;
-  font-size: 14px;
+  min-height: 54px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  font-size: 13px;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
-.live-ioc-finding-list :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
-.ioc-finding-list a:hover { border-color: var(--blue); }
-.ioc-finding-list strong, .ioc-finding-list small { overflow-wrap: anywhere; }
-.ioc-finding-list strong { font-weight: 600; }
-.ioc-finding-list small { display: block; margin-top: 4px; }
-.ioc-finding-list a svg { color: var(--muted); }
-.ioc-finding-id { align-self: start; margin-top: 5px; font-size: 12px; }
-.ioc-attributes { padding: 0 21px 18px; }
-.ioc-attributes .facts div { grid-template-columns: minmax(108px, 29%) minmax(0, 1fr); }
-.ioc-attributes .btn { min-width: 166px; margin-top: 18px; }
 
-@media (max-width: 736px) {
-  .ioc-details-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .ioc-details-side { grid-template-rows: auto; }
-  .ioc-report-times { padding-bottom: 19px; }
-}
-@media (max-width: 480px) {
-  .ioc-details .page-title .btn { min-width: auto; }
-  .ioc-value-summary > div { flex-wrap: wrap; }
-  .ioc-value-summary, .ioc-details .panel-head, .ioc-report-content,
-  .ioc-report-times, .ioc-finding-list, .ioc-attributes { padding-inline: 14px; }
+.live-ioc-finding-list :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
+.ioc-finding-list a:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.ioc-finding-list strong,
+.ioc-finding-list small { overflow-wrap: anywhere; }
+.ioc-finding-list strong { font-weight: 600; color: var(--fg); }
+.ioc-finding-list small { display: block; margin-top: 3px; color: var(--muted); }
+.ioc-finding-list a svg { color: var(--muted); }
+.ioc-finding-id { align-self: start; margin-top: 2px; font-size: 12px; font-weight: 600; }
+
+.ioc-attributes { padding: 4px 20px 18px; }
+.ioc-attributes .facts div { grid-template-columns: minmax(108px, 32%) minmax(0, 1fr); }
+.ioc-attributes .btn { min-width: 150px; margin-top: 16px; }
+
+@media (max-width: 768px) {
+  .ioc-details-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -101,10 +101,11 @@ function ScopeSummary({ query, scope, link, filter }: {
   return <section className="panel network-scope">
     <QueryState query={query}>{data => <>
       <div className="network-scope-heading">
-        <h2>통신 범위</h2>{filter}
+        <h2>통신 범위</h2>
+        <span className="panel-meta-pill">상대 확인 {data.socket_peer_count}개</span>
+        {filter}
         <span className="network-scope-total"><b>{data.counts.socket}</b> 저장된 소켓</span>
       </div>
-      <p className="network-scope-basis">상대 IP가 확인된 소켓 <b>{data.socket_peer_count}개</b></p>
       <ScopeBar counts={data.socket_scopes || {}} max={data.socket_peer_count}/>
       <div className="network-scopes">{scopes.map(([key, label]) => {
         const count = data.socket_scopes?.[key];
@@ -132,7 +133,7 @@ function PodDistribution({ query, link, params, scope }: {
 }) {
   const count = (row: SocketDistribution) => scope ? row.scopes[scope] : row.socket_count;
   return <section className="panel">
-    <PanelHead title="Pod별 통신 분포" sub="상대 IP가 확인된 소켓" end={params.pod_uid && <a className="btn"
+    <PanelHead title="Pod별 통신 분포" end={params.pod_uid && <a className="btn"
       href={link({ pod_uid: null, page: null })}>Pod 전체</a>}/>
     <QueryState query={query}>{data => {
       const pods = (data.socket_pods || []).filter(row => count(row) > 0);
@@ -231,7 +232,7 @@ function PeerSockets({ query, params, link, page, caseId }: {
       <div className="network-scope-total"><b>{query.data?.total ?? '—'}</b> 소켓</div>
     </section>
     <section className="panel network-linked">
-      <PanelHead title="연결 소켓" sub="저장된 커널 기록"/>
+      <PanelHead title="연결 소켓"/>
       <QueryState query={query}>{data => <>
         {data.items.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="상대별 소켓 표">
           <table className="network-linked-table">
@@ -300,18 +301,18 @@ function sessionFacts(row: NetworkEvidence): Fact[] {
 
 function SessionPreview({ row }: { row: NetworkEvidence }) {
   const { preview_utf8: text, preview_hex: hex, byte_length: total } = row.details;
-  if (!text && !hex) return <p>저장된 세션 미리보기가 없습니다.</p>;
+  if (!text && !hex) return <p className="memory-note">저장된 세션 미리보기 없음</p>;
   const bytes = typeof hex === 'string' && hex.length % 2 === 0 && /^[\da-f]+$/i.test(hex) ? hex.length / 2 : null;
   return <section className="network-session-preview" aria-label="저장된 세션 미리보기">
     {typeof text === 'string' && text && <>
-      <h4>{row.details.source_kind === 'go_http_client' ? '메모리에서 복원한 요청 요약' : '저장된 텍스트 미리보기'}</h4>
+      <h4>{row.details.source_kind === 'go_http_client' ? '복원된 요청 요약' : '텍스트 미리보기'}</h4>
       <pre className="live-field">{text}</pre>
     </>}
     {typeof hex === 'string' && hex && <details className="memory-proof">
-      <summary><span>저장된 바이트 미리보기{bytes != null && ` · ${bytes} B`}</span>
+      <summary><span>바이트 미리보기{bytes != null && ` · ${bytes} B`}</span>
         <span className="memory-proof-toggle" aria-hidden="true"/></summary>
       <div className="memory-proof-body">
-        {typeof total === 'number' && bytes != null && bytes < total && <p>기록된 {total}바이트 중 {bytes}바이트가 미리보기에 남았습니다.</p>}
+        {typeof total === 'number' && bytes != null && bytes < total && <p className="memory-note">{bytes} B / {total} B 미리보기</p>}
         <pre className="live-field">{bytes != null ? hex.match(/../g)?.join(' ') : hex}</pre>
       </div>
     </details>}
@@ -349,7 +350,7 @@ function EvidenceDetails({ query, selected, category: selectedCategory, link }: 
       return <div className="network-detail">
         <h3>{title}</h3>
         <p className="mono">{sub}</p>
-        {selected?.peer_match === 'address_only' && <p>IP 일치 / 포트 없음</p>}
+        {selected?.peer_match === 'address_only' && <span className="panel-meta-pill">IP 일치 · 포트 없음</span>}
         {row.kind === 'session' && <SessionPreview row={row}/>}
         <Facts items={facts}/>
         {typeof location === 'string' && <MemoryLocations locations={[["커널 기록", location]]}/>}
@@ -392,7 +393,7 @@ function TcpQueues({ query, params, link, page, caseId, filters }: {
     ]}/>
     <div className="network-evidence-grid">
       <section className="panel">
-        <PanelHead title="TCP Queues" sub={params.peer_address || '저장된 커널 기록'} end={filters}/>
+        <PanelHead title="TCP Queues" sub={params.peer_address || undefined} end={filters}/>
         <div className="network-records">
           <div className="network-mini-bars network-queue-bars">
             {queueMetrics.map(([key, label, , tone]) => <div key={key} className={tone}>
@@ -541,7 +542,7 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
     {params.process_id && <a className="btn" href={link({ process_id: null, page: null, evidence_id: null, queue_socket: null, filter_row: null })}>프로세스 필터 해제</a>}
   </div>;
   return <div className="network-screen live-screen">
-    <Title sub={params.process_id ? '선택한 프로세스의 통신 근거' : undefined}
+    <Title sub={params.process_id ? '프로세스 필터' : undefined}
       end={evidenceView ? <nav className="tabs network-tabs" aria-label="Evidence 분석 탭">
         <a href={statistics}>Overview</a>
         {evidenceTabs.filter(([key]) => !params.peer_id || key !== 'control_socket').map(([key, label]) => {

@@ -1,7 +1,8 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GitFork } from 'lucide-react';
+import { Activity, Boxes, GitFork, ShieldCheck, Workflow } from 'lucide-react';
 import { FunctionTabsProvider } from './RecoveredCode';
+import { ThemeProvider, ThemeToggle } from './theme';
 import LiveProvenance from './live/ProvenanceGraph';
 import LiveWorkload from './live/Workload';
 import LiveCfg from './live/Cfg';
@@ -11,69 +12,102 @@ import { CaseApiCache, QueryState, useApi } from './live/api';
 import type { CaseSummary, UrlParams } from './live/contracts';
 import { href, useRoute } from './ui';
 import logo from './assets/shell/kkudrok.png';
-import workloadIcon from './assets/shell/workload.png';
-import cfgIcon from './assets/shell/cfg.png';
-import networkIcon from './assets/shell/network.png';
-import indicatorsIcon from './assets/shell/indicators.png';
 import './style.css';
 import './Shell.css';
 import './live/live.css';
 
 const screens = [
-  { id: 'provenance', name: 'Provenance Graph', icon: null, live: LiveProvenance },
-  { id: 'workload', name: 'Workload Relation', icon: workloadIcon, live: LiveWorkload },
-  { id: 'cfg', name: 'CFG', icon: cfgIcon, live: LiveCfg },
-  { id: 'network', name: 'Network', icon: networkIcon, live: LiveNetwork },
-  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon, live: LiveIndicators }
+  { id: 'provenance', name: 'Provenance Graph', Icon: GitFork, live: LiveProvenance },
+  { id: 'workload', name: 'Workload Relation', Icon: Boxes, live: LiveWorkload },
+  { id: 'cfg', name: 'CFG', Icon: Workflow, live: LiveCfg },
+  { id: 'network', name: 'Network', Icon: Activity, live: LiveNetwork },
+  { id: 'indicators', name: 'Indicators', Icon: ShieldCheck, live: LiveIndicators },
 ];
 
 type Screen = (typeof screens)[number];
 type LiveRoute = { key: string; screen: Screen; params: UrlParams };
 
-function Sidebar({ current }: { current: string }) {
-  return <aside className="sidebar">
-    <a className="brand" href={href('provenance')} aria-label="KKudroK Home">
-      <img src={logo} alt="" width="48" height="48"/>
-      <strong>KKudroK</strong>
-    </a>
-    <nav className="main-nav" aria-label="Main navigation">
-      {screens.map(({ id, name, icon }) => <a
-        key={id}
-        className="nav-item"
-        href={href(id)}
-        aria-current={id === current ? 'page' : undefined}
-        aria-label={name}
-        title={name}
-      >
-        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={20} aria-hidden="true"/>}
-        <span>{name}</span>
-      </a>)}
-    </nav>
-  </aside>;
+function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSummary }) {
+  return (
+    <aside className="sidebar">
+      <a className="brand" href={href('provenance')} aria-label="KKudroK Home">
+        <img src={logo} alt="" width="30" height="30" />
+        <strong>KKudroK</strong>
+      </a>
+      <nav className="main-nav" aria-label="Main navigation">
+        {screens.map(({ id, name, Icon }) => (
+          <a
+            key={id}
+            className="nav-item"
+            href={href(id)}
+            aria-current={id === current ? 'page' : undefined}
+            aria-label={name}
+            title={name}
+          >
+            <Icon size={18} aria-hidden="true" />
+            <span>{name}</span>
+          </a>
+        ))}
+      </nav>
+      {activeCase && (
+        <div className="sidebar-meta" aria-label="분석 DB 정보">
+          <span className="sidebar-meta-title">Schema v{activeCase.schema_version}</span>
+          <span className="sidebar-meta-sub">
+            {activeCase.nodes.length} {activeCase.nodes.length === 1 ? 'Node' : 'Nodes'} · Read-Only
+          </span>
+        </div>
+      )}
+    </aside>
+  );
 }
 
-function DashboardShell({ current, caseId, children }: { current: string; caseId: string; children: React.ReactNode }) {
+function DashboardShell({
+  current,
+  caseId,
+  activeCase,
+  children,
+}: {
+  current: string;
+  caseId: string;
+  activeCase?: CaseSummary;
+  children: React.ReactNode;
+}) {
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
-  return <div className="app">
-    <a className="skip" href="#main" onClick={event => {
-      event.preventDefault();
-      document.getElementById('main')?.focus();
-    }}>Skip to content</a>
-    <Sidebar current={current}/>
-    <div className="workspace">
-      <header className="topbar">
-        <span>Dashboard</span>
-        <span className="case-id"><span aria-hidden="true">/  </span>{caseId}</span>
-      </header>
-      <main id="main" tabIndex={-1}>{children}</main>
+  const screenName = screens.find(s => s.id === current)?.name || 'Dashboard';
+  return (
+    <div className="app">
+      <a
+        className="skip"
+        href="#main"
+        onClick={event => {
+          event.preventDefault();
+          document.getElementById('main')?.focus();
+        }}
+      >
+        Skip to content
+      </a>
+      <Sidebar current={current} activeCase={activeCase} />
+      <div className="workspace">
+        <header className="topbar">
+          <div className="topbar-crumb">
+            <span className="topbar-screen">{screenName}</span>
+            <span className="topbar-sep" aria-hidden="true">/</span>
+            <span className="case-id" title={caseId}>{caseId}</span>
+          </div>
+          <div className="topbar-actions">
+            <ThemeToggle />
+          </div>
+        </header>
+        <main id="main" tabIndex={-1}>{children}</main>
+      </div>
     </div>
-  </div>;
+  );
 }
 
 function PrepareView({ route, activeCase, onReady }: { route: LiveRoute; activeCase: CaseSummary; onReady: (key: string) => void }) {
   const onPrepared = useCallback(() => onReady(route.key), [onReady, route.key]);
   const View = route.screen.live;
-  return <View params={route.params} activeCase={activeCase} onPrepared={onPrepared}/>;
+  return <View params={route.params} activeCase={activeCase} onPrepared={onPrepared} />;
 }
 
 function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params: UrlParams; activeCase: CaseSummary }) {
@@ -82,30 +116,46 @@ function CaseDashboard({ screen, params, activeCase }: { screen: Screen; params:
   const showRequested = useCallback(() => setVisible(requested), [requested]);
 
   const View = visible?.screen.live;
-  return <>
-    {visible && View && <DashboardShell current={visible.screen.id} caseId={activeCase.case_id}>
-      <View params={visible.params} activeCase={activeCase}/>
-    </DashboardShell>}
-    {visible?.key !== requested.key &&
-      <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested}/>}
-  </>;
+  return (
+    <>
+      {visible && View && (
+        <DashboardShell current={visible.screen.id} caseId={activeCase.case_id} activeCase={activeCase}>
+          <View params={visible.params} activeCase={activeCase} />
+        </DashboardShell>
+      )}
+      {visible?.key !== requested.key && (
+        <PrepareView key={requested.key} route={requested} activeCase={activeCase} onReady={showRequested} />
+      )}
+    </>
+  );
 }
 
 function Dashboard() {
   const { page, params } = useRoute();
   const active = useApi<CaseSummary>('/case', {}, page === 'indicators' ? 5000 : 0);
   const screen = screens.find(screen => screen.id === page) || screens[0];
-  if (active.error) return <DashboardShell current={screen.id} caseId="Local analysis">
-    <QueryState query={active}>{() => null}</QueryState>
-  </DashboardShell>;
+  if (active.error) {
+    return (
+      <DashboardShell current={screen.id} caseId="Local analysis">
+        <QueryState query={active}>{() => null}</QueryState>
+      </DashboardShell>
+    );
+  }
   if (!active.data) return null;
   const data = active.data;
-  return <CaseApiCache key={JSON.stringify([data.case_id, data.run_id])} activeCase={data}>
-    <FunctionTabsProvider><CaseDashboard screen={screen} params={params} activeCase={data}/></FunctionTabsProvider>
-  </CaseApiCache>;
+  return (
+    <CaseApiCache key={JSON.stringify([data.case_id, data.run_id])} activeCase={data}>
+      <FunctionTabsProvider>
+        <CaseDashboard screen={screen} params={params} activeCase={data} />
+      </FunctionTabsProvider>
+    </CaseApiCache>
+  );
 }
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Dashboard root element is missing.');
-createRoot(root).render(<Dashboard/>);
-
+createRoot(root).render(
+  <ThemeProvider>
+    <Dashboard />
+  </ThemeProvider>,
+);

@@ -266,26 +266,24 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
         ]}/>
       </div>
       <section className="panel indicators-zero-panel">
-        <PanelHead title="VirusTotal 지표" end={<small>0개</small>}/>
+        <PanelHead title="VirusTotal 지표" end={<span className="panel-meta-pill">0개</span>}/>
         <div className="indicators-zero-body">
-          <Empty>조회할 외부 지표가 없습니다</Empty>
-          <p>내부 IP는 이 목록에서 제외합니다.<br/>통신 기록은 Network에서 확인할 수 있습니다.</p>
-          <a className="text-link indicators-zero-link" href={href('network')}>Network에서 보기</a>
+          <Empty>외부 조회 지표 없음</Empty>
+          <a className="btn indicators-zero-link" href={href('network')}>Network에서 내부 통신 보기</a>
         </div>
-        <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>
+        <footer className="indicators-footer"><small>출처</small><span className="mono">analysis.db</span></footer>
       </section>
     </> : <>
     <Metrics items={[
       ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
       ['자동 조회 대상', shown(summary?.jobs?.targets)],
       ['조회 완료', summary?.jobs ? summary.jobs.completed + ' / ' + summary.jobs.targets : '—'],
-      ['악성 판정 지표', shown(summary?.malicious)]
+      ['악성 판정', shown(summary?.malicious), (summary?.malicious ?? 0) > 0 ? 'danger' : undefined]
     ]}/>
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
-        <PanelHead title="관측 지표" end={<small>{list.data ? list.data.total + '개' : ''}</small>}/>
+        <PanelHead title="관측 지표" sub="외부 악성·의심 IP 기준" end={<span className="panel-meta-pill">{list.data ? list.data.total + '개' : ''}</span>}/>
         <div className="indicators-active-filters">{filters}</div>
-        <p className="indicators-ip-note">IP는 VirusTotal에서 악성 또는 의심 신호가 나온 경우만 표시합니다. 내부 IP의 통신 근거는 Network에서 확인할 수 있습니다.</p>
         <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
             <span>{workloadAvailable ? '워크로드' : '관측 근거'}</span><span/>

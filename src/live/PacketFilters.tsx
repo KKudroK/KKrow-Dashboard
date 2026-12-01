@@ -16,7 +16,7 @@ export default function PacketFilters({ query, params, link, activeCase, control
   query: ApiQuery<MemoryPage<FilterEvidence>>; params: UrlParams; activeCase: CaseSummary;
   link: (change: RouteParams) => string; controls: ReactNode; page: number;
 }) {
-  return <MemoryRecords<FilterEvidence> title="패킷 필터 연결" sub="소켓에 연결된 프로그램과 커널 메모리 근거" detailTitle="소켓 필터 상세"
+  return <MemoryRecords<FilterEvidence> title="패킷 필터 연결" detailTitle="소켓 필터 상세"
     query={query} activeCase={activeCase} controls={controls} page={page}
     changePage={next => { location.hash = link({ page: next, filter_row: null }); }}
     identify={filterKey} selectedId={params.filter_row} select={row => link({ filter_row: filterKey(row) })}
