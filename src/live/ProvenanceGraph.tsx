@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
   Binary,
   Box,
@@ -213,7 +214,14 @@ interface CurveGeom {
   d: string;
   dashed: boolean;
   isRight: boolean;
+  inbound: boolean;
 }
+
+const isInboundVerb = (verb: string) => verb === 'receive' || verb === 'accept';
+const isKernelByteCounter = (basis: string) =>
+  basis === 'tcp_sock_bytes_received' || basis === 'tcp_sock_bytes_sent';
+const TCP_COUNTER_HELP =
+  '리눅스 커널 소켓(tcp_sock)에 기록된 누적 송수신 바이트 수입니다. 프로세스가 이미 읽어 간 본문은 커널 버퍼에서 비워져 원문이 남지 않으며, 미열람 잔여 버퍼는 Network → 상세 근거 → TCP Queues에서, 앱 메모리 원문은 HTTP·TLS 세션 행위에서 확인할 수 있습니다.';
 
 /* Mobile-native single-column Subject -> Verb(+Data) -> Object flow list (zero horizontal scroll) */
 function MobileFlowList({
@@ -258,7 +266,9 @@ function MobileFlowList({
                 <EntityIcon kind={e.subject_kind} size={13} />
                 <span title={e.subject_label}>{shortLabel(e.subject_label, 36)}</span>
               </div>
-              <ArrowRight size={13} className="pg-mobile-arrow" aria-hidden="true" />
+              {isInboundVerb(e.verb)
+                ? <ArrowLeft size={13} className="pg-mobile-arrow" aria-hidden="true" />
+                : <ArrowRight size={13} className="pg-mobile-arrow" aria-hidden="true" />}
               <div className="pg-mobile-end pg-mobile-obj">
                 <EntityIcon kind={e.object_kind} size={13} />
                 <span title={e.object_label}>{shortLabel(e.object_label, 36)}</span>
@@ -387,9 +397,10 @@ function DirectedFlowCanvas({
         const dx2 = (o.left - mid.right) * 0.5;
         const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left} ${o.midY}`;
 
+        const inbound = isInboundVerb(e.verb);
         next.push(
-          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false },
-          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, dashed, isRight: true },
+          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false, inbound },
+          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, dashed, isRight: true, inbound },
         );
       }
       setGeoms(next);
@@ -477,7 +488,8 @@ function DirectedFlowCanvas({
                 (dimmed ? ' is-dimmed' : '') +
                 (c.dashed ? ' is-dashed' : '')
               }
-              markerEnd={c.isRight ? `url(#${active ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
+              markerStart={c.inbound && !c.isRight ? `url(#${active ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
+              markerEnd={!c.inbound && c.isRight ? `url(#${active ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
             />
           );
         })}
@@ -571,6 +583,7 @@ function DirectedFlowCanvas({
                       <span title={e.data_preview || ''}>
                         {shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 56)}
                       </span>
+                      {isKernelByteCounter(e.basis) && <HelpTip text={TCP_COUNTER_HELP} />}
                     </div>
                   )}
                 </button>
@@ -870,12 +883,20 @@ function EvidenceDrawer({
                   </div>
                   <div className="pg-triple-visual">
                     <div className="pg-triple-end">
-                      <small>{entityKindLabel(effectiveEntityKind(d.subject_kind, d.subject_label))}</small>
+                      <small>
+                        {isInboundVerb(d.verb) ? '수신 · ' : ''}
+                        {entityKindLabel(effectiveEntityKind(d.subject_kind, d.subject_label))}
+                      </small>
                       <strong>{cleanEntityLabel(d.subject_label)}</strong>
                     </div>
-                    <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true" />
+                    {isInboundVerb(d.verb)
+                      ? <ArrowLeft size={15} className="pg-triple-sep" aria-hidden="true" />
+                      : <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true" />}
                     <div className="pg-triple-end">
-                      <small>{entityKindLabel(effectiveEntityKind(d.object_kind, d.object_label))}</small>
+                      <small>
+                        {isInboundVerb(d.verb) ? '송신 상대 · ' : ''}
+                        {entityKindLabel(effectiveEntityKind(d.object_kind, d.object_label))}
+                      </small>
                       <strong>{cleanEntityLabel(d.object_label)}</strong>
                     </div>
                   </div>
@@ -955,7 +976,14 @@ function EvidenceDrawer({
                 {(d.payload || d.data_preview) && (
                   <section className="pg-insp-section">
                     <header className="pg-insp-head">
-                      <span><Database size={13} /> 복원 원문</span>
+                      <span>
+                        <Database size={13} />{' '}
+                        {isKernelByteCounter(d.basis) && !payload ? (
+                          <>커널 누적 통신량<HelpTip text={TCP_COUNTER_HELP} /></>
+                        ) : (
+                          '복원 원문'
+                        )}
+                      </span>
                       <div className="pg-payload-tools">
                         {copySource && (
                           <button
