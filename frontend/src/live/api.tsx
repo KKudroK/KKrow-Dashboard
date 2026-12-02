@@ -31,18 +31,22 @@ function apiUrl(path: string, filters: RouteParams) {
   return '/api/v1' + path + (query.size ? '?' + query.toString() : '');
 }
 
+function parseStartupData(value: unknown): StartupData | undefined {
+  const startup = value as StartupData | null;
+  if (startup && Array.isArray(startup.responses) && Number.isFinite(startup.prepared_at_ms)) return startup;
+}
+
 function readStartupData(): StartupData | undefined {
   const source = document.getElementById('dashboard-bootstrap')?.textContent;
   if (!source) return;
   try {
-    const startup = JSON.parse(source) as StartupData | null;
-    if (startup && Array.isArray(startup.responses) && Number.isFinite(startup.prepared_at_ms)) return startup;
+    return parseStartupData(JSON.parse(source));
   } catch {
     // The standalone frontend can load its data through the API.
   }
 }
 
-const startup = readStartupData();
+let startup = readStartupData();
 
 function seedCache(activeCase?: CaseRef): ResponseCache {
   const cache: ResponseCache = new Map();
@@ -77,7 +81,23 @@ function seedCache(activeCase?: CaseRef): ResponseCache {
   return cache;
 }
 
-const ApiCacheContext = createContext<ResponseCache>(seedCache());
+const defaultCache = seedCache();
+const ApiCacheContext = createContext<ResponseCache>(defaultCache);
+
+export async function loadStartupData() {
+  if (startup || import.meta.env.DEV || new URLSearchParams(location.search).get('demo') === '1') return;
+  try {
+    const response = await fetch('/api/v1/bootstrap', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok || response.status === 204) return;
+    startup = parseStartupData(await response.json());
+    for (const [url, entry] of seedCache()) defaultCache.set(url, entry);
+  } catch {
+    // The screen can fetch its data through the regular API routes.
+  }
+}
 
 export function CaseApiCache({ activeCase, children }: { activeCase: CaseRef; children: ReactNode }) {
   const [cache] = useState<ResponseCache>(() => seedCache(activeCase));

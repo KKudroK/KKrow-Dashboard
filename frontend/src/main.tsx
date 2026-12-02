@@ -11,7 +11,7 @@ import LiveCfg from './live/Cfg';
 import LiveNetwork from './live/Network';
 import LiveIndicators from './live/Indicators';
 import ScreenSkeleton from './live/Skeleton';
-import { CaseApiCache, QueryState, useApi } from './live/api';
+import { CaseApiCache, loadStartupData, QueryState, useApi } from './live/api';
 import type { CaseSummary, UrlParams } from './live/contracts';
 import { href, useRoute } from './ui';
 import logo from './assets/shell/kkudrok.png';
@@ -137,5 +137,5 @@ function Dashboard() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Dashboard root element is missing.');
-createRoot(root).render(<Dashboard/>);
+void loadStartupData().then(() => createRoot(root).render(<Dashboard/>));
 

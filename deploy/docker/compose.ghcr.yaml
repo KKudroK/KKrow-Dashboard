@@ -1,0 +1,8 @@
+services:
+  dashboard:
+    build: !reset null
+    image: ghcr.io/kkudrok/kkudrok-gui-dashboard:${KKUDROK_IMAGE_TAG:?Set KKUDROK_IMAGE_TAG to a published image tag}
+
+  gui-backend:
+    build: !reset null
+    image: ghcr.io/kkudrok/kkudrok-gui-backend:${KKUDROK_IMAGE_TAG:?Set KKUDROK_IMAGE_TAG to a published image tag}

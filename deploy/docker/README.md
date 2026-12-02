@@ -1,29 +1,89 @@
-# Docker 실행
+# Docker 빌드와 배포
 
-현재 Compose는 GUI 정적 파일, Dashboard API, IoC Worker가 들어 있는 통합 이미지를 실행합니다. 사건 결과 폴더는 읽기 전용으로 연결하고, 호스트의 127.0.0.1에만 대시보드 포트를 공개합니다.
+| Compose 서비스 | 역할 |
+| --- | --- |
+| dashboard | GUI Dashboard. Nginx가 React 파일을 제공하고 /api/v1 요청을 GUI BE에 전달합니다. 호스트의 127.0.0.1:8765가 기본 접속 주소입니다. |
+| gui-backend | GUI BE. Dashboard API와 IoC Worker가 들어 있습니다. API는 내부 네트워크에서 요청을 받고, Worker는 등록된 키로 VirusTotal을 조회합니다. |
 
-Docker 엔진을 실행하고 비공개 rrudrok 저장소를 읽을 수 있는 GitHub SSH 키를 빌드용 SSH 에이전트에 등록합니다. 첫 빌드에서는 기본 이미지, 패키지와 고정된 rrudrok 커밋을 내려받습니다. SSH 키는 빌드 중 에이전트를 통해 전달됩니다.
+rrudrok CLI가 먼저 호스트에서 분석 결과를 생성합니다. Compose는 그 폴더를 GUI BE의 /case에 읽기 전용으로 연결합니다. IoC Worker의 ioc.db, 요청 한도 DB, 등록한 VirusTotal 키는 별도의 dashboard-state 볼륨에 저장됩니다.
+
+## 소스에서 빌드하고 실행
+
+Docker 엔진을 실행하고 비공개 rrudrok 저장소를 읽을 수 있는 GitHub SSH 키를 빌드용 SSH 에이전트에 등록합니다. GUI BE의 첫 빌드는 Cargo에 고정된 rrudrok 커밋을 가져옵니다. 빌드용 SSH 에이전트는 GUI BE를 빌드할 때 사용합니다.
+
+빌드 머신에 고정 커밋을 포함한 로컬 bare 저장소가 있다면 빌드 입력으로 전달할 수 있습니다. Cargo는 같은 고정 커밋과 잠금 파일을 사용합니다.
+
+~~~bash
+docker buildx build --load --platform linux/amd64 --target gui-backend \
+  --build-context rrudrok-snapshot=/path/to/rrudrok.git \
+  --tag kkudrok/gui-backend:release-1 --file deploy/docker/Dockerfile .
+~~~
 
 저장소 루트에서 analysis.db와 동반 근거가 들어 있는 결과 폴더를 지정합니다.
 
 ~~~powershell
 $env:CASE_DIR = (Resolve-Path -LiteralPath (Read-Host '러드럭 분석 결과 폴더 경로')).Path
 $env:CASE_ID = 'example-case'
-docker compose up --build -d
+docker compose up --build --wait --wait-timeout 300
 ~~~
 
-기본 주소는 http://127.0.0.1:8765/ 입니다. 포트를 바꾸려면 실행 전에 DASHBOARD_PORT 환경 변수를 설정합니다. 상태와 로그는 다음 명령으로 확인합니다.
+Linux에서는 CASE_DIR과 CASE_ID를 export로 설정한 뒤 같은 Compose 명령을 실행합니다. 포트를 바꾸려면 DASHBOARD_PORT 환경 변수를 설정합니다.
+
+기본 주소를 열고 CASE_ID와 실제 분석 내용이 표시되는지 확인합니다. Indicators에서 VirusTotal 키를 등록할 수 있습니다. [대시보드 열기](http://127.0.0.1:8765/)
 
 ~~~powershell
 docker compose ps
-docker compose logs -f dashboard
+docker compose logs -f dashboard gui-backend
 ~~~
 
-Dashboard API는 등록된 VirusTotal 키로 IoC Worker를 시작합니다. Worker의 ioc.db, 요청 한도 DB, 등록한 키는 dashboard-state 볼륨에 저장됩니다. 새 볼륨으로 처음 실행하면 Worker가 해당 볼륨에 새 ioc.db를 만듭니다.
+## 빌드한 이미지로 서버에서 실행
 
-한 Compose 프로젝트에 한 사건을 연결합니다. 여러 사건을 동시에 열 때는 사건별로 CASE_DIR, CASE_ID, DASHBOARD_PORT와 Compose 프로젝트 이름을 지정합니다.
+빌드 환경에서 KKUDROK_IMAGE_TAG에 배포 버전을 지정한 뒤 두 이미지를 묶습니다. 배포 서버에 compose.yaml, 이미지 묶음, 분석 결과 폴더를 전달합니다. 이미지 묶음에는 런타임 볼륨, 분석 데이터, 사용자의 VirusTotal 키가 포함되지 않습니다. 평판 조회가 필요하면 운영자가 대시보드에서 사용할 키를 등록합니다.
 
-~~~powershell
-docker compose -p example-case up --build -d
-docker compose -p example-case down
+~~~bash
+export KKUDROK_IMAGE_TAG=release-1
+export CASE_DIR=/path/to/completed/analysis
+docker compose build
+docker save -o kkudrok-gui.tar kkudrok/gui-dashboard:release-1 kkudrok/gui-backend:release-1
+~~~
+
+배포 서버에서 같은 태그를 사용합니다. CASE_DIR에는 서버에서 읽을 수 있는 분석 결과의 경로를 지정합니다.
+
+~~~bash
+docker load -i kkudrok-gui.tar
+export KKUDROK_IMAGE_TAG=release-1
+export CASE_DIR=/srv/rrudrok/example-case/analysis
+export CASE_ID=example-case
+docker compose up --no-build --wait --wait-timeout 300
+~~~
+
+다른 컴퓨터에서는 SSH 포트 전달을 사용한 뒤 브라우저에서 http://127.0.0.1:8765/ 를 엽니다.
+
+~~~bash
+ssh -N -L 8765:127.0.0.1:8765 user@deployment-host
+~~~
+
+한 Compose 프로젝트에 한 사건을 연결합니다. 여러 사건을 동시에 열 때는 사건별로 CASE_DIR, CASE_ID, DASHBOARD_PORT와 Compose 프로젝트 이름을 지정합니다. docker compose down으로 중지해도 dashboard-state 볼륨은 유지됩니다.
+
+## 비공개 GHCR 이미지로 실행
+
+패키지 읽기 권한이 있는 GitHub 계정으로 ghcr.io에 로그인하고 저장소 루트에서 실행합니다. 로그인에는 패키지 읽기 권한이 있는 GitHub 토큰을 사용합니다. VirusTotal 키는 평판 조회를 사용할 때 대시보드에서 등록합니다.
+
+~~~bash
+docker login ghcr.io
+export KKUDROK_IMAGE_TAG=2026.12.02-1
+export CASE_DIR=/srv/rrudrok/example-case/analysis
+export CASE_ID=example-case
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml pull
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml up --no-build --wait --wait-timeout 300
+~~~
+
+새 버전을 게시할 때는 패키지 쓰기 권한으로 로그인한 뒤 검증한 두 이미지에 같은 버전 태그를 붙여 비공개 GHCR 패키지에 올립니다.
+
+~~~bash
+version=2026.12.02-1
+for image in gui-dashboard gui-backend; do
+  docker tag "kkudrok/$image:$version" "ghcr.io/kkudrok/kkudrok-$image:$version"
+  docker push "ghcr.io/kkudrok/kkudrok-$image:$version"
+done
 ~~~

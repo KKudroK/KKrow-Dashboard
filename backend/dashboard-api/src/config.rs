@@ -68,6 +68,9 @@ pub struct Config {
     pub bind: IpAddr,
     #[arg(long, default_value = "dist")]
     pub gui_dir: PathBuf,
+    /// Serve only the API when the frontend runs separately.
+    #[arg(long, conflicts_with = "gui_dir")]
+    pub api_only: bool,
     /// Network ranges known to belong to the captured cluster. Repeat as needed.
     #[arg(long)]
     pub cluster_cidr: Vec<IpNet>,

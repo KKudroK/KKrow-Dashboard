@@ -44,7 +44,7 @@ bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
 
 ### Docker로 실행
 
-저장소 루트의 Compose에서 기존 통합 대시보드 이미지를 실행할 수 있습니다. [Docker 실행 방법](deploy/docker/README.md)
+저장소 루트의 Compose에서 GUI Dashboard와 GUI BE를 별도 컨테이너로 실행합니다. [Docker 빌드와 배포 방법](deploy/docker/README.md)
 
 ## 화면별 사용법
 
@@ -143,7 +143,7 @@ $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 �
 | [backend/ioc-worker](backend/ioc-worker) | GUI BE의 IoC Worker. 지표 후보를 조회하고 IoC DB 갱신 |
 | [backend](backend) | 공용 Rust 워크스페이스와 지표 후보, 키, Worker 실행 상태 관리 코드 |
 | [scripts](scripts) | Windows와 Linux의 로컬 실행 스크립트 |
-| [deploy/docker](deploy/docker) | 기존 통합 이미지의 Dockerfile, 빌드 제외 목록, 실행 방법 |
+| [deploy/docker](deploy/docker) | GUI Dashboard와 GUI BE의 이미지 빌드, API 프록시, 배포 방법 |
 | [compose.yaml](compose.yaml) | 저장소 루트에서 실행하는 Compose 설정 |
 | [docs](docs) | API 설계와 대시보드 스크린샷 |
 

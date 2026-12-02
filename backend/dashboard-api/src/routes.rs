@@ -6,6 +6,7 @@ use crate::{
     vt_control::WorkerControl,
 };
 use axum::{
+    body::Bytes,
     extract::{
         rejection::{JsonRejection, PathRejection, QueryRejection},
         DefaultBodyLimit, Json, Path, Query, Request, State,
@@ -26,7 +27,8 @@ use tower_http::services::ServeDir;
 struct App {
     config: Arc<Config>,
     reads: Arc<Semaphore>,
-    startup: Option<Arc<str>>,
+    startup: Option<Bytes>,
+    startup_html: Option<Arc<str>>,
     worker: Arc<WorkerControl>,
 }
 
@@ -377,7 +379,7 @@ async fn index(State(app): State<App>, request: Request) -> Response {
     }
     let response = match tokio::fs::read_to_string(app.config.gui_dir.join("index.html")).await {
         Ok(template) => {
-            let html = match &app.startup {
+            let html = match &app.startup_html {
                 Some(startup) => template.replacen(bootstrap::MARKER, startup, 1),
                 None => template,
             };
@@ -394,20 +396,36 @@ async fn index(State(app): State<App>, request: Request) -> Response {
     private_response(response)
 }
 
+async fn startup_data(State(app): State<App>) -> Response {
+    match app.startup {
+        Some(data) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
 async fn not_found(State(app): State<App>) -> Response {
     failure(&app, ApiError::Missing)
 }
 
 pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     let gui_dir = config.gui_dir.clone();
+    let api_only = config.api_only;
     let worker = WorkerControl::new(config.clone());
+    let (startup, startup_html) = match (api_only, startup) {
+        (true, Some(json)) => (Some(Bytes::from(json)), None),
+        (false, Some(json)) => (None, Some(Arc::from(bootstrap::startup_script(&json)))),
+        (_, None) => (None, None),
+    };
     let app = App {
         config,
         reads: Arc::new(Semaphore::new(6)),
-        startup: startup.map(Arc::from),
+        startup,
+        startup_html,
         worker,
     };
     let api = Router::new()
+        .route("/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/bootstrap", get(startup_data))
         .route("/case", list(repository::case))
         .route("/workloads", list(repository::workloads))
         .route("/processes", list(repository::processes))
@@ -434,10 +452,14 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), api_policy))
         .with_state(app.clone());
+    let router = Router::new().nest("/api/v1", api);
+    if api_only {
+        return router;
+    }
     Router::new()
         .route("/", get(index))
         .route("/index.html", get(index))
         .with_state(app)
-        .nest("/api/v1", api)
+        .merge(router)
         .fallback_service(ServeDir::new(gui_dir))
 }

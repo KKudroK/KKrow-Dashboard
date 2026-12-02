@@ -49,10 +49,13 @@ pub fn prepare(config: &Config) -> Option<String> {
     prepare_network(&mut responses, &catalog, &nodes, &processes);
     prepare_indicators(&mut responses, &catalog);
 
-    Some(startup_script(&json!({
-        "prepared_at_ms": chrono::Utc::now().timestamp_millis(),
-        "responses": responses
-    })))
+    Some(
+        json!({
+            "prepared_at_ms": chrono::Utc::now().timestamp_millis(),
+            "responses": responses
+        })
+        .to_string(),
+    )
 }
 
 fn read<'a>(
@@ -499,9 +502,9 @@ fn prepare_indicators(responses: &mut Vec<PreparedResponse>, catalog: &Catalog) 
     }
 }
 
-fn startup_script(data: &Value) -> String {
+pub fn startup_script(data: &str) -> String {
     // Dump-derived text can contain HTML delimiters. Keep it inert in the script element.
-    let json = data.to_string().replace('<', "\\u003c");
+    let json = data.replace('<', "\\u003c");
     format!("{SCRIPT_OPEN}{json}</script>")
 }
 
@@ -512,7 +515,7 @@ mod tests {
     #[test]
     fn embedded_text_stays_inside_the_data_element() {
         let data = json!({"name": "</script><div>"});
-        let html = startup_script(&data);
+        let html = startup_script(&data.to_string());
         let body = html
             .strip_prefix(SCRIPT_OPEN)
             .unwrap()

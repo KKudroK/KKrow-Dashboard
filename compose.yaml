@@ -1,36 +1,59 @@
 services:
   dashboard:
-    image: kkudrok/dashboard:local
+    image: kkudrok/gui-dashboard:${KKUDROK_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile
+      target: gui-dashboard
+    depends_on:
+      gui-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8765}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  gui-backend:
+    image: kkudrok/gui-backend:${KKUDROK_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile
+      target: gui-backend
       ssh:
         - default
     init: true
     command:
-      - rrudrok-dashboard
+      - --api-only
       - --case-dir
       - /case
       - --case-id
       - "${CASE_ID:-case}"
       - --ioc-db
       - /state/ioc.db
-      - --gui-dir
-      - /opt/dashboard/dist
       - --bind
       - 0.0.0.0
       - --port
       - "8765"
-    ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-8765}:8765"
     volumes:
       - type: bind
         source: ${CASE_DIR:?Set CASE_DIR to the rrudrok analysis result directory}
         target: /case
         read_only: true
+        bind:
+          create_host_path: false
       - type: volume
         source: dashboard-state
         target: /state
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/api/v1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 2m
     restart: unless-stopped
 
 volumes:
