@@ -624,6 +624,7 @@ export interface IndicatorDetail extends CaseRef, Indicator {
     network_evidence_id: string | null;
     node_name: string | null;
     pod_uid: string | null;
+    pod_name?: string | null;
     host_pid: number | null;
     file_path: string | null;
     hash_coverage?: string | null;

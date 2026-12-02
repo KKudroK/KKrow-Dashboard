@@ -466,3 +466,54 @@
   .live-screen .ioc-grid,
   .live-screen .code-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Subtle inline ? tooltip for tool-specific abstract classifications */
+.help-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 3px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: help;
+  vertical-align: middle;
+  flex: none;
+  outline: none;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.help-tip:hover,
+.help-tip:focus-visible {
+  color: var(--blue-fg);
+  background: var(--blue-soft);
+}
+
+.help-tip-pop {
+  position: fixed;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: keep-all;
+  text-align: left;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.help-tip-pop-top.help-tip-pop-center { transform: translate(-50%, -100%); }
+.help-tip-pop-top.help-tip-pop-left { transform: translate(0, -100%); }
+.help-tip-pop-top.help-tip-pop-right { transform: translate(-100%, -100%); }
+.help-tip-pop-bottom.help-tip-pop-center { transform: translate(-50%, 0); }
+.help-tip-pop-bottom.help-tip-pop-left { transform: translate(0, 0); }
+.help-tip-pop-bottom.help-tip-pop-right { transform: translate(-100%, 0); }

@@ -181,7 +181,7 @@ function RelationshipGraph({ pods, podCount, containers, containerCount, process
             items={containers}
             count={containerCount}
           />
-          {!containers.length && <p className="live-workload-empty">연결된 컨테이너 없음</p>}
+          {!containers.length && <p className="live-workload-empty">연결된 컨테이너가 없습니다.</p>}
         </div>
         <div>
           <Column
@@ -191,7 +191,7 @@ function RelationshipGraph({ pods, podCount, containers, containerCount, process
             items={processes}
             icon={<Cpu className="workload-node-icon" size={18} aria-hidden="true" />}
           />
-          {!processes.length && <p className="live-workload-empty">연결된 프로세스 없음</p>}
+          {!processes.length && <p className="live-workload-empty">연결된 프로세스가 없습니다.</p>}
         </div>
       </div>
     </div>
@@ -377,13 +377,13 @@ function WorkloadExplorer({ params, activeCase, onPrepared }: LiveScreenProps) {
           <PanelHead title="프로세스 상세" />
           {selectedProcess ? <ProcessDetails process={selectedProcess} /> :
             standaloneProcess ? <>
-              <Empty>현재 워크로드 범위에서 소속 미확인</Empty>
+              <Empty>현재 워크로드 범위에서 소속을 확인할 수 없습니다.</Empty>
               <ProcessDetails process={standaloneProcess} />
             </> : process.error ? <QueryState query={process}>{() => null}</QueryState> :
               !process.loading && !workloads.loading && !workloads.error && (
                 <Empty>
-                  {processId ? '이 워크로드에 프로세스 없음'
-                    : podId && !pod ? '선택한 노드에 Pod 없음'
+                  {processId ? '이 워크로드에 속한 프로세스가 없습니다.'
+                    : podId && !pod ? '선택한 노드에 Pod가 없습니다.'
                     : '소속이 확인된 프로세스가 없습니다.'}
                 </Empty>
               )}

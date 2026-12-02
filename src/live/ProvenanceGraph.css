@@ -549,6 +549,11 @@
   border-color: var(--blue);
 }
 
+.pg-entity-card.is-connected {
+  background: var(--panel);
+  border-color: rgba(49, 130, 246, 0.55);
+}
+
 .pg-entity-card.is-dimmed { opacity: 0.34; }
 
 .pg-entity-top {

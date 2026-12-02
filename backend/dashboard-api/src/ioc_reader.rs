@@ -72,13 +72,18 @@ fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Value, O
             json!(row.source_key),
             Some(evidence_id("session", None, &row.source_key)),
         ),
+        "conntrack" => (
+            Some("conntrack"),
+            json!(row.source_key),
+            Some(evidence_id("conntrack", Some(row.node_id.as_str()), &row.source_key)),
+        ),
         "drift_files" => (Some("drift_file"), json!(row.source_key), None),
         _ => (None, json!(row.source_key), None),
     }
 }
 
 pub fn indicators_for_evidence(c: &Catalog, id: &str) -> anyhow::Result<Vec<String>> {
-    if !id.starts_with("socket_") && !id.starts_with("session_") {
+    if !id.starts_with("socket_") && !id.starts_with("session_") && !id.starts_with("conntrack_") {
         return Ok(vec![]);
     }
     let worker_db = worker(c)?;
@@ -269,16 +274,32 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             .len());
         row["status"] = row["lookup_status"].clone();
         if detail.is_some() {
+            let pod_names: HashMap<&str, &str> = c
+                .pods()
+                .map(|pods| {
+                    pods.iter()
+                        .filter_map(|p| {
+                            let name = p.pod_name.as_deref().filter(|s| !s.is_empty())?;
+                            Some((p.pod_uid.as_str(), name))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             row["evidence"] = json!(evidence
                 .iter()
                 .take(200)
                 .map(|r| {
                     let (kind, source_id, link) = candidate_source(r);
+                    let pod_name = r
+                        .pod_uid
+                        .as_deref()
+                        .and_then(|uid| pod_names.get(uid).copied());
                     json!({
                         "id": r.indicator_id, "kind": kind, "source_record_id": source_id,
                         "network_evidence_id": link,
                         "node_name": r.node_name.as_deref().unwrap_or(&r.node_id),
                         "pod_uid": r.pod_uid,
+                        "pod_name": pod_name,
                         "host_pid": r.host_pid, "file_path": r.file_path, "hash_coverage": r.hash_coverage,
                         "recovered_bytes": r.recovered_bytes, "size_bytes": r.size_bytes
                     })
@@ -291,6 +312,31 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     if detail.is_some() {
         return Err(ApiError::Missing);
     }
+    // Present highest-severity & externally looked-up indicators first (malicious -> suspicious -> completed -> other).
+    result.sort_by(|a, b| {
+        let rank = |r: &Value| -> (u8, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>) {
+            let mal = r["stats"]["malicious"].as_u64().unwrap_or(0);
+            let sus = r["stats"]["suspicious"].as_u64().unwrap_or(0);
+            let tier = if mal > 0 {
+                0
+            } else if sus > 0 {
+                1
+            } else if r["lookup_status"] == "completed" {
+                2
+            } else if r["lookup_status"] == "local_only" {
+                3
+            } else if r["lookup_status"] == "excluded" {
+                5
+            } else {
+                4
+            };
+            (tier, std::cmp::Reverse(mal), std::cmp::Reverse(sus))
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a["kind"].as_str().cmp(&b["kind"].as_str()))
+            .then_with(|| a["value"].as_str().cmp(&b["value"].as_str()))
+    });
     let summary = if f.kind.is_none() && f.status.is_none() {
         let jobs = worker
             .as_ref()

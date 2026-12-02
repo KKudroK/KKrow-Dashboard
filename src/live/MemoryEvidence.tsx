@@ -35,7 +35,7 @@ export function MemoryLocations({ locations }: { locations: ReadonlyArray<readon
 }
 
 export function FieldProofs({ fields }: { fields: MemoryField[] }) {
-  if (!fields.length) return <p className="memory-note">저장된 필드 없음</p>;
+  if (!fields.length) return <p className="memory-note">저장된 필드가 없습니다.</p>;
   return <section className="memory-section" aria-label="메모리 필드와 바이트">
     <h3>필드와 원본 바이트</h3>
     {fields.map((field, index) => <details className="memory-proof" key={[field.type, field.member, field.address, index].join('/')}>
@@ -49,7 +49,7 @@ export function FieldProofs({ fields }: { fields: MemoryField[] }) {
           <div><dt>읽기 상태</dt><dd>{observation(field.status)}</dd></div>
           {field.bit_width != null && <div><dt>필드 크기</dt><dd>{field.bit_width}비트</dd></div>}
           {field.address && <div><dt>필드 주소</dt><dd>{address(field.address)}</dd></div>}
-          <div><dt>원본 바이트</dt><dd><code>{field.bytes_hex?.match(/.{1,2}/g)?.join(' ') || '저장된 바이트 없음'}</code></dd></div>
+          <div><dt>원본 바이트</dt><dd><code>{field.bytes_hex?.match(/.{1,2}/g)?.join(' ') || '저장된 바이트가 없습니다.'}</code></dd></div>
         </dl>
         {field.spans.length > 0 && <ul className="memory-spans">{field.spans.map((span, i) => <li key={i}>
           파일 오프셋 <b>{span.source_offset}</b> · {span.length} B

@@ -17,8 +17,8 @@ import './Shell.css';
 import './live/live.css';
 
 const screens = [
-  { id: 'provenance', name: 'Provenance Graph', shortName: '행위 연결', koName: '행위 연결', Icon: GitFork, live: LiveProvenance },
   { id: 'workload', name: 'Workload Relation', shortName: '워크로드', koName: '워크로드', Icon: Boxes, live: LiveWorkload },
+  { id: 'provenance', name: 'Provenance Graph', shortName: '행위 연결', koName: '행위 연결', Icon: GitFork, live: LiveProvenance },
   { id: 'cfg', name: 'CFG', shortName: '코드 흐름', koName: '코드 흐름', Icon: Workflow, live: LiveCfg },
   { id: 'network', name: 'Network', shortName: '네트워크', koName: '네트워크', Icon: Activity, live: LiveNetwork },
   { id: 'indicators', name: 'Indicators', shortName: '위협 지표', koName: '위협 지표', Icon: ShieldCheck, live: LiveIndicators },
@@ -30,7 +30,7 @@ type LiveRoute = { key: string; screen: Screen; params: UrlParams };
 function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSummary }) {
   return (
     <aside className="sidebar">
-      <a className="brand" href={href('provenance')} aria-label="KKudroK 홈">
+      <a className="brand" href={href('workload')} aria-label="KKudroK 홈">
         <img src={logo} alt="" width="28" height="28" />
         <strong>KKudroK</strong>
       </a>
@@ -113,7 +113,7 @@ function DashboardShell({
       <Sidebar current={current} activeCase={activeCase} />
       <div className="workspace">
         <header className="topbar">
-          <a className="topbar-brand-mobile" href={href('provenance')} aria-label="KKudroK 홈">
+          <a className="topbar-brand-mobile" href={href('workload')} aria-label="KKudroK 홈">
             <img src={logo} alt="" width="24" height="24" />
             <span>KKudroK</span>
           </a>

@@ -85,7 +85,9 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     const a = lookup.get(edge.source), b = edge.target ? lookup.get(edge.target) : undefined;
     if (!a) return [];
     const side = branchLabel(edge.kind);
-    const x = a.x + blockWidth / 2 + (side === 'true' ? -54 : side === 'false' ? 54 : 0);
+    const defaultOffset = side === 'true' ? -54 : side === 'false' ? 54 : 0;
+    const offset = side && b && b.x !== a.x ? (b.x < a.x ? -54 : 54) : defaultOffset;
+    const x = a.x + blockWidth / 2 + offset;
     const y = a.y + blockHeight;
     const color = side === 'true' ? 'blue' : side === 'false' ? 'purple' : 'neutral';
     const status = edgeStatusLabel(edge, !!b);
@@ -174,13 +176,13 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
         }) : block.terminator === 'return' ? '함수 종료' : '—'],
-        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">관측 PC 없음</span>]
+        ['고루틴', block.goroutine_ids?.length ? 'goid ' + block.goroutine_ids.join(', ') : <span className="amber">실행 중인 고루틴 없음</span>]
       ]}/>
       <div className="cfg-snippet">
         <h4>복원 의사코드</h4>
         <QueryState query={source}>{detail => {
           if (detail.available && detail.view === 'pseudocode' && detail.pseudocode.mode === 'machine_listing') {
-            return <pre>어셈블리만 저장됨</pre>;
+            return <pre>어셈블리 코드만 저장되어 있습니다.</pre>;
           }
           const code = detail.available && detail.view === 'pseudocode' && blockPseudocode(detail.pseudocode, block.start, block.end);
           return <pre tabIndex={code ? 0 : undefined}>{code || '이 블록에 대응하는 의사코드가 없습니다.'}</pre>;
@@ -253,7 +255,7 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
     {!!process.error && <QueryState query={process}>{() => null}</QueryState>}
     {!!functions.error && <QueryState query={functions}>{() => null}</QueryState>}
     <QueryState query={detail}>{unit => unit.target_id !== target
-      ? <Empty>이 대상의 함수인지 미확인</Empty>
+      ? <Empty>선택한 대상에 속한 함수인지 확인할 수 없습니다.</Empty>
       : !unit.available && <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
   const targetFilter = <QueryState query={targets}>{data => {
     const options = [

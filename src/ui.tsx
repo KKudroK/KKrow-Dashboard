@@ -2,7 +2,7 @@ import React, { useMemo, useSyncExternalStore, type CSSProperties, type ReactNod
 import { ArrowLeft, ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
 import type { RouteParams, UrlParams } from './live/contracts';
 
-export type Metric = readonly [label: string, value: ReactNode, color?: string];
+export type Metric = readonly [label: ReactNode, value: ReactNode, color?: string];
 export type Fact = readonly [label: string, value: ReactNode, key?: string];
 
 const readHash = () => window.location.hash;
@@ -14,7 +14,7 @@ export function useRoute(): { page: string; params: UrlParams } {
   const hash = useSyncExternalStore(subscribe, readHash);
   return useMemo(() => {
     const [page, query = ''] = hash.replace(/^#\/?/, '').split('?');
-    return { page: page || 'provenance', params: Object.fromEntries(new URLSearchParams(query)) };
+    return { page: page || 'workload', params: Object.fromEntries(new URLSearchParams(query)) };
   }, [hash]);
 }
 export function href(page: string, params: RouteParams = {}) {
@@ -52,8 +52,8 @@ export function Metrics({ items }: { items: readonly Metric[] }) {
   const style: CSSProperties & { '--count': number } = { '--count': items.length };
   return (
     <div className="metrics" style={style}>
-      {items.map(([label, value, color]) => (
-        <div className="metric" key={label}>
+      {items.map(([label, value, color], idx) => (
+        <div className="metric" key={typeof label === 'string' ? label : idx}>
           <span className="metric-label">
             {color && <i className={`dot ${color}`} aria-hidden="true" />}
             {label}

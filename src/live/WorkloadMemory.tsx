@@ -8,7 +8,7 @@ const tabs = [
 ] as const;
 const resources: Record<string, string> = { eventfd_ctx: '이벤트 카운터', pipe_inode_info: '파이프', eventpoll: '이벤트 대기 목록' };
 const memberLabels: Record<string, string> = {
-  head: '쓰기 위치', tail: '읽기 위치', readers: '읽기 측 수', writers: '쓰기 측 수',
+  head: '쓰기 위치', tail: '읽기 위치', readers: '읽기 프로세스 수', writers: '쓰기 프로세스 수',
   count: '카운터', id: '이벤트 ID', flags: '플래그', ring_size: '버퍼 슬롯 수', max_usage: '최대 사용 슬롯', files: '파일 수'
 };
 
@@ -26,7 +26,7 @@ function ResourceDetail({ row }: { row: ResourceEvidence }) {
       {row.go_objects.length ? <ul className="memory-objects">{row.go_objects.map(object =>
         <li key={object.object_id}><b>{object.type_name || '자료형 미확인'}</b>
           <MemoryLocations locations={[["Go 객체", object.address]]}/>
-        </li>)}</ul> : <p className="memory-note">참조하는 Go 객체 미확인</p>}
+        </li>)}</ul> : <p className="memory-note">참조하는 Go 객체가 확인되지 않았습니다.</p>}
       {row.go_objects.length < row.go_object_count && <small>전체 {row.go_object_count}개 중 {row.go_objects.length}개 표시</small>}
     </div>
     <section className="memory-section">
@@ -106,19 +106,19 @@ export default function WorkloadMemory({ process, params, activeCase }: {
       <a key={key} role="tab" href={tabLink(key)} className={key === mode ? 'active' : undefined} aria-selected={key === mode} aria-current={key === mode ? 'page' : undefined}>{label}</a>)}</nav>
     {mode === 'resources' ? <MemoryRecords<ResourceEvidence> {...shared} title="열린 FD와 커널 자원" detailTitle="FD · 커널 자원 상세" query={files}
       controls={params.fd && <a className="btn" href={tabLink('resources')}>FD 전체</a>} preferred={row => Boolean(row.target_type && row.go_object_count)}
-      empty="연결된 FD 근거 없음" identify={fdKey} select={row => rowLink(fdKey(row))}
+      empty="연결된 FD 근거가 없습니다." identify={fdKey} select={row => rowLink(fdKey(row))}
       columns={[
         { label: 'FD', cell: row => 'FD ' + row.fd }, { label: '커널 자원', cell: resourceName },
         { label: 'Go 객체', cell: row => row.go_object_count + '개' }, { label: '관측 상태', cell: row => observation(row.status) }
       ]} render={row => <ResourceDetail row={row}/>}/>
       : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="수집 스레드" detailTitle="스레드 실행 위치" query={threads}
-        empty="저장된 스레드 레지스터 없음" identify={threadKey} select={row => rowLink(threadKey(row))}
+        empty="저장된 스레드 레지스터가 없습니다." identify={threadKey} select={row => rowLink(threadKey(row))}
         columns={[
           { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '실행 중 함수', cell: row => row.functions.join(', ') || '—' }
         ]} render={row => <ThreadDetail row={row} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
         : <MemoryRecords<StackEvidence> {...shared} title="Go 고루틴" detailTitle="고루틴 호출 스택" query={stacks}
           controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>고루틴 전체</a>}
-          empty="복원된 Go 고루틴 스택 없음" identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
+          empty="복원된 Go 고루틴 스택이 없습니다." identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
           columns={[
             { label: '고루틴', cell: row => '고루틴 ' + row.goroutine_id }, { label: '최상위 함수', cell: row => shown(row.top_function) },
             { label: '프레임', cell: row => shown(row.frame_count) }

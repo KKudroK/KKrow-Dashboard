@@ -26,6 +26,7 @@ import {
 import { Empty, Pager, Title, go, href } from '../ui';
 import { QueryState, useApi, usePage, useScreenPreparation, type LiveScreenProps } from './api';
 import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 import type {
   ActivityDetailResponse,
   BlobBytesResponse,
@@ -70,13 +71,16 @@ const VERB_HINT: Record<string, string> = {
 
 const ENTITY_KIND_LABEL: Record<string, string> = {
   process: '프로세스',
+  pod: 'Pod',
   socket: '소켓',
   endpoint: '원격 주소',
   file: '파일',
+  library: '라이브러리',
   pipe: '파이프',
   tty: '터미널',
   namespace: '네임스페이스',
   code_page: '코드 영역',
+  code_region: '코드 영역',
   unknown: '미확인',
 };
 
@@ -96,12 +100,29 @@ function certaintyLabel(certainty: string): string {
   return CERTAINTY_LABEL[certainty] || certainty;
 }
 
+function cleanEntityLabel(raw: string): string {
+  if (raw.startsWith('[special_path_unrendered:')) {
+    return '특수 커널 파일 (경로 미지원)';
+  }
+  return raw;
+}
+
+function effectiveEntityKind(kind: string, label: string): string {
+  if (kind === 'unknown' && label.startsWith('pod:')) return 'pod';
+  return kind;
+}
+
 function parseEntityDisplay(node: ProvenanceGraphNode): { title: string; pid?: string } {
-  const match = node.label.match(/^(.+?)\s*\(pid=(\d+)(?:,\s*pod=[^)]*)?\)$/);
+  const cleaned = cleanEntityLabel(node.label);
+  const match = cleaned.match(/^(.+?)\s*\(pid=(\d+)(?:,\s*pod=[^)]*)?\)$/);
   if (match) {
     return { title: match[1].trim(), pid: match[2] };
   }
-  return { title: node.label };
+  const podMatch = cleaned.match(/^pod:(.+?)\s*\(([^)]+)\)$/);
+  if (podMatch) {
+    return { title: podMatch[1].trim() };
+  }
+  return { title: cleaned };
 }
 
 function verbTitle(verb: string): string {
@@ -149,17 +170,22 @@ function EntityIcon({ kind, size = 14 }: { kind: string; size?: number }) {
   switch (kind) {
     case 'process':
       return <Cpu size={size} aria-hidden="true" />;
+    case 'pod':
+      return <Box size={size} aria-hidden="true" />;
     case 'socket':
     case 'endpoint':
       return <Network size={size} aria-hidden="true" />;
     case 'file':
     case 'tty':
       return <FileText size={size} aria-hidden="true" />;
+    case 'library':
+      return <FileCode2 size={size} aria-hidden="true" />;
     case 'pipe':
       return <GitBranch size={size} aria-hidden="true" />;
     case 'namespace':
       return <Layers size={size} aria-hidden="true" />;
     case 'code_page':
+    case 'code_region':
       return <Binary size={size} aria-hidden="true" />;
     default:
       return <Box size={size} aria-hidden="true" />;
@@ -277,25 +303,39 @@ function DirectedFlowCanvas({
 
   const nodeMap = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes]);
 
+  // Isolate ONLY the focused node's connected subgraph when a Subject/Object is clicked,
+  // eliminating plunging off-screen arrows and disjoint competing selections.
+  const visibleEdges = useMemo(
+    () => (focusedNodeId ? edges.filter(e => e.source === focusedNodeId || e.target === focusedNodeId) : edges),
+    [edges, focusedNodeId],
+  );
+
+  // Order Subjects & Objects by barycenter (average connected Activity row index) so connected cards
+  // sit naturally close horizontally instead of stretching arrows vertically across the canvas.
   const { subjects, objects } = useMemo(() => {
-    const subjIds = new Set<string>();
-    const objIds = new Set<string>();
-    const subjList: ProvenanceGraphNode[] = [];
-    const objList: ProvenanceGraphNode[] = [];
-    for (const e of edges) {
-      if (!subjIds.has(e.source)) {
-        subjIds.add(e.source);
-        const n = nodeMap.get(e.source);
-        if (n) subjList.push(n);
+    const subjStats = new Map<string, { node: ProvenanceGraphNode; sum: number; count: number; first: number }>();
+    const objStats = new Map<string, { node: ProvenanceGraphNode; sum: number; count: number; first: number }>();
+    visibleEdges.forEach((e, idx) => {
+      const sNode = nodeMap.get(e.source);
+      if (sNode) {
+        const cur = subjStats.get(e.source);
+        if (cur) { cur.sum += idx; cur.count += 1; }
+        else subjStats.set(e.source, { node: sNode, sum: idx, count: 1, first: idx });
       }
-      if (!objIds.has(e.target)) {
-        objIds.add(e.target);
-        const n = nodeMap.get(e.target);
-        if (n) objList.push(n);
+      const oNode = nodeMap.get(e.target);
+      if (oNode) {
+        const cur = objStats.get(e.target);
+        if (cur) { cur.sum += idx; cur.count += 1; }
+        else objStats.set(e.target, { node: oNode, sum: idx, count: 1, first: idx });
       }
-    }
-    return { subjects: subjList, objects: objList };
-  }, [edges, nodeMap]);
+    });
+    const order = (a: { sum: number; count: number; first: number }, b: { sum: number; count: number; first: number }) =>
+      (a.sum / a.count) - (b.sum / b.count) || a.first - b.first;
+    return {
+      subjects: [...subjStats.values()].sort(order).map(v => v.node),
+      objects: [...objStats.values()].sort(order).map(v => v.node),
+    };
+  }, [visibleEdges, nodeMap]);
 
   // Compute SVG geometry ONLY on data/layout/zoom/font changes — never on casual mouse hover!
   useLayoutEffect(() => {
@@ -335,7 +375,7 @@ function DirectedFlowCanvas({
       }
 
       const next: CurveGeom[] = [];
-      for (const e of edges) {
+      for (const e of visibleEdges) {
         const s = subjPos.get(e.source);
         const o = objPos.get(e.target);
         const mid = rectOf(`[data-pg-edge="${e.activity_id}"]`);
@@ -374,17 +414,16 @@ function DirectedFlowCanvas({
       window.visualViewport?.removeEventListener('resize', schedule);
       if (rafId !== undefined) cancelAnimationFrame(rafId);
     };
-  }, [subjects, objects, edges]);
+  }, [subjects, objects, visibleEdges]);
 
-  if (!edges.length) {
+  if (!visibleEdges.length) {
     return <Empty>조건에 맞는 행위가 없습니다.</Empty>;
   }
 
-  // Only explicit click focus dims unrelated cards; casual hover smoothly illuminates curves only.
-  const curveHighlightNode = focusedNodeId ?? hoveredNode;
+  const activeEdge = visibleEdges.find(e => e.activity_id === selectedId) ?? null;
   const curveLayer = (curve: CurveGeom) => {
     if (curve.edgeId === selectedId || curve.edgeId === hoveredEdge) return 2;
-    return curveHighlightNode === curve.source || curveHighlightNode === curve.target ? 1 : 0;
+    return hoveredNode && (hoveredNode === curve.source || hoveredNode === curve.target) ? 1 : 0;
   };
   const paintOrder = [...geoms].sort((a, b) => curveLayer(a) - curveLayer(b));
 
@@ -425,14 +464,9 @@ function DirectedFlowCanvas({
         {paintOrder.map(c => {
           const isSelected = c.edgeId === selectedId;
           const isHovered = c.edgeId === hoveredEdge;
-          const touchesHighlight = curveHighlightNode
-            ? c.source === curveHighlightNode || c.target === curveHighlightNode
-            : false;
-          const touchesFocus = focusedNodeId
-            ? c.source === focusedNodeId || c.target === focusedNodeId
-            : false;
-          const active = isSelected || isHovered || touchesHighlight;
-          const dimmed = Boolean(focusedNodeId && !touchesFocus && !isSelected && !isHovered);
+          const touchesHover = hoveredNode ? c.source === hoveredNode || c.target === hoveredNode : false;
+          const active = isSelected || isHovered || touchesHover;
+          const dimmed = Boolean(activeEdge && !active);
           return (
             <path
               key={c.id}
@@ -458,10 +492,9 @@ function DirectedFlowCanvas({
           <div className="pg-track-body">
             {subjects.map(n => {
               const isFocused = focusedNodeId === n.id;
-              const isRelated = focusedNodeId
-                ? n.id === focusedNodeId || edges.some(e => e.source === n.id && e.target === focusedNodeId)
-                : true;
+              const isConnected = !isFocused && activeEdge?.source === n.id;
               const display = parseEntityDisplay(n);
+              const effKind = effectiveEntityKind(n.kind, n.label);
               return (
                 <button
                   key={n.id}
@@ -470,7 +503,7 @@ function DirectedFlowCanvas({
                   className={
                     'pg-entity-card pg-entity-subject' +
                     (isFocused ? ' is-focused' : '') +
-                    (!isRelated ? ' is-dimmed' : '')
+                    (isConnected ? ' is-connected' : '')
                   }
                   onMouseEnter={() => setHoveredNode(n.id)}
                   onMouseLeave={() => setHoveredNode(null)}
@@ -478,15 +511,15 @@ function DirectedFlowCanvas({
                 >
                   <div className="pg-entity-top">
                     <span className="pg-entity-kind">
-                      <EntityIcon kind={n.kind} size={13} />
-                      {entityKindLabel(n.kind)}
+                      <EntityIcon kind={effKind} size={13} />
+                      {entityKindLabel(effKind)}
                     </span>
                     {display.pid && <span className="pg-pid-pill mono">PID {display.pid}</span>}
                     {n.runtime_family && <span className="pg-rt-pill">{n.runtime_family}</span>}
                     {n.lifecycle === 'exited_slab' && <span className="pg-exited-pill">종료됨</span>}
                     {n.memory_only && <span className="pg-mem-dot" title="메모리 근거만" aria-label="메모리 근거만" />}
                   </div>
-                  <strong className="pg-entity-label" title={n.label}>{shortLabel(display.title, 36)}</strong>
+                  <strong className="pg-entity-label" title={cleanEntityLabel(n.label)}>{shortLabel(display.title, 36)}</strong>
                   <div className="pg-entity-meta">
                     <span title={n.pod_name || n.node_name}>{n.pod_name || n.node_name}</span>
                     <b>{n.activity_count}</b>
@@ -500,13 +533,12 @@ function DirectedFlowCanvas({
         <div className="pg-track pg-track-actions">
           <div className="pg-track-head">
             <span>행위 · 복원 데이터</span>
-            <strong>{edges.length}</strong>
+            <strong>{visibleEdges.length}</strong>
           </div>
           <div className="pg-track-body">
-            {edges.map(e => {
+            {visibleEdges.map(e => {
               const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
               const isSelected = e.activity_id === selectedId;
-              const isDimmed = Boolean(focusedNodeId && e.source !== focusedNodeId && e.target !== focusedNodeId && !isSelected);
               return (
                 <button
                   key={e.activity_id}
@@ -514,8 +546,7 @@ function DirectedFlowCanvas({
                   data-pg-edge={e.activity_id}
                   className={
                     'pg-action-pill' +
-                    (isSelected ? ' is-selected' : '') +
-                    (isDimmed ? ' is-dimmed' : '')
+                    (isSelected ? ' is-selected' : '')
                   }
                   onMouseEnter={() => setHoveredEdge(e.activity_id)}
                   onMouseLeave={() => setHoveredEdge(null)}
@@ -556,9 +587,7 @@ function DirectedFlowCanvas({
           <div className="pg-track-body">
             {objects.map(n => {
               const isFocused = focusedNodeId === n.id;
-              const isRelated = focusedNodeId
-                ? n.id === focusedNodeId || edges.some(e => e.target === n.id && e.source === focusedNodeId)
-                : true;
+              const isConnected = !isFocused && activeEdge?.target === n.id;
               const display = parseEntityDisplay(n);
               return (
                 <button
@@ -568,7 +597,7 @@ function DirectedFlowCanvas({
                   className={
                     'pg-entity-card pg-entity-object' +
                     (isFocused ? ' is-focused' : '') +
-                    (!isRelated ? ' is-dimmed' : '')
+                    (isConnected ? ' is-connected' : '')
                   }
                   onMouseEnter={() => setHoveredNode(n.id)}
                   onMouseLeave={() => setHoveredNode(null)}
@@ -583,7 +612,7 @@ function DirectedFlowCanvas({
                     {n.runtime_family && <span className="pg-rt-pill">{n.runtime_family}</span>}
                     {n.memory_only && <span className="pg-mem-dot" title="메모리 근거만" aria-label="메모리 근거만" />}
                   </div>
-                  <strong className="pg-entity-label" title={n.label}>{shortLabel(display.title, 36)}</strong>
+                  <strong className="pg-entity-label" title={cleanEntityLabel(n.label)}>{shortLabel(display.title, 36)}</strong>
                   <div className="pg-entity-meta">
                     <span title={n.pod_name || n.node_name}>{n.pod_name || n.node_name}</span>
                     <b>{n.activity_count}</b>
@@ -841,13 +870,13 @@ function EvidenceDrawer({
                   </div>
                   <div className="pg-triple-visual">
                     <div className="pg-triple-end">
-                      <small>{entityKindLabel(d.subject_kind)}</small>
-                      <strong>{d.subject_label}</strong>
+                      <small>{entityKindLabel(effectiveEntityKind(d.subject_kind, d.subject_label))}</small>
+                      <strong>{cleanEntityLabel(d.subject_label)}</strong>
                     </div>
                     <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true" />
                     <div className="pg-triple-end">
-                      <small>{entityKindLabel(d.object_kind)}</small>
-                      <strong>{d.object_label}</strong>
+                      <small>{entityKindLabel(effectiveEntityKind(d.object_kind, d.object_label))}</small>
+                      <strong>{cleanEntityLabel(d.object_label)}</strong>
                     </div>
                   </div>
                   <div className="pg-basis-line">
@@ -1312,6 +1341,24 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
   const focusedNodeLabel = focusedNodeId
     ? graphQuery.data?.nodes.find(n => n.id === focusedNodeId)?.label
     : null;
+  const focusedEdgeCount = focusedNodeId && edges
+    ? edges.filter(e => e.source === focusedNodeId || e.target === focusedNodeId).length
+    : 0;
+
+  const handleFocusNode = (nodeId: string | null) => {
+    setFocusedNodeId(nodeId);
+    if (nodeId && edges) {
+      const first = edges.find(e => e.source === nodeId || e.target === nodeId);
+      if (first) setSelectedActivityId(first.activity_id);
+    }
+  };
+
+  const handleSelectEdge = (edge: ProvenanceGraphEdge) => {
+    if (focusedNodeId && edge.source !== focusedNodeId && edge.target !== focusedNodeId) {
+      setFocusedNodeId(null);
+    }
+    setSelectedActivityId(edge.activity_id);
+  };
 
   return (
     <div className="pg-screen live-screen">
@@ -1336,6 +1383,10 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                 </button>
               ))}
             </div>
+            <HelpTip
+              align="right"
+              text="'Pod·주요 행위'는 Pod 관련 행위와 주요 시스템 행위만 추려 보여줍니다. 전체 시스템 노이즈까지 확인하려면 '전체'를 선택하세요."
+            />
             <div className="pg-seg" role="group" aria-label="보기 방식">
               <button
                 type="button"
@@ -1410,7 +1461,14 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
             onClick={() => updateRoute({ mem: params.mem === '1' ? null : '1' })}
           >
             <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />메모리 전용</span>
+              <span className="pg-kpi-label">
+                <i className="dot purple" aria-hidden="true" />
+                메모리 전용
+                <HelpTip
+                  align="right"
+                  text="실행 중인 프로세스·파일·소켓 목록에는 남지 않고 메모리 구조체·슬랩·캐시 흔적으로만 확인된 행위입니다."
+                />
+              </span>
               <span className="pg-kpi-desc">메모리에서만 확인</span>
             </div>
             <strong>{summary.memory_only_count.toLocaleString('ko-KR')}</strong>
@@ -1554,9 +1612,9 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                     <button
                       type="button"
                       className="pg-active-chip"
-                      onClick={() => setFocusedNodeId(null)}
+                      onClick={() => handleFocusNode(null)}
                     >
-                      <span>{shortLabel(focusedNodeLabel || '선택 노드', 24)}</span>
+                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || '선택 노드'), 24)} · 연결 {focusedEdgeCount}건</span>
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : viewMode === 'graph' && !isCompactFlow && (
@@ -1583,7 +1641,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
               {showGuide && (
                 <div className="pg-guide-bar" role="note">
                   <span>
-                    왼쪽 <strong>주체(Subject)</strong> 카드를 클릭하면 연결 곡선만 강조되고,
+                    왼쪽 <strong>주체(Subject)</strong>나 오른쪽 <strong>대상(Object)</strong> 카드를 클릭하면 해당 항목과 연결된 행위만 모아 보여줍니다.
                     가운데 <strong>행위(Activity)</strong> 카드를 클릭하면 복원 원문과 커널 근거를 확인합니다.
                   </span>
                 </div>
@@ -1594,7 +1652,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                   <MobileFlowList
                     edges={data.edges}
                     selectedId={selectedActivityId}
-                    onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
+                    onSelectEdge={handleSelectEdge}
                   />
                 ) : (
                   <DirectedFlowCanvas
@@ -1602,15 +1660,15 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
                     edges={data.edges}
                     selectedId={selectedActivityId}
                     focusedNodeId={focusedNodeId}
-                    onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
-                    onFocusNode={setFocusedNodeId}
+                    onSelectEdge={handleSelectEdge}
+                    onFocusNode={handleFocusNode}
                   />
                 )
               ) : (
                 <TemporalSwimlanes
                   edges={data.edges}
                   selectedId={selectedActivityId}
-                  onSelectEdge={edge => setSelectedActivityId(edge.activity_id)}
+                  onSelectEdge={handleSelectEdge}
                 />
               )}
 

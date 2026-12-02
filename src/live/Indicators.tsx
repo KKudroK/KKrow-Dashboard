@@ -5,6 +5,7 @@ import { EngineBar, OutcomeCounts } from '../indicator_outcomes';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type LiveScreenProps } from './api';
 import type { Indicator, IndicatorActivity, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams } from './contracts';
 import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 import VirusTotalSettings from './VirusTotalSettings';
 import '../Indicators.css';
 import '../IndicatorDetails.css';
@@ -81,7 +82,7 @@ function Findings({ item, link, preview = false }: { item: IndicatorDetail; link
   return <div className={className}>
     {preview && <h3>관측 위치</h3>}
     {records.map(record => {
-      const title = record.file_path || record.pod_uid || record.node_name || '관측 근거';
+      const title = record.file_path || record.pod_name || record.pod_uid || record.node_name || '관측 근거';
       const meta = [record.kind, record.node_name, record.host_pid == null ? null : 'PID ' + record.host_pid]
         .filter(Boolean).join(' / ');
       const to = record.network_evidence_id ? href('network', {
@@ -195,7 +196,7 @@ function QueueScope() {
     <div className="indicators-preview">
       <h3>VirusTotal</h3>
       <Facts items={[
-        ['공개 IP', '조회 대상'], ['공개 도메인', '허용 목록에 해당하면 조회'], ['전체 파일 SHA-256', '조회 대상'],
+        ['공개 IP', '조회 대상'], ['공개 도메인', '허용 목록 일치 시 조회'], ['전체 파일 SHA-256', '조회 대상'],
         ['전체 URL', '로컬 전용'], ['사설 IP / 내부 DNS', '제외'], ['부분 파일 / Core', '제외']
       ]}/>
     </div>
@@ -266,7 +267,7 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
               <span>{statuses[job.status]}</span><ArrowRight size={16} aria-hidden="true"/>
             </a>)}
           </div> : <div className="indicators-local-empty"><ScanLine size={42} aria-hidden="true"/>
-            <h3>{data.feature?.available === false ? '저장된 조회 현황 없음' : filtered ? '일치하는 조회 기록 없음' : '조회 대상 없음'}</h3>
+            <h3>{data.feature?.available === false ? '저장된 조회 기록이 없습니다.' : filtered ? '조건에 맞는 조회 기록이 없습니다.' : '자동 조회 대상이 없습니다.'}</h3>
           </div>}</QueryState>
           {pager}
         </section>
@@ -284,19 +285,19 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
     {showEmptyOverview ? <section className="panel indicators-zero-panel">
       <PanelHead title="VirusTotal 지표"/>
       <div className="indicators-zero-body">
-        <Empty>외부 조회 지표 없음</Empty>
+        <Empty>외부 조회 대상 지표가 없습니다.</Empty>
         <a className="btn indicators-zero-link" href={href('network')}>내부 통신 보기</a>
       </div>
     </section> : <>
     <Metrics items={[
       ['전체 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
-      ['자동 조회 대상', shown(summary?.jobs?.targets)],
+      [<>자동 조회 대상<HelpTip text="공개 IP와 전체 복원 파일의 SHA-256만 VirusTotal에 자동 조회합니다(사설 IP·내부 DNS·부분 해시 제외)."/></>, shown(summary?.jobs?.targets)],
       ['조회 완료', summary?.jobs ? summary.jobs.completed + ' / ' + summary.jobs.targets : '—'],
       ['악성 판정', shown(summary?.malicious), (summary?.malicious ?? 0) > 0 ? 'danger' : undefined]
     ]}/>
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
-        <PanelHead title="위협 지표 목록" sub="외부 악성·의심 IP 기준" end={<span className="panel-meta-pill">{list.data ? list.data.total.toLocaleString('ko-KR') + '개' : ''}</span>}/>
+        <PanelHead title="위협 지표 목록" sub="외부 위협 지표 기준" end={<span className="panel-meta-pill">{list.data ? list.data.total.toLocaleString('ko-KR') + '개' : ''}</span>}/>
         <div className="indicators-active-filters">{filters}</div>
         <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
@@ -316,7 +317,7 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
             </a>;
           })}
           {!indicators.length && <Empty>{data.feature?.available === false ?
-            '저장된 IoC 후보 없음' : '조건에 맞는 지표가 없습니다.'}</Empty>}
+            '저장된 위협 지표 후보가 없습니다.' : '조건에 맞는 지표가 없습니다.'}</Empty>}
         </div>}</QueryState>
         {pager}
         <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>

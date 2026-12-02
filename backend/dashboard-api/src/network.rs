@@ -143,12 +143,21 @@ impl Peer {
     }
 }
 
+#[derive(Clone)]
+struct PodRef {
+    pod_uid: String,
+    name: Option<String>,
+    namespace: Option<String>,
+}
+
 struct Network<'a, 'config> {
     catalog: &'a Catalog<'config>,
     filters: &'a Filters,
     process: Option<ProcessView>,
     processes: &'a [ProcessView],
     pod_ips: BTreeSet<IpAddr>,
+    dnat_service_ips: BTreeSet<IpAddr>,
+    unique_pod_by_node_ip: HashMap<(String, IpAddr), PodRef>,
 }
 
 impl<'a, 'config> Network<'a, 'config> {
@@ -159,18 +168,60 @@ impl<'a, 'config> Network<'a, 'config> {
             .map(|id| find_process(catalog, id))
             .transpose()?;
         let processes = catalog.processes()?;
-        let pod_ips = catalog
-            .pods()?
-            .iter()
-            .filter_map(|p| p.pod_ip.as_deref()?.parse::<IpAddr>().ok())
-            .map(|ip| ip.to_canonical())
-            .collect();
+        let pods = catalog.pods()?;
+        let mut pod_ips = BTreeSet::new();
+        let mut ip_counts: HashMap<(String, IpAddr), usize> = HashMap::new();
+        let mut raw_pods: Vec<(String, IpAddr, PodRef)> = Vec::new();
+        for p in pods {
+            if let Some(ip) = p
+                .pod_ip
+                .as_deref()
+                .and_then(|s| s.parse::<IpAddr>().ok())
+                .map(|ip| ip.to_canonical())
+            {
+                pod_ips.insert(ip);
+                *ip_counts.entry((p.node_id.clone(), ip)).or_default() += 1;
+                raw_pods.push((
+                    p.node_id.clone(),
+                    ip,
+                    PodRef {
+                        pod_uid: p.pod_uid.clone(),
+                        name: p.pod_name.clone(),
+                        namespace: p.pod_namespace.clone(),
+                    },
+                ));
+            }
+        }
+        let mut unique_pod_by_node_ip = HashMap::new();
+        for (nid, ip, pref) in raw_pods {
+            if ip_counts.get(&(nid.clone(), ip)) == Some(&1) {
+                unique_pod_by_node_ip.insert((nid, ip), pref);
+            }
+        }
+        // Auto-discover Kubernetes ClusterIP Service VIPs proven by kernel conntrack DNAT
+        // (`translated == 1` where `reply_src_ip` is an observed Pod/Node IP).
+        let mut dnat_service_ips = BTreeSet::new();
+        if let Ok(ct_page) = catalog.reader.conntrack(&all(), None, None, None, false) {
+            for ct in ct_page.items {
+                if ct.translated {
+                    let orig_dst = ct.orig_dst_ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical());
+                    let reply_src = ct.reply_src_ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical());
+                    if let (Some(vip), Some(backend)) = (orig_dst, reply_src) {
+                        if pod_ips.contains(&backend) && !pod_ips.contains(&vip) {
+                            dnat_service_ips.insert(vip);
+                        }
+                    }
+                }
+            }
+        }
         Ok(Self {
             catalog,
             filters,
             process,
             processes,
             pod_ips,
+            dnat_service_ips,
+            unique_pod_by_node_ip,
         })
     }
 
@@ -191,6 +242,7 @@ impl<'a, 'config> Network<'a, 'config> {
         if ip.is_loopback() {
             "loop"
         } else if self.pod_ips.contains(&ip)
+            || self.dnat_service_ips.contains(&ip)
             || self.catalog.config.service_ips.contains(&ip)
             || self
                 .catalog
@@ -364,9 +416,24 @@ impl<'a, 'config> Network<'a, 'config> {
                 .reader
                 .conntrack(&all(), None, None, None, false)?
                 .items
-                .into_iter()
-                .filter(|r| self.matches(&r.node_id, &[], &[]))
             {
+                let mut pod_refs: Vec<&PodRef> = Vec::new();
+                for cand in [&t.orig_src_ip, &t.orig_dst_ip] {
+                    if let Ok(ip) = cand.parse::<IpAddr>() {
+                        if let Some(pref) = self
+                            .unique_pod_by_node_ip
+                            .get(&(t.node_id.clone(), ip.to_canonical()))
+                        {
+                            if !pod_refs.iter().any(|p| p.pod_uid == pref.pod_uid) {
+                                pod_refs.push(pref);
+                            }
+                        }
+                    }
+                }
+                let pods: Vec<&str> = pod_refs.iter().map(|p| p.pod_uid.as_str()).collect();
+                if !self.matches(&t.node_id, &pods, &[]) {
+                    continue;
+                }
                 let mut item = row(
                     c,
                     "conntrack",
@@ -383,6 +450,15 @@ impl<'a, 'config> Network<'a, 'config> {
                         "reply_destination": endpoint(Some(&t.reply_dst_ip), Some(t.reply_dst_port))
                     }),
                 );
+                item["pod_uids"] = json!(pods);
+                item["owner_pods"] = json!(pod_refs
+                    .iter()
+                    .map(|p| json!({
+                        "pod_uid": p.pod_uid,
+                        "name": p.name,
+                        "namespace": p.namespace
+                    }))
+                    .collect::<Vec<_>>());
                 item["local"] = item["observed"]["original_source"].clone();
                 let original_destination = item["observed"]["original_destination"].clone();
                 self.set_peer(
@@ -390,6 +466,7 @@ impl<'a, 'config> Network<'a, 'config> {
                     Peer::from_parts(Some(&t.orig_dst_ip), Some(t.orig_dst_port)),
                     original_destination,
                 );
+                item["state"] = json!("conntrack");
                 rows.push(item);
             }
         }
@@ -707,9 +784,45 @@ pub fn summary(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     }))
 }
 
+fn row_flow_tuple(r: &Value) -> Option<(String, String, i64, String, i64)> {
+    let nid = r["node_id"].as_str()?.to_string();
+    let sip = r["local"]["address"].as_str()?.parse::<IpAddr>().ok()?.to_canonical().to_string();
+    let sport = r["local"]["port"].as_i64()?;
+    let dip = r["peer"]["address"].as_str()?.parse::<IpAddr>().ok()?.to_canonical().to_string();
+    let dport = r["peer"]["port"].as_i64()?;
+    Some((nid, sip, sport, dip, dport))
+}
+
+fn append_residual_external_conntrack(
+    network: &Network<'_, '_>,
+    socket_rows: &[Value],
+    out: &mut Vec<Value>,
+) -> Result<(), ApiError> {
+    let live_tuples: BTreeSet<(String, String, i64, String, i64)> =
+        socket_rows.iter().filter_map(row_flow_tuple).collect();
+    let (ct_rows, _) = network.rows(Some("conntrack"), false, None)?;
+    for row in ct_rows {
+        if row["scope"] != "external_candidate" {
+            continue;
+        }
+        if let Some(tuple) = row_flow_tuple(&row) {
+            if live_tuples.contains(&tuple) {
+                continue;
+            }
+        }
+        out.push(row);
+    }
+    Ok(())
+}
+
 pub fn peers(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     Filters::require_values(f.scope.as_deref(), SCOPES)?;
-    let (rows, _) = Network::new(c, f)?.rows(Some("socket"), false, None)?;
+    let network = Network::new(c, f)?;
+    let (mut rows, _) = network.rows(Some("socket"), false, None)?;
+    if f.scope.is_none() || f.scope.as_deref() == Some("external_candidate") {
+        let sockets_snapshot = rows.clone();
+        append_residual_external_conntrack(&network, &sockets_snapshot, &mut rows)?;
+    }
     let mut groups = BTreeMap::<Peer, (Value, Vec<Value>, BTreeSet<String>)>::new();
     for r in rows {
         let Some(peer) =
@@ -878,7 +991,17 @@ pub fn evidence(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         return Err(ApiError::Invalid);
     }
     let network = Network::new(c, f)?;
-    let (mut rows, features) = network.rows(kind, id.is_some() || tcp_only, id)?;
+    let combine_socket_and_residual_ct = id.is_none()
+        && kind.is_none()
+        && (f.scope.as_deref() == Some("external_candidate") || f.peer_id.is_some());
+    let (mut rows, features) = if combine_socket_and_residual_ct {
+        let (mut sock_rows, feats) = network.rows(Some("socket"), true, None)?;
+        let snapshot = sock_rows.clone();
+        append_residual_external_conntrack(&network, &snapshot, &mut sock_rows)?;
+        (sock_rows, feats)
+    } else {
+        network.rows(kind, id.is_some() || tcp_only, id)?
+    };
     if tcp_only {
         rows.retain(is_tcp_socket);
     }
