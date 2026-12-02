@@ -113,15 +113,19 @@
 .cfg-block code {
   display: grid;
   padding: 7px 11px;
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.5;
   white-space: pre;
   color: var(--code-fg);
+  overflow: hidden;
 }
 
 .cfg-block code > span {
   display: grid;
-  grid-template-columns: min(64px, 30%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 78px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
 }
 
 .cfg-detail-content {
@@ -204,8 +208,8 @@
 .live-cfg-graph .cfg-branch-label[data-incomplete] { color: var(--amber-fg); }
 .live-cfg-graph .cfg-block-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--muted); }
 .live-cfg-graph .cfg-block code { width: 100%; padding-block: 6px; line-height: 18px; }
-.live-cfg-graph .cfg-block code > span > span:first-child { text-transform: uppercase; color: var(--blue-fg); font-weight: 600; }
-.live-cfg-graph .cfg-block code > span > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.live-cfg-graph .cfg-block code > span > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; color: var(--blue-fg); font-weight: 600; }
+.live-cfg-graph .cfg-block code > span > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cfg-screen.live-screen .cfg-snippet pre {
   display: block;

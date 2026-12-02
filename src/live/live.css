@@ -437,7 +437,7 @@
 .memory-proof-body dl { margin: 0; }
 .memory-proof-body dl > div {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 8px;
   margin-bottom: 5px;
 }

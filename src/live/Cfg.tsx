@@ -7,7 +7,7 @@ import FilterMenu from './FilterMenu';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import '../Cfg.css';
 
-const blockWidth = 220;
+const blockWidth = 248;
 const blockHeight = 92;
 const colGap = 24;
 const padX = 28;
@@ -122,7 +122,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
         aria-pressed={block.start === selected} onClick={() => select(block.start)}>
         <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
         <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
-          <span>{mnemonic}{operands && ' '}</span><span title={operands}>{operands}</span>
+          <span title={mnemonic}>{mnemonic}</span><span title={operands}>{operands}</span>
         </span>) : '—'}</code>
       </button>)}
     </div>
