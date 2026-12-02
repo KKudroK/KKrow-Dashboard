@@ -51,23 +51,15 @@ const TEMPORAL_META = {
 } as const;
 
 const VERB_HINT: Record<string, string> = {
-  spawn: '프로세스 생성',
-  execute: '프로그램 실행',
-  load: '코드·라이브러리 적재',
-  open: '파일·자원 열기',
-  read: '데이터 읽기',
-  write: '데이터 쓰기',
-  listen: '수신 대기',
-  connect: '네트워크 연결',
-  accept: '연결 수락',
-  send: '데이터 송신',
-  receive: '데이터 수신',
-  attach: '필터·추적 부착',
-  trace: '프로세스 추적',
-  change_identity: '권한·신원 변경',
-  enter: '네임스페이스 진입',
-  modify: '메모리·코드 변경',
-  delete: '파일·자원 삭제',
+  start: '프로세스 시작',
+  close: '프로세스 종료',
+  clone: '프로세스 복제',
+  open: '파일 열기',
+  exec: '프로그램 실행',
+  read: '파일 읽기',
+  write: '파일 쓰기',
+  send: '소켓 송신',
+  receive: '소켓 수신',
 };
 
 const ENTITY_KIND_LABEL: Record<string, string> = {
@@ -217,11 +209,19 @@ interface CurveGeom {
   inbound: boolean;
 }
 
-const isInboundVerb = (verb: string) => verb === 'receive' || verb === 'accept';
+const isInboundVerb = (verb: string) => verb === 'receive';
 const isKernelByteCounter = (basis: string) =>
   basis === 'tcp_sock_bytes_received' || basis === 'tcp_sock_bytes_sent';
 const TCP_COUNTER_HELP =
   '리눅스 커널 소켓(tcp_sock)에 기록된 누적 송수신 바이트 수입니다. 프로세스가 이미 읽어 간 본문은 커널 버퍼에서 비워져 원문이 남지 않으며, 미열람 잔여 버퍼는 Network → 상세 근거 → TCP Queues에서, 앱 메모리 원문은 HTTP·TLS 세션 행위에서 확인할 수 있습니다.';
+
+function dataChipLabel(edge: ProvenanceGraphEdge): string {
+  if (edge.data_bytes && edge.data_bytes > 0) return formatBytes(edge.data_bytes);
+  if (edge.basis.includes('conntrack')) return 'FLOW';
+  if (edge.verb === 'close') return 'EXIT';
+  if (edge.verb === 'start' || edge.verb === 'clone' || edge.verb === 'exec') return 'ARGV';
+  return 'DATA';
+}
 
 /* Mobile-native single-column Subject -> Verb(+Data) -> Object flow list (zero horizontal scroll) */
 function MobileFlowList({
@@ -278,8 +278,8 @@ function MobileFlowList({
             {e.has_data && (
               <div className="pg-data-chip">
                 <Database size={12} aria-hidden="true" />
-                {e.data_bytes ? <b>{formatBytes(e.data_bytes)}</b> : <b>DATA</b>}
-                <span>{shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 48)}</span>
+                <b>{dataChipLabel(e)}</b>
+                <span>{shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 96)}</span>
               </div>
             )}
           </button>
@@ -579,9 +579,9 @@ function DirectedFlowCanvas({
                   {e.has_data && (
                     <div className="pg-data-chip">
                       <Database size={12} aria-hidden="true" />
-                      {e.data_bytes ? <b>{formatBytes(e.data_bytes)}</b> : <b>DATA</b>}
+                      <b>{dataChipLabel(e)}</b>
                       <span title={e.data_preview || ''}>
-                        {shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 56)}
+                        {shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 110)}
                       </span>
                       {isKernelByteCounter(e.basis) && <HelpTip text={TCP_COUNTER_HELP} />}
                     </div>
@@ -705,7 +705,9 @@ function TemporalSwimlanes({
                         </span>
                         <span className="pg-triple-arrow">
                           <span className="pg-verb-chip-inline">{e.verb}</span>
-                          <ArrowRight size={12} aria-hidden="true" />
+                          {isInboundVerb(e.verb)
+                            ? <ArrowLeft size={12} aria-hidden="true" />
+                            : <ArrowRight size={12} aria-hidden="true" />}
                         </span>
                         <span className="pg-triple-node pg-triple-obj" title={e.object_label}>
                           <EntityIcon kind={e.object_kind} size={13} />
@@ -722,8 +724,8 @@ function TemporalSwimlanes({
                       {e.has_data && (
                         <div className="pg-data-chip">
                           <Database size={12} aria-hidden="true" />
-                          {e.data_bytes ? <b>{formatBytes(e.data_bytes)}</b> : <b>DATA</b>}
-                          <span>{shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 46)}</span>
+                          <b>{dataChipLabel(e)}</b>
+                          <span>{shortLabel((e.data_preview || e.basis).replace(/\s+/g, ' '), 96)}</span>
                         </div>
                       )}
                     </button>
@@ -967,8 +969,64 @@ function EvidenceDrawer({
                       )}
                       <div>
                         <dt>복호화 상태</dt>
-                        <dd>{d.session.decrypted ? <span className="pg-badge pg-badge-live">복호화된 데이터</span> : '미확인'}</dd>
+                        <dd>{d.session.decrypted ? <span className="pg-badge pg-badge-live">복호화된 데이터</span> : '평문 · 미암호화'}</dd>
                       </div>
+                      {d.session.headers && Object.keys(d.session.headers).length > 0 && (
+                        <div>
+                          <dt>HTTP 헤더</dt>
+                          <dd>
+                            <div className="pg-header-list">
+                              {Object.entries(d.session.headers).slice(0, 8).map(([k, v]) => (
+                                <code key={k}>{k}: {Array.isArray(v) ? v.join(', ') : String(v)}</code>
+                              ))}
+                            </div>
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </section>
+                )}
+
+                {((Array.isArray(d.detail?.argv) && d.detail.argv.length > 0) ||
+                  (typeof d.detail?.argv === 'string' && d.detail.argv.trim().length > 0) ||
+                  d.detail?.exit_status != null ||
+                  d.detail?.term_signal != null ||
+                  (Array.isArray(d.detail?.status_flags) && d.detail.status_flags.length > 0)) && (
+                  <section className="pg-insp-section">
+                    <header className="pg-insp-head">
+                      <span><Terminal size={13} /> 추출 메타데이터</span>
+                    </header>
+                    <dl className="pg-kv-grid">
+                      {(Array.isArray(d.detail?.argv) && d.detail.argv.length > 0) && (
+                        <div>
+                          <dt>실행 인자</dt>
+                          <dd><code>{d.detail.argv.join(' ')}</code></dd>
+                        </div>
+                      )}
+                      {(typeof d.detail?.argv === 'string' && d.detail.argv.trim().length > 0) && (
+                        <div>
+                          <dt>실행 인자</dt>
+                          <dd><code>{d.detail.argv}</code></dd>
+                        </div>
+                      )}
+                      {d.detail?.exit_status != null && (
+                        <div>
+                          <dt>종료 코드</dt>
+                          <dd><code>{d.detail.exit_status}</code></dd>
+                        </div>
+                      )}
+                      {d.detail?.term_signal != null && (
+                        <div>
+                          <dt>종료 시그널</dt>
+                          <dd><code>{d.detail.term_signal}</code></dd>
+                        </div>
+                      )}
+                      {Array.isArray(d.detail?.status_flags) && d.detail.status_flags.length > 0 && (
+                        <div>
+                          <dt>연결 추적 상태</dt>
+                          <dd><code>{d.detail.status_flags.join(' | ')}</code></dd>
+                        </div>
+                      )}
                     </dl>
                   </section>
                 )}

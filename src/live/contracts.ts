@@ -353,10 +353,19 @@ export interface ActivityDetailResponse extends CaseRef {
     tls_cipher: string | null;
     decrypted: boolean;
     byte_length: number;
+    headers?: Record<string, string[] | string> | null;
+    body?: string | null;
   } | null;
   memory_badges: string[];
   runtime_family: string | null;
   detail: Record<string, unknown> & {
+    argv?: string[] | string;
+    exit_status?: number;
+    term_signal?: number;
+    status_flags?: string[];
+    status_bits?: number;
+    bytes_sent?: number;
+    bytes_received?: number;
     evidence_chain?: {
       goroutines?: { goid: number; g_addr?: string; status?: string; waitreason?: string; top_func?: string }[];
       elf_threads?: { tid: number; input_id?: string; rip?: string; orig_rax?: number }[];

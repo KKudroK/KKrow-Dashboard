@@ -13,24 +13,18 @@ use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+// Strictly the 9 canonical relationships from KAIROS (Cheng et al., IEEE S&P 2024, Table 1):
+// Process->Process: start, close, clone | Process->File: open, exec, read, write | Process->Socket: send, receive
 const CANONICAL_VERBS: &[&str] = &[
-    "spawn",
-    "execute",
-    "load",
+    "start",
+    "close",
+    "clone",
     "open",
+    "exec",
     "read",
     "write",
-    "listen",
-    "connect",
-    "accept",
     "send",
     "receive",
-    "attach",
-    "trace",
-    "change_identity",
-    "enter",
-    "modify",
-    "delete",
 ];
 
 const TEMPORAL_STATES: &[&str] = &["residual", "retained", "in_progress"];
@@ -79,28 +73,6 @@ fn objective_memory_badges(
     {
         badges.push("Unlinked / memfd");
     }
-    if basis.starts_with("socket_sk_filter:cbpf") {
-        badges.push("cBPF Filter");
-    } else if basis.starts_with("socket_sk_filter:ebpf") || basis.starts_with("socket_sk_filter") {
-        badges.push("eBPF Filter");
-    }
-    if basis.starts_with("code_anomaly:") {
-        badges.push("Code Anomaly");
-    }
-    if basis == "task_comm_differs_from_exe" {
-        badges.push("Comm Spoof");
-    }
-    if matches!(
-        basis,
-        "task_cred_differs_from_real_cred" | "euid_differs_from_uid" | "same_mntns_privilege_gain"
-    ) {
-        badges.push("Credential Drift");
-    }
-    if basis.starts_with("container_in_host_init_namespace")
-        || basis.starts_with("foreign_pod_namespace")
-    {
-        badges.push("Host Namespace");
-    }
     if basis.starts_with("active_syscall:") || basis.starts_with("elf_thread_syscall:") {
         badges.push("Live Syscall");
     }
@@ -112,7 +84,7 @@ fn objective_memory_badges(
     {
         badges.push("Kernel Queue");
     }
-    if basis.starts_with("runtime_subprocess:") {
+    if basis.starts_with("runtime_subprocess") {
         badges.push("Runtime Subprocess");
     }
     if basis.starts_with("runtime_closed_file") {
@@ -121,8 +93,18 @@ fn objective_memory_badges(
     if basis.starts_with("container_drift:") && !basis.contains("memfd") {
         badges.push("Container Drift");
     }
-    if basis == "task_parent_ptrace" {
-        badges.push("Ptrace");
+    if basis == "exited_task_slab" || basis == "exited_slab_ppid" {
+        badges.push("Exited Task");
+    }
+    if basis == "residual_conntrack_flow" {
+        badges.push("Residual Conntrack");
+    }
+    if matches!(
+        basis,
+        "open_file_read_pos" | "open_file_write_pos" | "open_file_rw_pos"
+    ) && a.content_sha256.is_some()
+    {
+        badges.push("Page Cache");
     }
 
     let has_code_chain =
@@ -382,8 +364,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         let has_data = has_recovered_data(act);
 
         // Generic structural scope filter (zero scenario/pod/path hardcoding):
-        // - `focus`: Pod-associated or data-bearing or high-signal runtime/kernel changes
-        //   (excluding bare host-daemon `.so` VMAs and unattributed host dcache deletes).
+        // - `focus`: Pod-associated or data-bearing or memory-forensics-specific activities.
         // - `memory_only`: Strictly activities carrying objective memory-only differentiators.
         // - `all`: Every row in `activities`.
         let in_scope = match scope {
@@ -391,16 +372,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "memory_only" => !badges.is_empty(),
             _ => {
                 let pod_involved = subj_pod_uid.is_some() || obj_pod_uid.is_some();
-                let is_host_lib_load = act.verb == "load" && !pod_involved;
-                let is_unattributed_delete =
-                    act.verb == "delete" && act.subject_kind == "unknown" && !pod_involved && !has_data;
-                let is_high_signal = has_data
-                    || !badges.is_empty()
-                    || matches!(
-                        act.verb.as_str(),
-                        "attach" | "modify" | "change_identity" | "trace" | "enter"
-                    );
-                !is_host_lib_load && !is_unattributed_delete && (pod_involved || is_high_signal)
+                pod_involved || has_data || !badges.is_empty()
             }
         };
         if !in_scope {
@@ -754,10 +726,15 @@ pub fn activity_detail(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult 
             .query_row(
                 "SELECT protocol, direction, source_kind, local_endpoint, remote_endpoint,
                         method, host_header, path_or_uri, status_code, tls_sni, tls_cipher,
-                        decrypted, byte_length
+                        decrypted, byte_length, detail_json
                  FROM sessions WHERE session_id = ?1",
                 [sid],
                 |r| {
+                    let sdetail_raw: Option<String> = r.get(13)?;
+                    let sdetail: Value = sdetail_raw
+                        .as_deref()
+                        .and_then(|s| serde_json::from_str(s).ok())
+                        .unwrap_or_else(|| json!({}));
                     Ok(json!({
                         "session_id": sid,
                         "protocol": r.get::<_, String>(0)?,
@@ -772,7 +749,9 @@ pub fn activity_detail(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult 
                         "tls_sni": r.get::<_, Option<String>>(9)?,
                         "tls_cipher": r.get::<_, Option<String>>(10)?,
                         "decrypted": r.get::<_, i64>(11)? != 0,
-                        "byte_length": r.get::<_, i64>(12)?
+                        "byte_length": r.get::<_, i64>(12)?,
+                        "headers": sdetail.get("headers").cloned().unwrap_or(Value::Null),
+                        "body": sdetail.get("body").cloned().unwrap_or(Value::Null)
                     }))
                 },
             )
