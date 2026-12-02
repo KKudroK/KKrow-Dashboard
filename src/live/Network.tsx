@@ -568,7 +568,6 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
       </nav> : <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
         {peerView && <a className="btn" href={statistics}>요약으로 돌아가기</a>}
         {overview && params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}
-        {overview && <a className="btn" href={packetLink}>패킷 필터</a>}
         <a className="btn" href={evidenceLink}>상세 근거</a>
       </div>}>Network</Title>
     {overview ? <>
