@@ -23,8 +23,17 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await
         .context("Could not bind the local dashboard port")?;
-    let startup = bootstrap::prepare(&config);
+    let shared = Arc::new(
+        repository::SharedCatalogData::load(&config)
+            .context("Could not load analysis database into memory")?,
+    );
+    let cache = Arc::new(routes::ResponseCache::new());
+    let startup = bootstrap::prepare(&config, &shared, &cache);
     println!("Dashboard: http://{}", listener.local_addr()?);
-    axum::serve(listener, routes::router(Arc::new(config), startup)).await?;
+    axum::serve(
+        listener,
+        routes::router(Arc::new(config), startup, cache, shared),
+    )
+    .await?;
     Ok(())
 }

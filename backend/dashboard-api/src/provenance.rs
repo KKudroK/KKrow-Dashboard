@@ -170,26 +170,6 @@ fn format_hex_dump(bytes: &[u8], base_offset: usize) -> String {
     lines.join("\n")
 }
 
-/// Load a map from `activity_id -> (evidence_count, distinct source_tables)` in a single scan.
-fn load_evidence_index(
-    c: &Catalog,
-) -> anyhow::Result<HashMap<i64, (usize, BTreeSet<String>)>> {
-    let mut map: HashMap<i64, (usize, BTreeSet<String>)> = HashMap::new();
-    let mut stmt = c
-        .reader
-        .connection()
-        .prepare("SELECT activity_id, source_table FROM activity_evidence")?;
-    let mut rows = stmt.query([])?;
-    while let Some(r) = rows.next()? {
-        let aid: i64 = r.get(0)?;
-        let tbl: String = r.get(1)?;
-        let entry = map.entry(aid).or_insert_with(|| (0, BTreeSet::new()));
-        entry.0 += 1;
-        entry.1.insert(tbl);
-    }
-    Ok(map)
-}
-
 /// `GET /api/v1/provenance/graph`
 pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     Filters::require_values(f.temporal_state.as_deref(), TEMPORAL_STATES)?;
@@ -230,11 +210,8 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         .filter_map(|p| Some((p.pod_uid.as_str(), p.pod_name.as_deref()?)))
         .collect();
 
-    let ev_index = load_evidence_index(c)?;
-    let all_activities = c
-        .reader
-        .activities(&all(), None, None, None, None, None, None, None, false, false)?
-        .items;
+    let ev_index = c.activity_ev_index();
+    let all_activities = c.activities();
     let total_all = all_activities.len();
 
     let mut available_pods: BTreeMap<String, Value> = BTreeMap::new();
@@ -263,7 +240,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 
     let mut scope_candidates: Vec<Enriched<'_>> = Vec::new();
 
-    for act in &all_activities {
+    for act in all_activities {
         if !c.matches_node(f, &act.node_id) {
             continue;
         }

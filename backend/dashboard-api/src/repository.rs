@@ -5,74 +5,180 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use rrudrok_storage::{
-    AnalysisReader, CaptureNodeView, CodeUnitView, PodView, ProcessView, QueryFilter,
-    SocketView, StoredFunctionFlow,
+    ActivityView, AnalysisReader, CaptureNodeView, CodeUnitView, PodView, ProcessView, QueryFilter,
+    RunSummaryView, SocketView, StoredFunctionFlow,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::OnceCell,
     collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
 };
 
-pub struct Catalog<'a> {
-    pub config: &'a Config,
-    pub reader: AnalysisReader,
+pub struct SharedCatalogData {
+    pub summary: RunSummaryView,
     pub run_id: String,
     nodes_list: Vec<CaptureNodeView>,
     node_name_by_id: HashMap<String, String>,
     node_id_by_name: HashMap<String, String>,
-    processes: OnceCell<Vec<ProcessView>>,
-    pods: OnceCell<Vec<PodView>>,
-    code: OnceCell<Vec<CodeUnitView>>,
-    code_counts: OnceCell<HashMap<String, (usize, usize)>>,
-    sockets: OnceCell<Vec<SocketView>>,
+    processes: Vec<ProcessView>,
+    process_by_id: HashMap<String, usize>,
+    pods: Vec<PodView>,
+    code_units: Vec<CodeUnitView>,
+    code_counts: HashMap<String, (usize, usize)>,
+    code_unit_by_id: HashMap<String, usize>,
+    code_units_by_target: HashMap<(String, String), Vec<usize>>,
+    sockets: Vec<SocketView>,
+    activities: Vec<ActivityView>,
+    activity_ev_index: HashMap<i64, (usize, BTreeSet<String>)>,
 }
 
-impl<'a> Catalog<'a> {
-    pub fn open(config: &'a Config) -> anyhow::Result<Self> {
+impl SharedCatalogData {
+    pub fn load(config: &Config) -> anyhow::Result<Self> {
         let reader = AnalysisReader::open(&config.case_dir)?;
+        Self::load_from_reader(&reader)
+    }
+
+    pub fn load_from_reader(reader: &AnalysisReader) -> anyhow::Result<Self> {
         let summary = reader.summary()?;
         anyhow::ensure!(!summary.run_id.is_empty(), "No analysis run identified");
-        let nodes_list = summary.nodes;
+        let run_id = summary.run_id.clone();
+        let nodes_list = summary.nodes.clone();
         let mut node_name_by_id = HashMap::new();
         let mut node_id_by_name = HashMap::new();
         for n in &nodes_list {
             node_name_by_id.insert(n.node_id.clone(), n.node_name.clone());
             node_id_by_name.insert(n.node_name.clone(), n.node_id.clone());
         }
+        let processes = reader
+            .processes(&all(), None, None, None, None, false, false)?
+            .items;
+        let mut process_by_id = HashMap::with_capacity(processes.len());
+        for (idx, p) in processes.iter().enumerate() {
+            let nid = if node_name_by_id.contains_key(&p.node_id) {
+                p.node_id.as_str()
+            } else {
+                node_id_by_name
+                    .get(&p.node_id)
+                    .map_or(p.node_id.as_str(), String::as_str)
+            };
+            process_by_id.insert(id("process", (nid, &p.process_key)), idx);
+        }
+        let pods = reader.pods(&all(), None, None)?.items;
+        let code_units = reader
+            .code_units(&all(), None, None, None, None, None, None)?
+            .items;
+        let mut code_counts = HashMap::<String, (usize, usize)>::new();
+        let mut code_unit_by_id = HashMap::with_capacity(code_units.len());
+        let mut code_units_by_target = HashMap::<(String, String), Vec<usize>>::new();
+        for (idx, unit) in code_units.iter().enumerate() {
+            let key = scoped_target_id(&unit.node_id, &unit.target_id);
+            let (functions, graphs) = code_counts.entry(key).or_default();
+            *functions += 1;
+            *graphs += usize::from(unit.detail_sha256.is_some());
+            code_unit_by_id.insert(
+                function_id(&unit.node_id, &unit.target_id, &unit.unit_id),
+                idx,
+            );
+            code_units_by_target
+                .entry((unit.node_id.clone(), unit.target_id.clone()))
+                .or_default()
+                .push(idx);
+        }
+        let sockets = reader
+            .sockets(&all(), None, None, None, None, false, false, false)?
+            .items;
+        let activities = reader
+            .activities(&all(), None, None, None, None, None, None, None, false, false)?
+            .items;
+        let mut activity_ev_index: HashMap<i64, (usize, BTreeSet<String>)> = HashMap::new();
+        let mut stmt = reader
+            .connection()
+            .prepare("SELECT activity_id, source_table FROM activity_evidence")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let aid: i64 = r.get(0)?;
+            let tbl: String = r.get(1)?;
+            let entry = activity_ev_index
+                .entry(aid)
+                .or_insert_with(|| (0, BTreeSet::new()));
+            entry.0 += 1;
+            entry.1.insert(tbl);
+        }
+        drop(rows);
+        drop(stmt);
+
         Ok(Self {
-            config,
-            reader,
-            run_id: summary.run_id,
+            summary,
+            run_id,
             nodes_list,
             node_name_by_id,
             node_id_by_name,
-            processes: OnceCell::new(),
-            pods: OnceCell::new(),
-            code: OnceCell::new(),
-            code_counts: OnceCell::new(),
-            sockets: OnceCell::new(),
+            processes,
+            process_by_id,
+            pods,
+            code_units,
+            code_counts,
+            code_unit_by_id,
+            code_units_by_target,
+            sockets,
+            activities,
+            activity_ev_index,
+        })
+    }
+}
+
+pub struct Catalog<'a> {
+    pub config: &'a Config,
+    pub reader: AnalysisReader,
+    pub run_id: String,
+    pub shared: Arc<SharedCatalogData>,
+}
+
+impl<'a> Catalog<'a> {
+    #[allow(dead_code)]
+    pub fn open(config: &'a Config) -> anyhow::Result<Self> {
+        let reader = AnalysisReader::open(&config.case_dir)?;
+        let shared = Arc::new(SharedCatalogData::load_from_reader(&reader)?);
+        let run_id = shared.run_id.clone();
+        Ok(Self {
+            config,
+            reader,
+            run_id,
+            shared,
+        })
+    }
+
+    pub fn open_shared(config: &'a Config, shared: Arc<SharedCatalogData>) -> anyhow::Result<Self> {
+        let reader = AnalysisReader::open(&config.case_dir)?;
+        let run_id = shared.run_id.clone();
+        Ok(Self {
+            config,
+            reader,
+            run_id,
+            shared,
         })
     }
 
     pub fn nodes(&self) -> &[CaptureNodeView] {
-        &self.nodes_list
+        &self.shared.nodes_list
     }
 
     pub fn node_id<'b>(&'b self, id_or_name: &'b str) -> &'b str {
-        if self.node_name_by_id.contains_key(id_or_name) {
+        if self.shared.node_name_by_id.contains_key(id_or_name) {
             id_or_name
         } else {
-            self.node_id_by_name
+            self.shared
+                .node_id_by_name
                 .get(id_or_name)
                 .map_or(id_or_name, String::as_str)
         }
     }
 
     pub fn node_name<'b>(&'b self, node_id: &'b str) -> &'b str {
-        self.node_name_by_id
+        self.shared
+            .node_name_by_id
             .get(node_id)
             .map_or(node_id, String::as_str)
     }
@@ -85,59 +191,32 @@ impl<'a> Catalog<'a> {
     }
 
     pub(crate) fn processes(&self) -> anyhow::Result<&[ProcessView]> {
-        Ok(self.read_once(&self.processes, || {
-            Ok(self
-                .reader
-                .processes(&all(), None, None, None, None, false, false)?
-                .items)
-        })?)
+        Ok(&self.shared.processes)
     }
 
     pub(crate) fn pods(&self) -> anyhow::Result<&[PodView]> {
-        Ok(self.read_once(&self.pods, || Ok(self.reader.pods(&all(), None, None)?.items))?)
+        Ok(&self.shared.pods)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn code_units(&self) -> anyhow::Result<&[CodeUnitView]> {
-        Ok(self.read_once(&self.code, || {
-            Ok(self
-                .reader
-                .code_units(&all(), None, None, None, None, None, None)?
-                .items)
-        })?)
+        Ok(&self.shared.code_units)
     }
 
     fn code_counts(&self) -> anyhow::Result<&HashMap<String, (usize, usize)>> {
-        self.read_once(&self.code_counts, || {
-            let mut counts = HashMap::<String, (usize, usize)>::new();
-            for unit in self.code_units()? {
-                let key = scoped_target_id(&unit.node_id, &unit.target_id);
-                let (functions, graphs) = counts.entry(key).or_default();
-                *functions += 1;
-                *graphs += usize::from(unit.detail_sha256.is_some());
-            }
-            Ok(counts)
-        })
+        Ok(&self.shared.code_counts)
     }
 
     pub(crate) fn sockets(&self) -> anyhow::Result<&[SocketView]> {
-        Ok(self.read_once(&self.sockets, || {
-            Ok(self
-                .reader
-                .sockets(&all(), None, None, None, None, false, false, false)?
-                .items)
-        })?)
+        Ok(&self.shared.sockets)
     }
 
-    fn read_once<'b, T>(
-        &self,
-        cache: &'b OnceCell<T>,
-        read: impl FnOnce() -> anyhow::Result<T>,
-    ) -> anyhow::Result<&'b T> {
-        if let Some(data) = cache.get() {
-            return Ok(data);
-        }
-        let data = read()?;
-        Ok(cache.get_or_init(|| data))
+    pub(crate) fn activities(&self) -> &[ActivityView] {
+        &self.shared.activities
+    }
+
+    pub(crate) fn activity_ev_index(&self) -> &HashMap<i64, (usize, BTreeSet<String>)> {
+        &self.shared.activity_ev_index
     }
 
     pub fn process_id(&self, p: &ProcessView) -> String {
@@ -248,7 +327,7 @@ fn stored_pod_uid(uid: Option<&str>) -> Option<&str> {
 }
 
 pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
-    let s = c.reader.summary()?;
+    let s = &c.shared.summary;
     let nodes = c
         .nodes()
         .iter()
@@ -544,9 +623,10 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
 }
 
 pub fn find_process(c: &Catalog, process_id: &str) -> Result<ProcessView, ApiError> {
-    c.processes()?
-        .iter()
-        .find(|p| c.process_id(p) == process_id)
+    c.shared
+        .process_by_id
+        .get(process_id)
+        .and_then(|&idx| c.shared.processes.get(idx))
         .cloned()
         .ok_or(ApiError::Missing)
 }
@@ -563,29 +643,38 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let target_param = f.target_id.as_ref().ok_or(ApiError::Invalid)?;
     let (wanted_node, raw_target) = match split_scoped_target_id(c, target_param) {
         Some((nid, raw)) => (Some(nid), raw.to_string()),
-        None => (f.node.as_deref().map(|n| c.node_id(n).to_string()), target_param.clone()),
+        None => (
+            f.node.as_deref().map(|n| c.node_id(n).to_string()),
+            target_param.clone(),
+        ),
     };
     let exists = c.processes()?.iter().any(|p| {
         p.target_id.as_deref() == Some(raw_target.as_str())
-            && wanted_node
-                .as_deref()
-                .is_none_or(|n| p.node_id == n)
+            && wanted_node.as_deref().is_none_or(|n| p.node_id == n)
     });
     if !exists {
         return Err(ApiError::Missing);
     }
-    let query = QueryFilter {
-        node: wanted_node.clone(),
-        target_id: Some(raw_target.clone()),
-        limit: Some(0),
-        ..Default::default()
+    let mut matched_units: Vec<&CodeUnitView> = if let Some(ref node) = wanted_node {
+        c.shared
+            .code_units_by_target
+            .get(&(node.clone(), raw_target.clone()))
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|&idx| c.shared.code_units.get(idx))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        c.shared
+            .code_units
+            .iter()
+            .filter(|u| u.target_id == raw_target)
+            .collect()
     };
-    let units = c
-        .reader
-        .code_units(&query, None, None, None, None, None, None)?
-        .items;
-    let rows = units
-        .into_iter()
+    let rows = matched_units
+        .drain(..)
         .map(|unit| {
             let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
             let mut reps = Vec::new();
@@ -743,9 +832,10 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
     let view = f.view.as_deref().unwrap_or("cfg");
     Filters::require_values(Some(view), &["cfg", "pseudocode"])?;
     let unit = c
-        .code_units()?
-        .iter()
-        .find(|row| function_id(&row.node_id, &row.target_id, &row.unit_id) == id)
+        .shared
+        .code_unit_by_id
+        .get(id)
+        .and_then(|&idx| c.shared.code_units.get(idx))
         .ok_or(ApiError::Missing)?;
     let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
     if f.target_id

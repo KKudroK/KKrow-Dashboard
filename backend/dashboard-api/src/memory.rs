@@ -97,7 +97,7 @@ pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         }
     }
 
-    let mut rows = Vec::new();
+    let mut candidates = Vec::new();
     for of in c
         .reader
         .open_files(&qf, pkey_filter.as_deref(), None, None, false)?
@@ -113,6 +113,18 @@ pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if f.go_linked == Some(true) && go_objs.is_empty() {
             continue;
         }
+        candidates.push((of, go_objs));
+    }
+    candidates.sort_by(|(a_of, a_go), (b_of, b_go)| {
+        b_go.len()
+            .cmp(&a_go.len())
+            .then_with(|| a_of.fd.cmp(&b_of.fd))
+    });
+    let total = candidates.len();
+    let limit = f.limit.unwrap_or(50);
+    let offset = f.offset.unwrap_or(0);
+    let mut items = Vec::with_capacity(limit.min(total));
+    for (of, go_objs) in candidates.into_iter().skip(offset).take(limit) {
         let target_type = if of.sk_addr.is_some() {
             Some("sock")
         } else if of.pipe_inode_addr.is_some() {
@@ -134,7 +146,7 @@ pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if let (Some(tt), Some(ref taddr)) = (target_type, &target_address) {
             collect_kernel_fields(c, &of.node_id, tt, taddr, &mut fields)?;
         }
-        rows.push(json!({
+        items.push(json!({
             "node_id": of.node_id,
             "node_name": c.node_name(&of.node_id),
             "process_id": c.process_id_parts(&of.node_id, &of.process_key),
@@ -157,15 +169,13 @@ pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "fields": fields
         }));
     }
-    rows.sort_by(|a, b| {
-        b["go_object_count"]
-            .as_u64()
-            .cmp(&a["go_object_count"].as_u64())
-            .then_with(|| a["fd"].as_i64().cmp(&b["fd"].as_i64()))
-    });
-    let mut page = f.page(rows);
-    page["status"] = json!("available");
-    Ok(page)
+    Ok(json!({
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "status": "available"
+    }))
 }
 
 pub fn filters(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {

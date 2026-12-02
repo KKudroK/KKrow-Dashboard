@@ -2,7 +2,7 @@ use crate::{
     bootstrap,
     config::Config,
     ioc_reader, memory, network, provenance,
-    repository::{self, Catalog},
+    repository::{self, Catalog, SharedCatalogData},
     vt_control::WorkerControl,
 };
 use axum::{
@@ -18,9 +18,117 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    fs,
+    path::Path as FsPath,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, RwLock,
+    },
+    time::{Duration, UNIX_EPOCH},
+};
 use tokio::sync::Semaphore;
 use tower_http::services::ServeDir;
+
+const MAX_CACHE_ENTRIES: usize = 4096;
+const MAX_CACHE_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct CacheKey {
+    route: &'static str,
+    id: Option<String>,
+    filters_json: String,
+    ioc_stamp: Option<((u64, u128), (u64, u128))>,
+}
+
+fn file_stamp(path: &FsPath) -> (u64, u128) {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            (meta.len(), mtime)
+        }
+        Err(_) => (0, 0),
+    }
+}
+
+fn route_uses_ioc_db(route: &str) -> bool {
+    matches!(route, "/case" | "/indicators" | "/indicators/{id}")
+}
+
+fn ioc_stamp_for(config: &Config, route: &str) -> Option<((u64, u128), (u64, u128))> {
+    if !route_uses_ioc_db(route) {
+        return None;
+    }
+    let db = config.ioc_db.as_deref()?;
+    let mut wal = db.as_os_str().to_os_string();
+    wal.push("-wal");
+    Some((file_stamp(db), file_stamp(FsPath::new(&wal))))
+}
+
+#[derive(Default)]
+pub struct ResponseCache {
+    entries: RwLock<HashMap<CacheKey, Arc<Vec<u8>>>>,
+    bytes: AtomicUsize,
+}
+
+impl ResponseCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn key(config: &Config, route: &'static str, id: Option<&str>, filters: &Filters) -> CacheKey {
+        CacheKey {
+            route,
+            id: id.map(str::to_owned),
+            filters_json: serde_json::to_string(filters).unwrap_or_default(),
+            ioc_stamp: ioc_stamp_for(config, route),
+        }
+    }
+
+    fn get(&self, key: &CacheKey) -> Option<Arc<Vec<u8>>> {
+        self.entries.read().ok()?.get(key).cloned()
+    }
+
+    fn insert(&self, key: CacheKey, body: Arc<Vec<u8>>) {
+        let size = body.len();
+        if size > MAX_CACHE_BYTES / 4 {
+            return;
+        }
+        let Ok(mut map) = self.entries.write() else {
+            return;
+        };
+        if let Some(prev) = map.get(&key) {
+            self.bytes.fetch_sub(prev.len(), Ordering::Relaxed);
+        } else if map.len() >= MAX_CACHE_ENTRIES
+            || self.bytes.load(Ordering::Relaxed).saturating_add(size) > MAX_CACHE_BYTES
+        {
+            return;
+        }
+        map.insert(key, body);
+        self.bytes.fetch_add(size, Ordering::Relaxed);
+    }
+
+    pub(crate) fn put_precomputed(
+        &self,
+        config: &Config,
+        route: &'static str,
+        id: Option<&str>,
+        filters: &Filters,
+        body: Vec<u8>,
+    ) {
+        let key = Self::key(config, route, id, filters);
+        self.insert(key, Arc::new(body));
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.read().map_or(0, |m| m.len())
+    }
+}
 
 #[derive(Clone)]
 struct App {
@@ -28,6 +136,8 @@ struct App {
     reads: Arc<Semaphore>,
     startup: Option<Arc<str>>,
     worker: Arc<WorkerControl>,
+    cache: Arc<ResponseCache>,
+    shared: Arc<SharedCatalogData>,
 }
 
 #[derive(Debug)]
@@ -153,7 +263,13 @@ pub(crate) fn response_body(value: &Value) -> Result<Vec<u8>, ApiError> {
     Ok(body)
 }
 
-async fn run(app: App, filters: Filters, id: Option<String>, operation: Operation) -> Response {
+async fn run(
+    app: App,
+    route: &'static str,
+    filters: Filters,
+    id: Option<String>,
+    operation: Operation,
+) -> Response {
     let result = async {
         filters.validate()?;
         if id
@@ -162,41 +278,52 @@ async fn run(app: App, filters: Filters, id: Option<String>, operation: Operatio
         {
             return Err(ApiError::Invalid);
         }
+        let cache_key = ResponseCache::key(&app.config, route, id.as_deref(), &filters);
+        if let Some(hit) = app.cache.get(&cache_key) {
+            return Ok::<_, ApiError>(hit);
+        }
         let permit =
             tokio::time::timeout(Duration::from_secs(10), app.reads.clone().acquire_owned())
                 .await
                 .map_err(|_| ApiError::Busy)?
                 .map_err(|_| anyhow::anyhow!("Dashboard is shutting down"))?;
         let config = app.config.clone();
+        let shared = app.shared.clone();
         let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
             let _permit = permit;
-            let catalog = Catalog::open(&config)?;
+            let catalog = Catalog::open_shared(&config, shared)?;
             let value = case_response(&catalog, &filters, id.as_deref(), operation)?;
             response_body(&value)
         })
         .await
         .map_err(|e| ApiError::Storage(e.into()))??;
-        Ok::<_, ApiError>(body)
+        let arc = Arc::new(body);
+        app.cache.insert(cache_key, arc.clone());
+        Ok::<_, ApiError>(arc)
     }
     .await;
     match result {
-        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Ok(body) => (
+            [(header::CONTENT_TYPE, "application/json")],
+            body.as_ref().clone(),
+        )
+            .into_response(),
         Err(error) => failure(&app, error),
     }
 }
 
-fn list(operation: Operation) -> axum::routing::MethodRouter<App> {
+fn list(route: &'static str, operation: Operation) -> axum::routing::MethodRouter<App> {
     get(
         move |State(app): State<App>, query: Result<Query<Filters>, QueryRejection>| async move {
             let Ok(Query(filters)) = query else {
                 return failure(&app, ApiError::Invalid);
             };
-            run(app, filters, None, operation).await
+            run(app, route, filters, None, operation).await
         },
     )
 }
 
-fn detail(operation: Operation) -> axum::routing::MethodRouter<App> {
+fn detail(route: &'static str, operation: Operation) -> axum::routing::MethodRouter<App> {
     get(
         move |State(app): State<App>,
               path: Result<Path<String>, PathRejection>,
@@ -204,7 +331,7 @@ fn detail(operation: Operation) -> axum::routing::MethodRouter<App> {
             let (Ok(Path(id)), Ok(Query(filters))) = (path, query) else {
                 return failure(&app, ApiError::Invalid);
             };
-            run(app, filters, Some(id), operation).await
+            run(app, route, filters, Some(id), operation).await
         },
     )
 }
@@ -383,7 +510,12 @@ async fn not_found(State(app): State<App>) -> Response {
     failure(&app, ApiError::Missing)
 }
 
-pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
+pub fn router(
+    config: Arc<Config>,
+    startup: Option<String>,
+    cache: Arc<ResponseCache>,
+    shared: Arc<SharedCatalogData>,
+) -> Router {
     let gui_dir = config.gui_dir.clone();
     let worker = Arc::new(WorkerControl::new(config.clone()));
     let app = App {
@@ -391,31 +523,42 @@ pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
         reads: Arc::new(Semaphore::new(6)),
         startup: startup.map(Arc::from),
         worker,
+        cache,
+        shared,
     };
     let api = Router::new()
-        .route("/case", list(repository::case))
-        .route("/memory/overview", list(memory::overview))
-        .route("/memory/resources", list(memory::resources))
-        .route("/memory/filters", list(memory::filters))
-        .route("/memory/threads", list(memory::threads))
-        .route("/memory/stacks", list(memory::stacks))
-        .route("/provenance/graph", list(provenance::graph))
-        .route("/provenance/activities/{id}", detail(provenance::activity_detail))
-        .route("/provenance/requests", list(provenance::requests))
-        .route("/provenance/activity", list(provenance::activity))
-        .route("/bytes/{sha256}", detail(provenance::bytes))
-        .route("/workloads", list(repository::workloads))
-        .route("/processes", list(repository::processes))
-        .route("/processes/{id}", detail(repository::process))
-        .route("/functions", list(repository::functions))
-        .route("/functions/{id}", detail(repository::function))
-        .route("/network/summary", list(network::summary))
-        .route("/network/peers", list(network::peers))
-        .route("/network/tcp-queues", list(network::tcp_queues))
-        .route("/network/evidence", list(network::evidence))
-        .route("/network/evidence/{id}", detail(network::evidence))
-        .route("/indicators", list(ioc_reader::indicators))
-        .route("/indicators/{id}", detail(ioc_reader::indicators))
+        .route("/case", list("/case", repository::case))
+        .route("/memory/overview", list("/memory/overview", memory::overview))
+        .route("/memory/resources", list("/memory/resources", memory::resources))
+        .route("/memory/filters", list("/memory/filters", memory::filters))
+        .route("/memory/threads", list("/memory/threads", memory::threads))
+        .route("/memory/stacks", list("/memory/stacks", memory::stacks))
+        .route("/provenance/graph", list("/provenance/graph", provenance::graph))
+        .route(
+            "/provenance/activities/{id}",
+            detail("/provenance/activities/{id}", provenance::activity_detail),
+        )
+        .route("/provenance/requests", list("/provenance/requests", provenance::requests))
+        .route("/provenance/activity", list("/provenance/activity", provenance::activity))
+        .route("/bytes/{sha256}", detail("/bytes/{sha256}", provenance::bytes))
+        .route("/workloads", list("/workloads", repository::workloads))
+        .route("/processes", list("/processes", repository::processes))
+        .route("/processes/{id}", detail("/processes/{id}", repository::process))
+        .route("/functions", list("/functions", repository::functions))
+        .route("/functions/{id}", detail("/functions/{id}", repository::function))
+        .route("/network/summary", list("/network/summary", network::summary))
+        .route("/network/peers", list("/network/peers", network::peers))
+        .route("/network/tcp-queues", list("/network/tcp-queues", network::tcp_queues))
+        .route("/network/evidence", list("/network/evidence", network::evidence))
+        .route(
+            "/network/evidence/{id}",
+            detail("/network/evidence/{id}", network::evidence),
+        )
+        .route("/indicators", list("/indicators", ioc_reader::indicators))
+        .route(
+            "/indicators/{id}",
+            detail("/indicators/{id}", ioc_reader::indicators),
+        )
         .route(
             "/virustotal/status",
             get(|State(app): State<App>| async move { axum::Json(app.worker.status()) }),

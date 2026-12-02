@@ -17,7 +17,7 @@ export type ApiQuery<T> = { data?: T; error?: string; loading: boolean; retry: (
 export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary; onPrepared?: () => void };
 
 const emptySnapshot: ResponseSnapshot = {};
-const cacheLimit = 128;
+const cacheLimit = 512;
 const reuseForMs = 30_000;
 const requestTimeoutMs = 30_000;
 
@@ -166,14 +166,21 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
   const current = useSyncExternalStore(subscribe, snapshot);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || !path) return;
+    const existing = cache.get(url);
+    const immutableReady =
+      refreshMs === 0 &&
+      existing?.snapshot.data !== undefined &&
+      path !== '/case' &&
+      !path.startsWith('/indicators');
+    if (immutableReady) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       await loadResponse(cache, url);
       if (active && refreshMs > 0) timer = setTimeout(load, refreshMs);
     };
-    const age = Date.now() - (cache.get(url)?.updatedAt ?? 0);
+    const age = Date.now() - (existing?.updatedAt ?? 0);
     const wait = (refreshMs || reuseForMs) - age;
     if (wait <= 0) void load();
     else if (refreshMs > 0) timer = setTimeout(load, wait);
@@ -181,7 +188,7 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
       active = false;
       clearTimeout(timer);
     };
-  }, [cache, url, refreshMs]);
+  }, [cache, path, url, refreshMs]);
 
   return {
     data: current.data as T | undefined,
