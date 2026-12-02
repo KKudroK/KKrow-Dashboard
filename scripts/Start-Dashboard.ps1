@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 $resultDir = (Resolve-Path -LiteralPath $CaseDir).Path
 $iocPath = if ($IocDb) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($IocDb) }
 $repoDir = Split-Path -Parent $PSScriptRoot
+$frontendDir = Join-Path $repoDir 'frontend'
 $buildDir = Join-Path (Split-Path -Parent $repoDir) 'kkudrok_GUI-build'
 $guiDir = Join-Path $buildDir 'dist'
 $dashboardExe = Join-Path $buildDir 'rust/debug/rrudrok-dashboard.exe'
@@ -27,14 +28,19 @@ $cargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyCon
 Push-Location -LiteralPath $repoDir
 try {
     if ($node -and $cargo) {
-        if (!(Test-Path -LiteralPath 'node_modules/vite/bin/vite.js') -or
-            !(Test-Path -LiteralPath 'node_modules/typescript/bin/tsc')) {
-            throw 'Run pnpm install --frozen-lockfile in kkudrok_GUI before starting the dashboard.'
+        Push-Location -LiteralPath $frontendDir
+        try {
+            if (!(Test-Path -LiteralPath 'node_modules/vite/bin/vite.js') -or
+                !(Test-Path -LiteralPath 'node_modules/typescript/bin/tsc')) {
+                throw 'Run pnpm --dir frontend install --frozen-lockfile from the repository root before starting the dashboard.'
+            }
+            & $node.Source node_modules/typescript/bin/tsc --noEmit
+            if ($LASTEXITCODE -ne 0) { throw 'GUI API type check failed.' }
+            & $node.Source node_modules/vite/bin/vite.js build
+            if ($LASTEXITCODE -ne 0) { throw 'GUI build failed.' }
+        } finally {
+            Pop-Location
         }
-        & $node.Source node_modules/typescript/bin/tsc --noEmit
-        if ($LASTEXITCODE -ne 0) { throw 'GUI API type check failed.' }
-        & $node.Source node_modules/vite/bin/vite.js build
-        if ($LASTEXITCODE -ne 0) { throw 'GUI build failed.' }
         & $cargo.Source build --locked --manifest-path backend/ioc-worker/Cargo.toml
         if ($LASTEXITCODE -ne 0) { throw 'IoC Worker build failed.' }
         & $cargo.Source run --locked --manifest-path backend/dashboard-api/Cargo.toml -- @dashboardArgs

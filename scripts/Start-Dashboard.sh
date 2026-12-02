@@ -12,12 +12,12 @@ repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 build_dir=$(cd -- "$repo_dir/.." && pwd)/kkudrok_GUI-build
 cd -- "$repo_dir"
 
-if [[ ! -d node_modules ]]; then
-  printf 'Run pnpm install --frozen-lockfile before starting the dashboard.\n' >&2
+if [[ ! -d frontend/node_modules ]]; then
+  printf 'Run pnpm --dir frontend install --frozen-lockfile from the repository root before starting the dashboard.\n' >&2
   exit 1
 fi
 
-pnpm build
+pnpm --dir frontend build
 cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml
 cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
 

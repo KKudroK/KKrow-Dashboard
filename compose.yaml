@@ -3,6 +3,7 @@ services:
     image: kkudrok/dashboard:local
     build:
       context: .
+      dockerfile: deploy/docker/Dockerfile
       ssh:
         - default
     init: true

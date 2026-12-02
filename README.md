@@ -13,8 +13,8 @@ Kubernetes 메모리 포렌식 결과를 탐색하는 React와 TypeScript 기반
 Node.js 22.12 이상과 pnpm을 설치한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다.
 
 ~~~powershell
-pnpm install --frozen-lockfile
-pnpm dev
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend dev
 ~~~
 
 Vite가 출력한 주소에 ?demo=1을 붙이면 예시 사건을 둘러볼 수 있습니다. [기본 데모 주소](http://127.0.0.1:5173/?demo=1)
@@ -26,51 +26,25 @@ Windows에서 소스로 실행하려면 Git, Node.js 22.12 이상, pnpm, Rust 1.
 GUI 저장소의 최상위 폴더에서 실행합니다. CaseDir에는 러드럭 CLI가 만든 analysis.db와 동반 근거가 함께 들어 있는 결과 폴더를 지정합니다.
 
 ~~~powershell
-pnpm install --frozen-lockfile
+pnpm --dir frontend install --frozen-lockfile
 $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 .\scripts\Start-Dashboard.ps1 -CaseDir $caseDir
 ~~~
 
 서버가 기본 화면 데이터를 준비하고 주소를 출력하면 브라우저에서 엽니다. 기본 포트는 8765입니다. -CaseId로 화면에 표시할 사건 이름을, -Port로 포트 번호를, -ClusterCidr로 클러스터의 주소 범위를 지정할 수 있습니다. [기본 대시보드 주소](http://127.0.0.1:8765/)
 
-프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm dev를 사용하면 Vite가 조회 요청을 전달합니다.
-
-### Docker로 실행
-
-Docker Desktop을 실행하고, Docker 빌드에 사용할 SSH 에이전트에 비공개 rrudrok 저장소를 읽을 수 있는 GitHub 키를 등록합니다. 빌드 과정에서 고정된 rrudrok 커밋을 가져옵니다. SSH 키는 빌드에만 전달되고 최종 이미지에는 복사되지 않습니다.
-
-PowerShell에서 분석 결과 폴더를 지정한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다. 폴더에는 analysis.db와 동반 근거가 있어야 합니다.
-
-~~~powershell
-$env:CASE_DIR = (Resolve-Path -LiteralPath (Read-Host '러드럭 분석 결과 폴더 경로')).Path
-$env:CASE_ID = 'example-case'
-docker compose up --build -d
-~~~
-
-[대시보드 주소](http://127.0.0.1:8765/)에서 엽니다. 포트를 바꾸려면 실행 전에 DASHBOARD_PORT 환경 변수를 설정합니다. 상태와 로그는 다음 명령으로 확인합니다.
-
-~~~powershell
-docker compose ps
-docker compose logs -f dashboard
-~~~
-
-Compose는 호스트의 127.0.0.1에만 포트를 공개합니다. 컨테이너 안에서는 React 정적 파일과 Dashboard API가 같은 주소를 쓰고, 별도 IoC Worker 실행 파일은 API가 키 등록 시 시작합니다. 사건 결과 폴더는 읽기 전용으로 마운트됩니다. Worker의 ioc.db, 요청 한도 DB, 등록한 VirusTotal 키는 dashboard-state 볼륨에 저장되어 컨테이너를 다시 만들 때도 유지됩니다. 기존 사건 폴더의 ioc.db를 자동으로 가져오지는 않습니다.
-
-컨테이너 안에서 사건 폴더 이름은 case로 보이므로 CASE_ID로 화면에 표시할 사건 이름을 지정합니다. 한 Compose 프로젝트에는 한 사건 결과를 연결하고, 다른 사건을 열 때는 별도의 Compose 프로젝트 이름과 상태 볼륨을 사용합니다.
-
-~~~powershell
-docker compose -p example-case up --build -d
-docker compose -p example-case down
-~~~
-
-Docker 엔진이 실행되지 않거나 SSH 키로 rrudrok에 접근할 수 없으면 이미지를 빌드할 수 없습니다. 인터넷 연결은 첫 빌드의 기본 이미지, 패키지, 비공개 Git 의존성 다운로드에도 필요합니다.
+프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm --dir frontend dev를 사용하면 Vite가 조회 요청을 전달합니다.
 
 Linux에서는 Node.js, pnpm, Rust와 rrudrok 저장소 접근 권한을 준비한 뒤 아래처럼 실행합니다. 이 스크립트는 GUI와 Dashboard, IoC Worker를 빌드하고 결과 폴더를 엽니다. Indicators에서 API 키를 등록하면 다음 실행부터 같은 Linux 사용자 계정에서 자동으로 읽습니다.
 
 ~~~bash
-pnpm install --frozen-lockfile
+pnpm --dir frontend install --frozen-lockfile
 bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
 ~~~
+
+### Docker로 실행
+
+저장소 루트의 Compose에서 기존 통합 대시보드 이미지를 실행할 수 있습니다. [Docker 실행 방법](deploy/docker/README.md)
 
 ## 화면별 사용법
 
@@ -108,7 +82,7 @@ v9처럼 지표 후보를 저장하지 않은 결과는 Indicators에서 가용 
 GUI 저장소에서 다음 명령으로 각 구성 요소를 개별 빌드할 수 있습니다.
 
 ~~~powershell
-pnpm build
+pnpm --dir frontend build
 cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
 cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml
 ~~~
@@ -160,25 +134,18 @@ $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 �
 
 ## 코드 구성
 
-| 파일 | 역할 |
+| 경로 | 구조도에서 맡는 역할 |
 | --- | --- |
-| src/main.tsx | React 진입점, 공통 메뉴, 화면 선택 |
-| src/live | 실데이터 화면과 GET 요청 처리 |
-| src/live/contracts.ts | 애플리케이션이 사용하는 Dashboard API 응답 타입 |
-| src/investigation | CFG 조사 단서의 추출, 검색, 함수 원문 표시 |
-| backend/dashboard-api | 러드럭 결과와 IoC 캐시를 읽는 GET 전용 Dashboard API |
-| backend/ioc-worker | 선택 실행하는 평판 조회 Worker와 캐시 쓰기 |
-| backend/ioc-candidates | Dashboard API와 Worker가 공유하는 지표 후보 읽기 |
-| src/ui.tsx | URL 해시 기반 탐색, 상세 패널과 페이지 이동에 쓰는 공통 컴포넌트 |
-| src/data.ts | 예시 사건 데이터와 PID, 근거 ID 조회 |
-| src/Workload.tsx, src/Cfg.tsx | 워크로드 관계 그래프와 함수 제어 흐름도 |
-| src/Network.tsx | 통신 통계, 상대별 연결 소켓, 공용 근거 상세 |
-| src/NetworkEvidence.tsx | Evidence 개요, 분석 탭과 선택 레코드 상세 |
-| src/networkData.ts | 통신 통계와 Evidence 화면의 예시 데이터 |
-| src/Indicators.tsx | 지표 탐색, 예시 조회 대기열 |
-| src/Shell.css, src/assets/shell | 공통 사이드바와 헤더 스타일, Figma 원본 로고 및 메뉴 아이콘 |
-| src/style.css | 화면 배치, 그래프 색상, 반응형 스타일 |
-| scripts | Windows 및 Linux 대시보드 실행과 Windows IoC Worker 관리 |
+| [frontend](frontend) | GUI Dashboard의 React 화면, 이미지, 폰트와 빌드 설정 |
+| [frontend/src/live](frontend/src/live) | 실제 분석 결과 화면과 Dashboard API 연결 |
+| [frontend/src/investigation](frontend/src/investigation) | CFG 조사 단서 추출, 검색, 함수 원문 표시 |
+| [backend/dashboard-api](backend/dashboard-api) | GUI BE의 Dashboard API. 분석 결과와 IoC 캐시를 화면에 제공 |
+| [backend/ioc-worker](backend/ioc-worker) | GUI BE의 IoC Worker. 지표 후보를 조회하고 IoC DB 갱신 |
+| [backend](backend) | 공용 Rust 워크스페이스와 지표 후보, 키, Worker 실행 상태 관리 코드 |
+| [scripts](scripts) | Windows와 Linux의 로컬 실행 스크립트 |
+| [deploy/docker](deploy/docker) | 기존 통합 이미지의 Dockerfile, 빌드 제외 목록, 실행 방법 |
+| [compose.yaml](compose.yaml) | 저장소 루트에서 실행하는 Compose 설정 |
+| [docs](docs) | API 설계와 대시보드 스크린샷 |
 
 ## API 계약
 
