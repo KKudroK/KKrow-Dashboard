@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$CaseDir,
     [string]$CaseId,
     [string]$IocDb,
+    [string]$IocWorker,
     [int]$Port = 8765,
     [string[]]$ClusterCidr = @(),
     [string[]]$PreloadCfg = @()
@@ -16,6 +17,7 @@ $dashboardExe = Join-Path $buildDir 'rust/debug/rrudrok-dashboard.exe'
 $dashboardArgs = @('--case-dir', $resultDir, '--gui-dir', $guiDir, '--port', $Port)
 if ($CaseId) { $dashboardArgs += @('--case-id', $CaseId) }
 if ($iocPath) { $dashboardArgs += @('--ioc-db', $iocPath) }
+if ($IocWorker) { $dashboardArgs += @('--ioc-worker', (Resolve-Path -LiteralPath $IocWorker).Path) }
 foreach ($cidr in $ClusterCidr) { $dashboardArgs += @('--cluster-cidr', $cidr) }
 foreach ($link in $PreloadCfg) { $dashboardArgs += @('--preload-cfg', $link) }
 

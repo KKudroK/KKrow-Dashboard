@@ -147,8 +147,7 @@ function ScopeSummary({ query, scope, link, filter }: {
         const socketShare = count == null ? '—' : count + ' / ' + (classifiedCount ? (100 * count / classifiedCount).toFixed(1) : '0.0') + '%';
         const changes = count === 0 && conntrack ? externalEvidence('conntrack') : { scope: scope === key ? null : key, page: null };
         if (key === 'unknown') return <a key={key} className={'network-scope-unknown ' + scopeTone[key]}
-          href={link({ view: 'unknown', tab: null, kind: null, scope: null, socket_group: null,
-            peer_id: null, peer_address: null, evidence_id: null, queue_socket: null, page: null })}
+          href={link(changes)} aria-current={scope === key ? 'true' : undefined}
           title="상대 IP를 복원하지 못한 연결형 소켓과 소켓 본체가 없는 FD 참조">
           <span><i className="dot" aria-hidden="true"/>{label}</span>
           <small className="network-scope-stats">
@@ -191,31 +190,46 @@ function ScopeSummary({ query, scope, link, filter }: {
   </section>;
 }
 
-function UnknownScope({ query, link }: { query: ApiQuery<NetworkSummary>; link: Link }) {
-  return <QueryState query={query}>{data => {
-    const items = [
-      {
-        title: '상대 IP 미복원 소켓', count: data.socket_scopes?.unknown ?? 0,
-        description: '연결 기록은 있지만 상대 IP가 없거나 해석되지 않은 소켓입니다.',
-        kind: 'all-sockets'
-      },
-      {
-        title: '소켓 본체 미복원 참조', count: data.counts.socket_reference ?? 0,
-        description: 'FD가 가리키는 소켓 주소에 해당하는 소켓 기록이 없습니다.',
-        kind: 'socket_reference'
-      }
-    ] as const;
-    return <section className="panel network-unknown-page">
-      <PanelHead title="미확인 근거" sub="저장된 기록에서 통신 상대나 소켓 본체를 복원하지 못한 경우"/>
-      <div className="network-unknown-options">{items.map(item => <div className="network-unknown-option" key={item.kind}>
-        <div><h3>{item.title}</h3><p>{item.description}</p></div>
-        <strong>{item.count}건</strong>
-        {item.count > 0 ? <a className="btn" href={link({ view: 'evidence', tab: 'evidence', kind: item.kind,
-          scope: 'unknown', socket_group: null, evidence_id: null, page: null })}>기록 보기</a> :
-          <span className="network-unknown-none">해당 기록 없음</span>}
-      </div>)}</div>
-    </section>;
-  }}</QueryState>;
+function UnknownEvidenceList({ kind, count, filters, link }: {
+  kind: 'socket' | 'socket_reference'; count: number; filters: RouteParams; link: Link;
+}) {
+  const socket = kind === 'socket';
+  const title = socket ? '상대 IP 미복원 소켓' : '소켓 본체 미복원 참조';
+  const description = socket ? '상대 IP를 확인할 수 없는 소켓 기록' : 'FD가 가리키는 소켓 기록을 찾지 못한 경우';
+  const query = useApi<NetworkEvidencePage>(count > 0 ? '/network/evidence' : null, {
+    ...filters, kind, scope: 'unknown', limit: 5, offset: 0
+  });
+  const recordLink = (id?: string) => link({
+    view: 'evidence', tab: 'evidence', kind: socket ? 'all-sockets' : kind, scope: 'unknown',
+    socket_group: null, peer_id: null, peer_address: null, evidence_id: id, queue_socket: null, page: null
+  });
+  return <section className="panel">
+    <PanelHead title={title} sub={description} end={<small>{query.data?.total ?? count}건</small>}/>
+    {count === 0 ? <Empty>해당 기록이 없습니다.</Empty> :
+      <QueryState query={query} fallback={<div className="live-state" role="status">기록을 불러오는 중입니다.</div>}>
+        {data => data.items.length ? <>
+          <div className="network-list-heading network-unresolved-columns">
+            <span>{socket ? '로컬 주소' : 'FD가 가리키는 주소'}</span><span>{socket ? '연결 상태' : 'FD 참조'}</span><span/>
+          </div>
+          <div className="live-network-peers">
+            {data.items.map(row => {
+              const address = socket ? endpoint(row.local) : sourceName(row);
+              const references = row.details.reference_count;
+              const status = socket ? [row.details.protocol, row.state].filter(Boolean).join(' / ') || '—'
+                : typeof references === 'number' ? references + '개' : '—';
+              return <a key={row.evidence_id} className="network-overview-row network-unresolved-columns" href={recordLink(row.evidence_id)}>
+                <span className="mono">{address === '—' ? sourceName(row) : address}<small>{row.node_name}</small></span>
+                <span>{status}</span>
+                <ChevronRight size={15} aria-hidden="true"/>
+              </a>;
+            })}
+          </div>
+          {data.total > data.items.length && <footer className="network-peer-pager">
+            <a className="btn" href={recordLink()}>전체 기록 보기</a>
+          </footer>}
+        </> : <Empty>해당 기록이 없습니다.</Empty>}
+      </QueryState>}
+  </section>;
 }
 
 function PodDistribution({ query, link, params, scope }: {
@@ -702,21 +716,22 @@ function EvidenceRecords({ query, detail, params, link, kind, category, page, se
   return kind === 'session' ? <div className={'network-session-layout' + (params.evidence_id ? ' showing-session-detail' : '')}>{grid}</div> : grid;
 }
 
-export default function Network({ params, activeCase, onPrepared }: LiveScreenProps) {
+export default function Network({ params: routeParams, activeCase, onPrepared }: LiveScreenProps) {
+  const params = routeParams.view === 'unknown' ? { ...routeParams, view: undefined, scope: 'unknown' } : routeParams;
   const page = usePage(params);
-  const unknownView = params.view === 'unknown';
   const podDiffView = params.view === 'pod-diff' || params.tab === 'pod-diff';
   const queueView = params.tab === 'queues';
   const evidenceView = !podDiffView && (queueView || params.view === 'evidence' || Boolean(params.evidence_id) || (params.tab === 'evidence' && !params.peer_id));
   const evidenceHome = evidenceView && params.tab === 'overview' && !params.evidence_id;
   const peerView = Boolean(params.peer_id) && !evidenceView && !podDiffView;
-  const overview = !unknownView && !evidenceView && !peerView && !podDiffView;
+  const overview = !evidenceView && !peerView && !podDiffView;
   const kind = kinds.find(([key]) => key === params.kind)?.[0] ||
     kinds.find(([key]) => params.evidence_id?.startsWith(key + '_'))?.[0] || 'socket';
   const distributionKind = evidenceView && !evidenceHome && (kind === 'arp' || kind === 'session' || kind === 'control_socket') ? kind : null;
   const category = socketCategory(kind, params.kind);
   const selectedScope = distributionKind === 'control_socket' ? undefined : scopes.find(([key]) => key === params.scope);
   const scope = selectedScope?.[0];
+  const unknownOverview = overview && scope === 'unknown';
   const externalConntrack = category === 'conntrack' && scope === externalScope;
   const selectedGroup = category === 'all-sockets' ? socketGroups.find(([key]) => key === params.socket_group) : undefined;
   const filters = { node: params.node, pod_uid: params.pod_uid, process_id: params.process_id };
@@ -735,13 +750,13 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
       peer_address: section === 'unix' ? null : params.peer_address,
       baseline_pod_uid: null, target_pod_uid: null, baseline_node: null, target_node: null,
       page: null, evidence_id: null, queue_socket: null, call_id: null });
-  const evidenceLink = peerView ? evidenceSectionLink('sockets') : scope
+  const evidenceLink = peerView ? evidenceSectionLink('sockets') : scope && !unknownOverview
     ? link({ view: 'evidence', tab: 'evidence', kind: 'all-sockets', evidence_id: null, queue_socket: null, page: null })
     : evidenceOverviewLink;
   const summary = useApi<NetworkSummary>(peerView || queueView || podDiffView || distributionKind ? null : '/network/summary', filters);
   const overviewSockets = useApi<NetworkEvidencePage>(evidenceHome && summary.data && !summary.data.tcp_states ? '/network/evidence' : null,
     { ...filters, kind: 'socket', protocol: 'tcp', limit: 200 }, 0, true);
-  const peers = useApi<Page<NetworkPeer>>(overview ? '/network/peers' : null, {
+  const peers = useApi<Page<NetworkPeer>>(overview && !unknownOverview ? '/network/peers' : null, {
     ...filters, limit: 5, offset: (page - 1) * 5, scope
   });
   const recordFilters = { ...filters, limit: recordPageSize, offset: (page - 1) * recordPageSize, peer_id: params.peer_id,
@@ -749,7 +764,7 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
   const queues = useApi<TcpQueuePage>(queueView ? '/network/tcp-queues' : null, {
     ...recordFilters, socket_evidence_id: params.queue_socket, offset: params.queue_socket ? 0 : recordFilters.offset
   });
-  const evidenceRecords = useApi<NetworkEvidencePage>(unknownView || overview || evidenceHome || queueView || podDiffView ? null : '/network/evidence', {
+  const evidenceRecords = useApi<NetworkEvidencePage>(overview || evidenceHome || queueView || podDiffView ? null : '/network/evidence', {
     ...recordFilters, kind: peerView ? 'socket' : kind, socket_group: selectedGroup?.[0],
     ...(distributionKind && { limit: 200, offset: 0 }),
     protocol: !peerView && category === 'socket' ? 'tcp' : undefined
@@ -789,15 +804,15 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
           return <a key={section} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}
             href={evidenceSectionLink(section)}>{label}</a>;
         })}
-      </nav> : unknownView ? <a className="btn" href={href('network', filters)}>통신 범위로 돌아가기</a> :
+      </nav> :
       <div className={'network-actions' + (peerView ? ' network-peer-actions' : '')}>
         {peerView && <a className="btn" href={statistics}>통계로 돌아가기</a>}
         {overview && params.process_id && <a className="btn" href={href('network')}>전체 통신 보기</a>}
+        {unknownOverview && params.pod_uid && !params.process_id && <a className="btn" href={link({ pod_uid: null, page: null })}>Pod 전체</a>}
         <a className="btn" href={evidenceLink}>Evidence</a>
-      </div>}>{unknownView ? '미확인 근거' : evidenceHome ? 'Evidence' : 'Network'}</Title>
+      </div>}>{evidenceHome ? 'Evidence' : 'Network'}</Title>
     <div className="network-body" key={[params.view, params.tab, params.kind, params.peer_id].join('/')}>
-    {unknownView ? <UnknownScope query={summary} link={link}/> :
-      podDiffView ? <PodDiff params={params} caseId={activeCase.case_id} link={link}/> : evidenceHome ?
+    {podDiffView ? <PodDiff params={params} caseId={activeCase.case_id} link={link}/> : evidenceHome ?
       <QueryState query={summary}>{data => {
         const tcpCount = data.tcp_socket_count ?? overviewSockets.data?.total;
         const tcpStates = data.tcp_states ?? (overviewSockets.data && countStates(overviewSockets.data.items));
@@ -814,8 +829,13 @@ export default function Network({ params, activeCase, onPrepared }: LiveScreenPr
       }}</QueryState> : overview ? <>
         <ScopeSummary query={summary} scope={scope} link={link} filter={nodeFilter}/>
         <div className="network-evidence-grid network-overview-grid live-network-overview">
-          <PodDistribution query={summary} params={params} scope={scope} link={link}/>
-          <PeerList query={peers} link={link} page={page}/>
+          {unknownOverview ? <QueryState query={summary}>{data => <>
+            <UnknownEvidenceList kind="socket" count={data.socket_scopes?.unknown ?? 0} filters={filters} link={link}/>
+            <UnknownEvidenceList kind="socket_reference" count={data.counts.socket_reference ?? 0} filters={filters} link={link}/>
+          </>}</QueryState> : <>
+            <PodDistribution query={summary} params={params} scope={scope} link={link}/>
+            <PeerList query={peers} link={link} page={page}/>
+          </>}
         </div>
     </> : peerView ? <PeerSockets query={records} params={params} link={link} page={page} caseId={activeCase.case_id}/>
       : queueView ? <TcpQueues query={queues} params={params} link={link} page={page} caseId={activeCase.case_id} filters={recordControls}/>

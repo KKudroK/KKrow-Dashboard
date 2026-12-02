@@ -400,7 +400,7 @@ async fn not_found(State(app): State<App>) -> Response {
 
 pub fn router(config: Arc<Config>, startup: Option<String>) -> Router {
     let gui_dir = config.gui_dir.clone();
-    let worker = Arc::new(WorkerControl::new(config.clone()));
+    let worker = WorkerControl::new(config.clone());
     let app = App {
         config,
         reads: Arc::new(Semaphore::new(6)),

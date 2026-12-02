@@ -1337,6 +1337,7 @@ dependencies = [
  "ipnet",
  "rrudrok-ioc-candidates",
  "rrudrok-ioc-credentials",
+ "rrudrok-ioc-runtime",
  "rrudrok-storage",
  "rusqlite",
  "serde",
@@ -1364,6 +1365,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rrudrok-ioc-runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "sha2",
+]
+
+[[package]]
 name = "rrudrok-ioc-worker"
 version = "0.1.0"
 dependencies = [
@@ -1376,6 +1386,7 @@ dependencies = [
  "reqwest",
  "rrudrok-ioc-candidates",
  "rrudrok-ioc-credentials",
+ "rrudrok-ioc-runtime",
  "rrudrok-storage",
  "rusqlite",
  "serde_json",

@@ -2,7 +2,7 @@
 
 ## 역할과 데이터 흐름
 
-rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard API의 증거 조회는 GET 요청으로 처리한다. VirusTotal 키 등록 요청은 로컬 POST 경로로 분리하고, 별도 IoC Worker를 시작한다.
+rrudrok CLI의 분석이 끝난 결과 폴더를 GUI에 연결한다. Dashboard API의 증거 조회는 GET 요청으로 처리한다. VirusTotal 키 등록 요청은 로컬 POST 경로로 분리한다. 키가 설정된 대시보드는 IoC Worker를 자동으로 시작한다. 같은 사건 ID와 IoC DB는 실행 중인 Worker 하나를 공유하며, 담당 대시보드가 종료되면 남은 대시보드가 작업을 재개한다.
 
 1. IoC Worker가 읽기 전용 AnalysisReader의 indicator_candidates에서 지표와 근거 위치를 읽는다.
 2. Worker가 지표를 정규화하고 외부 조회 가능 여부를 결정한다.

@@ -1,7 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import './VirusTotalSettings.css';
 
-type Status = { configured: boolean; running: boolean; can_save: boolean; save_method?: 'dpapi' | 'private_file' | 'external_only'; problem?: string | null };
+type Status = {
+  configured: boolean; running: boolean; can_save: boolean; shared?: boolean; starting?: boolean;
+  external_key?: boolean; save_method?: 'dpapi' | 'private_file' | 'external_only'; problem?: string | null;
+};
+
+function workerLabel(status: Status | undefined, targetCount?: number | null) {
+  if (!status) return '상태 확인 중';
+  if (status.running) {
+    const label = status.shared ? '공용 Worker 연결됨' : 'Worker 실행 중';
+    return targetCount === 0 ? label + ', 조회 대상 없음' : label;
+  }
+  if (status.starting) return 'Worker 시작 중';
+  return status.configured ? '키 등록됨, Worker 중지됨' : 'API 키 등록 필요';
+}
 
 export default function VirusTotalSettings({ targetCount, compact = false }: { targetCount?: number | null; compact?: boolean }) {
   const [status, setStatus] = useState<Status>();
@@ -39,7 +52,7 @@ export default function VirusTotalSettings({ targetCount, compact = false }: { t
         body: JSON.stringify({ key }),
         cache: 'no-store'
       });
-      if (!response.ok) throw new Error('키를 저장하거나 Worker를 시작하지 못했습니다.');
+        if (!response.ok) throw new Error('VirusTotal API 키를 저장하지 못했습니다.');
       setStatus(await response.json() as Status);
       setKey('');
       setEditing(false);
@@ -55,9 +68,9 @@ export default function VirusTotalSettings({ targetCount, compact = false }: { t
     <div className="vt-settings-heading">
       <div>
         <strong>VirusTotal 자동 조회</strong>
-        <p>{!status ? '상태 확인 중' : status.running ? targetCount === 0 ? 'Worker 실행 중, 조회 대상 없음' : 'Worker 실행 중' : status.configured ? '키 등록됨, Worker 중지됨' : 'API 키 등록 필요'}</p>
+        <p>{workerLabel(status, targetCount)}</p>
       </div>
-      {status?.configured && <button className="btn" type="button" onClick={() => { setEditing(value => !value); setError(''); }}>
+      {status?.configured && status.can_save && <button className="btn" type="button" onClick={() => { setEditing(value => !value); setError(''); }}>
         {editing ? '닫기' : '키 변경'}
       </button>}
     </div>
@@ -74,7 +87,8 @@ export default function VirusTotalSettings({ targetCount, compact = false }: { t
         ? '키는 Linux 사용자 전용 파일에 저장합니다. 파일 권한은 0600으로 제한하며 파일 자체는 암호화되지 않습니다.'
         : '키는 Windows 현재 사용자 영역에 암호화해 저장합니다.'} Git 저장소와 브라우저 저장소에는 저장하지 않습니다.</small>
     </form>}
-    {status && !status.can_save && <small>이 환경에서는 Worker에 VIRUSTOTAL_API_KEY_FILE을 설정하세요.</small>}
+    {status?.external_key && <small>실행 환경에 설정된 API 키를 사용합니다.</small>}
+    {status && !status.can_save && !status.external_key && <small>이 환경에서는 Worker에 VIRUSTOTAL_API_KEY_FILE을 설정하세요.</small>}
     {error && <p className="vt-settings-problem" role="alert">{error}</p>}
   </section>;
 }

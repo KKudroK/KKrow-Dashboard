@@ -124,6 +124,8 @@ $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 
 실제 분석 결과의 Indicators 화면에서 VirusTotal API 키를 한 번 등록하면 현재 사건의 IoC Worker가 자동으로 시작됩니다. Windows에서는 현재 사용자 영역에 DPAPI로 암호화해 저장합니다. Linux에서는 XDG_STATE_HOME/kkudrok/virustotal-key 또는 HOME/.local/state/kkudrok/virustotal-key에 저장하며, 디렉터리는 0700, 파일은 0600으로 제한합니다. Linux 파일 자체는 암호화되지 않으므로 디스크 암호화가 필요하면 운영체제에서 설정해야 합니다. 두 운영체제 모두 GUI 저장소나 브라우저 저장소에는 키를 두지 않습니다. 다음에 Dashboard를 실행할 때도 등록된 키로 Worker를 자동 시작합니다. 별도 평판 DB를 지정했다면 Dashboard가 그 경로를 Worker에도 전달합니다.
 
+같은 사건 ID와 IoC DB를 여는 대시보드들은 Worker 하나를 공유합니다. 처음 실행한 대시보드가 종료되면, 같은 사건을 열어 둔 다른 대시보드가 자동으로 이어서 처리합니다. Indicators의 **공용 Worker 연결됨**은 이미 실행 중인 Worker를 사용한다는 뜻입니다. Windows와 Linux의 기본 실행 스크립트는 두 실행 파일을 함께 준비합니다. 별도 미리보기나 설치에서는 Worker를 대시보드와 같은 폴더에 두거나, 환경 변수 RRUDROK_IOC_WORKER에 실행 파일의 전체 경로를 지정할 수 있습니다. 명령행에서 경로를 지정할 때는 Windows PowerShell의 IocWorker 옵션이나 Linux의 --ioc-worker 옵션을 사용합니다.
+
 PowerShell에서 따로 Worker를 실행할 때도 같은 등록 키를 사용할 수 있습니다. GUI 저장소의 최상위 폴더에서 다음 명령으로 등록하거나 변경합니다.
 
 ~~~powershell
@@ -143,9 +145,9 @@ Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합�
 .\Start-IocWorker.ps1 -CaseDir $caseDir -Watch
 ~~~
 
-Worker는 환경 변수 VIRUSTOTAL_API_KEY_FILE, VIRUSTOTAL_API_KEY, 위에서 등록한 사용자 키 순서로 사용합니다. Windows에서 키를 등록하지 않았다면 기존처럼 실행 시 가려진 입력창에서 한 번 입력할 수 있습니다. 외부 키 파일은 UTF-8 텍스트이며 암호화되지 않으므로 저장소 밖에 두어야 합니다. Dashboard API에는 키 설정이 필요하지 않습니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
+Worker는 환경 변수 VIRUSTOTAL_API_KEY_FILE, VIRUSTOTAL_API_KEY, 위에서 등록한 사용자 키 순서로 사용합니다. Windows에서 키를 등록하지 않았다면 CLI 실행 시 가려진 입력창에서 한 번 입력할 수 있습니다. 외부 키 파일은 UTF-8 텍스트이며 암호화되지 않으므로 저장소 밖에 두어야 합니다. 실행 환경에서 키를 지정하면 GUI에도 그 설정이 표시됩니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
 
-사건 폴더를 매번 지정하지 않으려면 결과 상위 폴더를 감시합니다. Worker는 완료된 분석 결과를 발견하면 지표를 선별하고 사건별 ioc.db에 VirusTotal 조회 결과를 저장합니다. 사용자 키를 등록했다면 감시 프로세스를 다시 시작해도 키 입력이 필요하지 않으며, 모든 사건이 같은 요청 한도를 사용합니다. Dashboard API는 보여줄 사건의 CaseDir을 계속 지정합니다.
+대시보드를 닫은 뒤에도 조회를 계속하려면 별도로 Worker의 결과 폴더 감시 모드를 실행합니다. Worker는 결과 상위 폴더의 바로 아래 사건을 감시하고, 조회 결과를 사건별 ioc.db에 저장합니다. 대시보드에서는 같은 IoC DB와 사건 ID를 지정하면 실행 중인 감시 Worker에 연결됩니다. 사용자 키를 등록했다면 다시 시작할 때도 키 입력이 필요하지 않으며, 같은 키를 쓰는 사건은 요청 한도를 공유합니다.
 
 ~~~powershell
 $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 경로'

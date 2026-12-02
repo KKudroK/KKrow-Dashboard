@@ -58,6 +58,9 @@ pub struct Config {
     /// Read-only IoC database populated by a separate worker.
     #[arg(long)]
     pub ioc_db: Option<PathBuf>,
+    /// Use this IoC Worker executable instead of the one shipped with Dashboard.
+    #[arg(long)]
+    pub ioc_worker: Option<PathBuf>,
     #[arg(long, default_value = "8765")]
     pub port: u16,
     /// Listen address. Keep loopback for local runs; Docker binds all container interfaces.

@@ -2,16 +2,19 @@ mod policy;
 mod store;
 mod virustotal;
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use clap::Parser;
 use ipnet::IpNet;
+use rrudrok_ioc_runtime::{CaseLock, KEY_REJECTED_EXIT_CODE};
 use rrudrok_storage::{AnalysisReader, QueryFilter};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
+    io::Read,
     path::{Path, PathBuf},
+    process::ExitCode,
     time::Duration,
 };
 use store::{RateGate, Store};
@@ -54,6 +57,9 @@ struct Args {
     /// Continue watching the queue for retries and expired cached reports.
     #[arg(long)]
     watch: bool,
+    /// Stop when the Dashboard that launched this process closes its control pipe.
+    #[arg(long, hide = true, requires_all = ["watch", "case_dir"])]
+    managed: bool,
     #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=3600))]
     scan_interval_secs: u32,
 }
@@ -106,18 +112,55 @@ fn case_label(given: Option<String>, path: &Path) -> Result<String> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
     let args = Args::parse();
-    if let Some(root) = &args.results_root {
-        return run_root(&args, root).await;
-    }
-    let auth = if args.prepare {
-        None
+    let result = if args.managed {
+        let (closed, parent) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = std::io::stdin().lock().read_exact(&mut [0]);
+            let _ = closed.send(());
+        });
+        tokio::select! {
+            result = run(&args) => result,
+            _ = parent => Ok(()),
+        }
     } else {
-        let key = rrudrok_ioc_credentials::load_key()?;
-        let fingerprint = hex::encode(Sha256::digest(key.as_bytes()));
-        Some((VirusTotal::new(&key)?, fingerprint))
+        run(&args).await
     };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("IoC Worker: {error:#}");
+            if error.is::<KeyRejected>() {
+                ExitCode::from(KEY_REJECTED_EXIT_CODE)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct KeyRejected;
+
+impl std::fmt::Display for KeyRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VirusTotal rejected the API key or its permissions")
+    }
+}
+
+impl std::error::Error for KeyRejected {}
+
+fn database_path(args: &Args, case_dir: &Path) -> PathBuf {
+    args.ioc_db
+        .clone()
+        .unwrap_or_else(|| case_dir.join("ioc.db"))
+}
+
+async fn run(args: &Args) -> Result<()> {
+    if let Some(root) = &args.results_root {
+        return run_root(args, root).await;
+    }
     let case_dir = args
         .case_dir
         .as_ref()
@@ -125,7 +168,19 @@ async fn main() -> Result<()> {
         .canonicalize()
         .context("Could not open the analysis result directory")?;
     let case_id = case_label(args.case_id.clone(), &case_dir)?;
-    let (_, mut store, eligible) = load_case(&args, &case_dir, &case_id)?;
+    let Some(_case_lock) = CaseLock::new(&database_path(args, &case_dir), &case_id)?.acquire()?
+    else {
+        println!("An IoC Worker already owns {case_id}.");
+        return Ok(());
+    };
+    let auth = if args.prepare {
+        None
+    } else {
+        let key = rrudrok_ioc_credentials::load_key()?;
+        let fingerprint = hex::encode(Sha256::digest(key.as_bytes()));
+        Some((VirusTotal::new(&key)?, fingerprint))
+    };
+    let (_, mut store, eligible) = load_case(args, &case_dir, &case_id)?;
     let Some((client, fingerprint)) = auth else {
         return Ok(());
     };
@@ -164,10 +219,7 @@ fn load_case(args: &Args, case_dir: &Path, case_id: &str) -> Result<(String, Sto
     if !has_candidates {
         eprintln!("This result format has no stored indicator candidates; waiting with no lookup targets for {case_id}.");
     }
-    let ioc_path = args
-        .ioc_db
-        .clone()
-        .unwrap_or_else(|| case_dir.join("ioc.db"));
+    let ioc_path = database_path(args, case_dir);
     let mut store = Store::open(&ioc_path, &case_id, &run_id)?;
     let excluded_domains: Vec<_> = args
         .exclude_domain
@@ -281,23 +333,44 @@ async fn run_root(args: &Args, root: &Path) -> Result<()> {
     } else {
         None
     };
-    let mut cases: HashMap<PathBuf, (String, Store)> = HashMap::new();
+    struct WatchedCase {
+        run_id: String,
+        store: Store,
+        _lock: fs::File,
+    }
+    let mut cases: HashMap<PathBuf, WatchedCase> = HashMap::new();
     let mut rotation = 0usize;
     loop {
-        for path in result_dirs(&root)? {
+        let dirs = result_dirs(&root)?;
+        cases.retain(|path, _| dirs.binary_search(path).is_ok());
+        for path in dirs {
             let Some(run_id) = ready_run_id(&path) else {
                 continue;
             };
-            if cases.get(&path).is_some_and(|(known, _)| known == &run_id) {
+            if cases.get(&path).is_some_and(|known| known.run_id == run_id) {
                 continue;
             }
             let case_id = existing_case_id(&path, &run_id)
                 .or_else(|| case_label(None, &path).ok())
                 .context("Could not identify the case")?;
-            match load_case(args, &path, &case_id) {
-                Ok((run_id, store, _)) => {
-                    cases.insert(path, (run_id, store));
+            cases.remove(&path);
+            let acquired = (|| {
+                let Some(lock) = CaseLock::new(&database_path(args, &path), &case_id)?.acquire()?
+                else {
+                    return Ok::<_, anyhow::Error>(None);
+                };
+                let (run_id, store, _) = load_case(args, &path, &case_id)?;
+                Ok(Some(WatchedCase {
+                    run_id,
+                    store,
+                    _lock: lock,
+                }))
+            })();
+            match acquired {
+                Ok(Some(case)) => {
+                    cases.insert(path, case);
                 }
+                Ok(None) => {}
                 Err(error) => eprintln!("Could not prepare {}: {error:#}", path.display()),
             }
         }
@@ -314,9 +387,9 @@ async fn run_root(args: &Args, root: &Path) -> Result<()> {
             rotation = rotation.wrapping_add(1);
         }
         for path in paths {
-            if let Some((_, store)) = cases.get_mut(&path) {
-                match process_ready(store, gate, client).await {
-                    Ok(true) => bail!("VirusTotal rejected the API key or its permissions"),
+            if let Some(case) = cases.get_mut(&path) {
+                match process_ready(&mut case.store, gate, client).await {
+                    Ok(true) => return Err(KeyRejected.into()),
                     Ok(false) => {}
                     Err(error) => eprintln!("Could not process {}: {error:#}", path.display()),
                 }
@@ -406,7 +479,7 @@ async fn process(
             status.map_or_else(|| "-".into(), |code| code.to_string())
         );
         if state == "configuration_error" {
-            bail!("VirusTotal rejected the API key or its permissions");
+            return Err(KeyRejected.into());
         }
     }
 }
