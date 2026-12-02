@@ -88,6 +88,6 @@ lookup_status는 not_started, pending, running, completed, retry_wait, rate_limi
 
 실제 Indicators 화면은 위 두 GET 응답을 5초마다 읽어 Worker가 커밋한 조회 상태와 평판을 표시한다. Worker 시작 시 조회 대상과 작업을 등록한다. 평판 데이터가 없는 경우에도 저장된 지표 후보와 원본 근거를 조회할 수 있다.
 
-Worker는 backend/ioc-worker에서 별도 빌드하고 Dashboard가 현재 사건의 Watch 프로세스를 자동 시작한다. PowerShell에서 직접 실행할 때는 Start-IocWorker.ps1을 사용한다. Dashboard API와 Worker는 backend/ioc-candidates의 후보 읽기 코드와 backend/ioc-credentials의 로컬 키 저장 코드를 공유한다. Prepare는 후보를 저장하고 종료한다. Watch는 자체 대기열을 계속 처리한다. Docker 등에서 배포할 때는 VIRUSTOTAL_API_KEY_FILE도 사용할 수 있다.
+Worker는 backend/ioc-worker에서 별도 빌드하고 Dashboard가 현재 사건의 Watch 프로세스를 자동 시작한다. PowerShell에서 직접 실행할 때는 scripts/Start-IocWorker.ps1을 사용한다. Dashboard API와 Worker는 backend/ioc-candidates의 후보 읽기 코드와 backend/ioc-credentials의 로컬 키 저장 코드를 공유한다. Prepare는 후보를 저장하고 종료한다. Watch는 자체 대기열을 계속 처리한다. Docker 등에서 배포할 때는 VIRUSTOTAL_API_KEY_FILE도 사용할 수 있다.
 
 이 계약에는 MITRE ATT&CK 조회가 없다.

@@ -1,4 +1,4 @@
-import type { ControlFlow } from '../src/live/contracts';
+import type { ControlFlow } from '../live/contracts';
 
 export type RecoveredLiteral = { kind?: string; text?: string; address?: string; pc?: string };
 export type CallRecord = { pc: string; target?: string | null; target_name?: string | null; args?: unknown[] };

@@ -11,6 +11,4 @@ output
 *.db-shm
 *.db-wal
 docs
-Start-*.ps1
-Start-*.sh
-Set-VirusTotalKey.ps1
+scripts/

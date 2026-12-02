@@ -1,17 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import type { FunctionDetail, FunctionListItem } from '../src/live/contracts';
-import { readJson, readSaved } from './api';
-import type { CallFlow } from './calls';
-import { codeSourcePath, isInvestigationClue, type CodeIndex, type IndexedFunction } from './code-index';
-import { codeEvidence, evidenceLocation, matchingOpenFiles, type AnalysisProcess, type Evidence, type EvidenceSource, type FileRecord, type Pseudocode } from './evidence';
+import type { FunctionDetail, FunctionListItem } from '../live/contracts';
+import { readJson } from './api';
+import { isInvestigationClue, type CodeIndex, type IndexedFunction } from './code-index';
+import { evidenceLocation, type Evidence, type EvidenceSource, type Pseudocode } from './evidence';
 import { failed, useRead, valueOf } from './useRead';
 
 function lineOf(source: EvidenceSource | undefined) {
   return source?.location?.line;
 }
 
-type EvidenceCard = Evidence & { function?: IndexedFunction };
+type EvidenceCard = Evidence & { function: IndexedFunction };
 type CardGroup = { first: EvidenceCard; occurrences: EvidenceCard[] };
 type OccurrencePicker = { options: EvidenceCard[]; select: (item: EvidenceCard) => void };
 const cardPageSize = 60;
@@ -42,7 +41,7 @@ function groupCards(cards: EvidenceCard[]) {
     const source = item.source;
     const call = source.call;
     const key = call?.target || call?.targetName
-      ? JSON.stringify([item.function?.id, item.title, item.value, call.target, call.targetName, source.argument?.position])
+      ? JSON.stringify([item.function.id, item.title, item.value, call.target, call.targetName, source.argument?.position])
       : item.id;
     const group = groups.get(key);
     if (group) group.occurrences.push(item);
@@ -59,41 +58,22 @@ function codePriority(item: EvidenceCard) {
   return 1;
 }
 
-function loadPseudocode(fn: FunctionListItem, signal: AbortSignal) {
-  const query = new URLSearchParams({ view: 'pseudocode', target_id: fn.target_id });
-  return readJson<FunctionDetail>('/api/v1/functions/' + encodeURIComponent(fn.id) + '?' + query, signal);
-}
-
-export default function EvidencePanels({ process, current, openFiles, index, preferredFunction, scopeStatus, query, onQuery, selected, onSelect,
-  sourceMode = 'saved', emptyLabel, onEvidenceSelect }: {
-  process: AnalysisProcess; current?: FunctionListItem; openFiles: FileRecord[];
-  index?: CodeIndex; preferredFunction: string; scopeStatus: string;
+export default function EvidencePanels({ index, preferredFunction, scopeStatus, query, onQuery, selected, onSelect, emptyLabel }: {
+  index: CodeIndex; preferredFunction: string; scopeStatus: string;
   query: string; onQuery: (value: string) => void;
   selected: string; onSelect: (value: string) => void;
-  sourceMode?: 'saved' | 'live'; emptyLabel?: string; onEvidenceSelect?: (functionId?: string) => void;
+  emptyLabel?: string;
 }) {
   const [visibleCount, setVisibleCount] = useState(cardPageSize);
-  const loadCode = useMemo(() => current ? (signal: AbortSignal) => loadPseudocode(current, signal) : undefined, [current]);
-  const codeResult = useRead(loadCode);
-  const loadCfg = useMemo(() => (signal: AbortSignal) => current && process.target_id
-    ? readJson<FunctionDetail>('/api/v1/functions/' + encodeURIComponent(current.id) + '?' + new URLSearchParams({
-      view: 'cfg', target_id: process.target_id,
-    }), signal) : Promise.resolve(undefined), [current, process.target_id]);
-  const cfgResult = useRead(loadCfg);
-  const detail = valueOf(codeResult);
-  const flow = valueOf(cfgResult);
-  const cfg: CallFlow | undefined = flow?.available && flow.view === 'cfg' ? flow.cfg : undefined;
-  const source: Pseudocode | undefined = detail?.available && detail.view === 'pseudocode' ? detail.pseudocode : undefined;
-  const extracted = useMemo(() => codeEvidence(source, cfg), [source, cfg]);
-  const functionCards: EvidenceCard[] = useMemo(() => index ? index.functions.flatMap(fn => fn.evidence
+  const functionCards: EvidenceCard[] = useMemo(() => index.functions.flatMap(fn => fn.evidence
     .filter(isInvestigationClue)
     .map(item => ({ ...item, id: fn.id + ':' + item.id, function: fn }))).sort((a, b) =>
       Number(b.function.id === preferredFunction) - Number(a.function.id === preferredFunction)
-      || codePriority(b) - codePriority(a)) : extracted, [index, preferredFunction, extracted]);
+      || codePriority(b) - codePriority(a)), [index, preferredFunction]);
   const all = useMemo(() => groupCards(functionCards), [functionCards]);
   const search = query.trim().toLowerCase();
   const matchesSearch = (item: EvidenceCard) => !search ||
-    [cardTitle(item), item.title, item.value, evidenceLocation(item.source), item.function?.name,
+    [cardTitle(item), item.title, item.value, evidenceLocation(item.source), item.function.name,
       item.source.call?.targetName, item.source.call?.target,
       item.source.argument?.reference?.address, item.source.argument?.reference?.recoveredText,
     ].some(text => text?.toLowerCase().includes(search));
@@ -101,30 +81,20 @@ export default function EvidencePanels({ process, current, openFiles, index, pre
   const selectedGroup = filtered.find(group => group.occurrences.some(item => item.id === selected && matchesSearch(item)));
   const activeGroup = selectedGroup ?? filtered[0];
   const active = selectedGroup?.occurrences.find(item => item.id === selected) ?? activeGroup?.occurrences.find(matchesSearch);
-  const matchedOpenFiles = active ? matchingOpenFiles(active, openFiles) : [];
-  const selectCard = (item: EvidenceCard) => {
-    onSelect(item.id);
-    onEvidenceSelect?.(item.function?.id ?? current?.id);
-  };
+  const selectCard = (item: EvidenceCard) => onSelect(item.id);
   const occurrencePicker = activeGroup && activeGroup.occurrences.length > 1
     ? { options: activeGroup.occurrences, select: selectCard } : undefined;
-  const functionCount = index ? new Set(functionCards.map(item => item.function?.id)).size : 0;
-  const codeStatus = failed(codeResult) ? '함수 원문 조회 실패'
-    : current && !codeResult ? '함수 원문 조회 중' : current && !source ? '저장된 함수 원문 없음' : '';
-  const callStatus = failed(cfgResult) ? '호출 기록 조회 실패' : current && !cfgResult ? '호출 기록 조회 중'
-    : current && !cfg?.calls?.length ? '저장된 호출 기록 없음' : '';
+  const functionCount = new Set(functionCards.map(item => item.function.id)).size;
 
   return <>
     <section className="ci-panel ci-findings" aria-label="증거 목록">
       <div className="ci-findings-head">
         <div className="ci-findings-title">
-          <h2>{sourceMode === 'live' ? '단서 목록' : '조사 단서'}</h2>
+          <h2>단서 목록</h2>
           <span aria-live="polite">{search ? `검색 ${filtered.length}건 / 전체 ${all.length}건` : `${all.length}건`}</span>
         </div>
         <p className="ci-findings-scope">{functionCount > 0 ? `함수 ${functionCount}개의 복원 코드에서 발견` : '복원 코드 기준'}</p>
-        {(scopeStatus || codeStatus || callStatus) && <p className="ci-read-status" role="status">
-          {[scopeStatus, codeStatus, callStatus].filter(Boolean).join(' / ')}
-        </p>}
+        {scopeStatus && <p className="ci-read-status" role="status">{scopeStatus}</p>}
         <label className="ci-search-field">
           <Search size={16} aria-hidden="true"/>
           <input type="search" aria-label="증거 검색" placeholder="값, 함수 이름, 주소 검색" value={query}
@@ -138,13 +108,12 @@ export default function EvidencePanels({ process, current, openFiles, index, pre
           const line = lineOf(item.source);
           const location = group.occurrences.length > 1 ? group.occurrences.length + '곳'
             : line ? line + '행' : evidenceLocation(item.source);
-          const functionName = item.function?.name ?? current?.name;
+          const functionName = item.function.name;
           return <button type="button" key={group.first.id} onClick={() => selectCard(item)} aria-pressed={currentGroup}
             className={'ci-finding-card' + (currentGroup ? ' active' : '')}>
             <span className="ci-finding-top"><strong>{cardTitle(item)}</strong><span>{location}</span></span>
             <span className="ci-finding-value">{item.value}</span>
             {functionName && <span className="ci-finding-note">{functionName}</span>}
-            {matchingOpenFiles(item, openFiles).length > 0 && <span className="ci-open-file-badge">덤프에서 열려 있었음</span>}
           </button>;
         })}
         {filtered.length > visibleCount && <button type="button" className="ci-findings-more"
@@ -152,39 +121,32 @@ export default function EvidencePanels({ process, current, openFiles, index, pre
         {!filtered.length && <p className="ci-muted-pad">{all.length ? '검색 조건에 맞는 단서가 없습니다.' : emptyLabel || '현재 표시할 단서가 없습니다.'}</p>}
       </div>
     </section>
-    {active?.function ? <IndexedDetail key={active.function.id} fn={active.function} active={active}
-      occurrences={occurrencePicker} matchedOpenFiles={matchedOpenFiles} sourceMode={sourceMode}/>
-      : <EvidenceDetail key={source?.code ? current?.id : 'no-code'} current={current}
-        source={source} active={active} extracted={extracted}
-        codeStatus={codeStatus || (all.length && !filtered.length ? '검색 조건에 맞는 단서가 없습니다.' : '')}
-        occurrences={occurrencePicker} matchedOpenFiles={matchedOpenFiles}/>}
+    {active ? <IndexedDetail key={active.function.id} fn={active.function} active={active} occurrences={occurrencePicker}/>
+      : <EvidenceDetail key="no-code" extracted={[]}
+        codeStatus={all.length && !filtered.length ? '검색 조건에 맞는 단서가 없습니다.' : ''}/>}
   </>;
 }
 
-function IndexedDetail({ fn, active, occurrences, matchedOpenFiles, sourceMode }: {
-  fn: IndexedFunction; active: Evidence; occurrences?: OccurrencePicker; matchedOpenFiles: FileRecord[];
-  sourceMode: 'saved' | 'live';
+function IndexedDetail({ fn, active, occurrences }: {
+  fn: IndexedFunction; active: Evidence; occurrences?: OccurrencePicker;
 }) {
   const load = useMemo(() => {
     if (fn.source) return;
-    const readSource = async (signal: AbortSignal) => {
-      const detail = await loadPseudocode(fn, signal);
+    return async (signal: AbortSignal) => {
+      const query = new URLSearchParams({ view: 'pseudocode', target_id: fn.target_id });
+      const detail = await readJson<FunctionDetail>('/api/v1/functions/' + encodeURIComponent(fn.id) + '?' + query, signal);
       return detail.available && detail.view === 'pseudocode' ? detail.pseudocode : undefined;
     };
-    if (sourceMode === 'live') return readSource;
-    return (signal: AbortSignal) => readSaved<Pseudocode | undefined>('/' + codeSourcePath(fn.id), signal, readSource);
-  }, [fn, sourceMode]);
+  }, [fn]);
   const result = useRead(load);
   const source = fn.source ?? valueOf(result);
   return <EvidenceDetail current={fn} active={active} source={source} extracted={fn.evidence} occurrences={occurrences}
-    matchedOpenFiles={matchedOpenFiles}
     codeStatus={source ? '' : failed(result) ? '함수 원문 조회 실패' : !result ? '함수 원문 조회 중' : '저장된 함수 원문 없음'}/>;
 }
 
-function EvidenceDetail({ current, source, active, extracted, codeStatus, occurrences, matchedOpenFiles }: {
+function EvidenceDetail({ current, source, active, extracted, codeStatus, occurrences }: {
   current?: FunctionListItem; source?: Pseudocode; active?: Evidence; extracted: Evidence[]; codeStatus: string;
   occurrences?: OccurrencePicker;
-  matchedOpenFiles: FileRecord[];
 }) {
   const [showAll, setShowAll] = useState(false);
   const codeArea = useRef<HTMLDivElement>(null);
@@ -218,12 +180,6 @@ function EvidenceDetail({ current, source, active, extracted, codeStatus, occurr
       </div>}
     </div>
     {callEvidence && <CallDetails source={callEvidence}/>}
-    {matchedOpenFiles.length > 0 && <details className="ci-record ci-call-record">
-      <summary><span>덤프에서 열려 있었음</span><span className="ci-call-more">파일 기록</span></summary>
-      <dl>{matchedOpenFiles.map(record => <React.Fragment key={record.database + ':' + record.id}>
-        <dt>FD {record.fd}</dt><dd>{record.database} / 레코드 {record.id}</dd>
-      </React.Fragment>)}</dl>
-    </details>}
     {occurrences && <div className="ci-occurrences" role="group" aria-label="발견 위치">
       <span>발견 위치</span>
       {occurrences.options.map(item => {

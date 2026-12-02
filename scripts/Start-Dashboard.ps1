@@ -11,7 +11,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $resultDir = (Resolve-Path -LiteralPath $CaseDir).Path
 $iocPath = if ($IocDb) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($IocDb) }
-$buildDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'kkudrok_GUI-build'
+$repoDir = Split-Path -Parent $PSScriptRoot
+$buildDir = Join-Path (Split-Path -Parent $repoDir) 'kkudrok_GUI-build'
 $guiDir = Join-Path $buildDir 'dist'
 $dashboardExe = Join-Path $buildDir 'rust/debug/rrudrok-dashboard.exe'
 $dashboardArgs = @('--case-dir', $resultDir, '--gui-dir', $guiDir, '--port', $Port)
@@ -23,7 +24,7 @@ foreach ($link in $PreloadCfg) { $dashboardArgs += @('--preload-cfg', $link) }
 
 $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
 $cargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue
-Push-Location -LiteralPath $PSScriptRoot
+Push-Location -LiteralPath $repoDir
 try {
     if ($node -and $cargo) {
         if (!(Test-Path -LiteralPath 'node_modules/vite/bin/vite.js') -or

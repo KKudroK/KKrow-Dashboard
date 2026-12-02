@@ -125,4 +125,4 @@ Dashboard API와 IoC Worker는 별도 패키지로 빌드한다. 두 패키지�
 
 ## 실행과 구현 범위
 
-Start-Dashboard.ps1에 결과 폴더를 전달하면 기본 주소 http://127.0.0.1:8765/에서 정적 GUI와 Dashboard API를 함께 제공한다. Node.js와 Cargo가 PATH에 있으면 GUI, Dashboard, IoC Worker를 소스에서 빌드하고, 둘 중 하나가 없으면 기존 빌드 파일로 시작한다. 키 등록 경로를 제외한 POST 요청은 405를 반환한다. 이전 버전 결과에도 Workload, CFG, Network가 저장된 범위에서 표시된다. 조회 가능한 지표 후보와 평판은 각 저장소의 가용 상태를 따른다.
+scripts/Start-Dashboard.ps1에 결과 폴더를 전달하면 기본 주소 http://127.0.0.1:8765/에서 정적 GUI와 Dashboard API를 함께 제공한다. Node.js와 Cargo가 PATH에 있으면 GUI, Dashboard, IoC Worker를 소스에서 빌드하고, 둘 중 하나가 없으면 기존 빌드 파일로 시작한다. 키 등록 경로를 제외한 POST 요청은 405를 반환한다. 이전 버전 결과에도 Workload, CFG, Network가 저장된 범위에서 표시된다. 조회 가능한 지표 후보와 평판은 각 저장소의 가용 상태를 따른다.

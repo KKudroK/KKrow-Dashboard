@@ -2,15 +2,15 @@
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-  printf 'Usage: bash Start-Dashboard.sh CASE_DIR [dashboard options]\n' >&2
+  printf 'Usage: bash scripts/Start-Dashboard.sh CASE_DIR [dashboard options]\n' >&2
   exit 2
 fi
 
 case_dir=$(cd -- "$1" && pwd)
 shift
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-build_dir=$(cd -- "$script_dir/.." && pwd)/kkudrok_GUI-build
-cd -- "$script_dir"
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+build_dir=$(cd -- "$repo_dir/.." && pwd)/kkudrok_GUI-build
+cd -- "$repo_dir"
 
 if [[ ! -d node_modules ]]; then
   printf 'Run pnpm install --frozen-lockfile before starting the dashboard.\n' >&2

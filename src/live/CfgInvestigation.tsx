@@ -1,17 +1,17 @@
 import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import EvidencePanels from '../../investigation-preview/EvidencePanels';
-import { groupProcesses, hasCode, ProcessPicker } from '../../investigation-preview/ProcessPicker';
-import { readJson } from '../../investigation-preview/api';
-import type { CallFlow } from '../../investigation-preview/calls';
-import { isInvestigationClue, type ClueAvailability, type CodeIndex } from '../../investigation-preview/code-index';
-import { codeEvidence, type Pseudocode } from '../../investigation-preview/evidence';
+import EvidencePanels from '../investigation/EvidencePanels';
+import { groupProcesses, hasCode, ProcessPicker } from '../investigation/ProcessPicker';
+import { readJson } from '../investigation/api';
+import type { CallFlow } from '../investigation/calls';
+import { isInvestigationClue, type ClueAvailability, type CodeIndex } from '../investigation/code-index';
+import { codeEvidence, type Pseudocode } from '../investigation/evidence';
 import { Empty, Title, go, href } from '../ui';
 import { QueryState, useApi, type LiveScreenProps } from './api';
 import { InvestigationSkeleton } from './Skeleton';
 import type { CaseRef, FunctionListItem, Page, Process } from './contracts';
 import '../investigation/style.css';
-import '../../investigation-preview/style.css';
+import '../investigation/panels.css';
 import './CfgInvestigation.css';
 
 type InvestigationUnit = FunctionListItem & {
@@ -149,8 +149,8 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
       <button type="button" className="btn" onClick={retry}>다시 불러오기</button>
     </div>}
     <div className="ci-workspace">
-      <EvidencePanels process={process} openFiles={[]} index={index} preferredFunction={preferredFunction}
-        sourceMode="live" scopeStatus={status} emptyLabel={scanning ? '이 프로세스의 조사 단서를 찾는 중입니다.' : undefined}
+      <EvidencePanels index={index} preferredFunction={preferredFunction}
+        scopeStatus={status} emptyLabel={scanning ? '이 프로세스의 조사 단서를 찾는 중입니다.' : undefined}
         query={query} onQuery={setQuery} selected={selected} onSelect={setSelected}/>
     </div>
   </>;

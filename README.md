@@ -28,7 +28,7 @@ GUI 저장소의 최상위 폴더에서 실행합니다. CaseDir에는 러드럭
 ~~~powershell
 pnpm install --frozen-lockfile
 $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
-.\Start-Dashboard.ps1 -CaseDir $caseDir
+.\scripts\Start-Dashboard.ps1 -CaseDir $caseDir
 ~~~
 
 서버가 기본 화면 데이터를 준비하고 주소를 출력하면 브라우저에서 엽니다. 기본 포트는 8765입니다. -CaseId로 화면에 표시할 사건 이름을, -Port로 포트 번호를, -ClusterCidr로 클러스터의 주소 범위를 지정할 수 있습니다. [기본 대시보드 주소](http://127.0.0.1:8765/)
@@ -69,7 +69,7 @@ Linux에서는 Node.js, pnpm, Rust와 rrudrok 저장소 접근 권한을 준비�
 
 ~~~bash
 pnpm install --frozen-lockfile
-bash ./Start-Dashboard.sh /path/to/analysis --port 8765
+bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
 ~~~
 
 ## 화면별 사용법
@@ -129,20 +129,20 @@ $caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
 PowerShell에서 따로 Worker를 실행할 때도 같은 등록 키를 사용할 수 있습니다. GUI 저장소의 최상위 폴더에서 다음 명령으로 등록하거나 변경합니다.
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Set-VirusTotalKey.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Set-VirusTotalKey.ps1
 ~~~
 
 별도 PowerShell에서 Worker를 직접 실행할 때는 Dashboard API와 같은 결과 폴더를 지정합니다. 별도 평판 DB를 사용한다면 두 실행 스크립트에 동일한 -IocDb 경로를 전달합니다. 기본 위치는 결과 폴더의 ioc.db입니다. -CaseId를 사용 중이면 Worker에도 같은 값을 전달합니다.
 
 ~~~powershell
 $caseDir = Read-Host 'Dashboard에서 사용한 분석 결과 폴더 경로'
-.\Start-IocWorker.ps1 -CaseDir $caseDir -Prepare
+.\scripts\Start-IocWorker.ps1 -CaseDir $caseDir -Prepare
 ~~~
 
 Prepare는 외부 조회 없이 ioc.db에 후보와 대상 여부를 저장합니다. 실제 조회를 시작하려면 Prepare를 Watch로 바꿉니다. API 키는 [VirusTotal 계정에서 발급](https://www.virustotal.com/gui/my-apikey)받습니다.
 
 ~~~powershell
-.\Start-IocWorker.ps1 -CaseDir $caseDir -Watch
+.\scripts\Start-IocWorker.ps1 -CaseDir $caseDir -Watch
 ~~~
 
 Worker는 환경 변수 VIRUSTOTAL_API_KEY_FILE, VIRUSTOTAL_API_KEY, 위에서 등록한 사용자 키 순서로 사용합니다. Windows에서 키를 등록하지 않았다면 CLI 실행 시 가려진 입력창에서 한 번 입력할 수 있습니다. 외부 키 파일은 UTF-8 텍스트이며 암호화되지 않으므로 저장소 밖에 두어야 합니다. 실행 환경에서 키를 지정하면 GUI에도 그 설정이 표시됩니다. Indicators가 열린 동안 목록과 상세는 5초 간격으로 저장된 상태를 읽습니다.
@@ -151,7 +151,7 @@ Worker는 환경 변수 VIRUSTOTAL_API_KEY_FILE, VIRUSTOTAL_API_KEY, 위에서 �
 
 ~~~powershell
 $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 경로'
-.\Start-IocWorker.ps1 -ResultsRoot $resultsRoot -Watch
+.\scripts\Start-IocWorker.ps1 -ResultsRoot $resultsRoot -Watch
 ~~~
 
 외부 조회 없이 발견 대상만 준비하려면 Watch 대신 Prepare를 사용합니다. 새 분석 결과를 자동 처리하려면 Watch 프로세스를 실행해 둡니다.
@@ -165,6 +165,7 @@ $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 �
 | src/main.tsx | React 진입점, 공통 메뉴, 화면 선택 |
 | src/live | 실데이터 화면과 GET 요청 처리 |
 | src/live/contracts.ts | 애플리케이션이 사용하는 Dashboard API 응답 타입 |
+| src/investigation | CFG 조사 단서의 추출, 검색, 함수 원문 표시 |
 | backend/dashboard-api | 러드럭 결과와 IoC 캐시를 읽는 GET 전용 Dashboard API |
 | backend/ioc-worker | 선택 실행하는 평판 조회 Worker와 캐시 쓰기 |
 | backend/ioc-candidates | Dashboard API와 Worker가 공유하는 지표 후보 읽기 |
@@ -177,6 +178,7 @@ $resultsRoot = Read-Host '러드럭 분석 결과를 모아 둔 상위 폴더 �
 | src/Indicators.tsx | 지표 탐색, 예시 조회 대기열 |
 | src/Shell.css, src/assets/shell | 공통 사이드바와 헤더 스타일, Figma 원본 로고 및 메뉴 아이콘 |
 | src/style.css | 화면 배치, 그래프 색상, 반응형 스타일 |
+| scripts | Windows 및 Linux 대시보드 실행과 Windows IoC Worker 관리 |
 
 ## API 계약
 

@@ -5,6 +5,5 @@ export default defineConfig({
   build: {
     outDir: '../kkudrok_GUI-build/dist',
     emptyOutDir: true,
-    rollupOptions: { input: { dashboard: 'index.html', investigation: 'cfg-investigation.html' } },
   },
 });
