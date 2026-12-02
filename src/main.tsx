@@ -17,11 +17,11 @@ import './Shell.css';
 import './live/live.css';
 
 const screens = [
-  { id: 'provenance', name: 'Provenance Graph', shortName: 'Provenance', Icon: GitFork, live: LiveProvenance },
-  { id: 'workload', name: 'Workload Relation', shortName: 'Workload', Icon: Boxes, live: LiveWorkload },
-  { id: 'cfg', name: 'CFG', shortName: 'CFG', Icon: Workflow, live: LiveCfg },
-  { id: 'network', name: 'Network', shortName: 'Network', Icon: Activity, live: LiveNetwork },
-  { id: 'indicators', name: 'Indicators', shortName: 'Indicators', Icon: ShieldCheck, live: LiveIndicators },
+  { id: 'provenance', name: 'Provenance Graph', shortName: '행위 연결', koName: '행위 연결', Icon: GitFork, live: LiveProvenance },
+  { id: 'workload', name: 'Workload Relation', shortName: '워크로드', koName: '워크로드', Icon: Boxes, live: LiveWorkload },
+  { id: 'cfg', name: 'CFG', shortName: '코드 흐름', koName: '코드 흐름', Icon: Workflow, live: LiveCfg },
+  { id: 'network', name: 'Network', shortName: '네트워크', koName: '네트워크', Icon: Activity, live: LiveNetwork },
+  { id: 'indicators', name: 'Indicators', shortName: '위협 지표', koName: '위협 지표', Icon: ShieldCheck, live: LiveIndicators },
 ];
 
 type Screen = (typeof screens)[number];
@@ -30,22 +30,25 @@ type LiveRoute = { key: string; screen: Screen; params: UrlParams };
 function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSummary }) {
   return (
     <aside className="sidebar">
-      <a className="brand" href={href('provenance')} aria-label="KKudroK Home">
+      <a className="brand" href={href('provenance')} aria-label="KKudroK 홈">
         <img src={logo} alt="" width="28" height="28" />
         <strong>KKudroK</strong>
       </a>
-      <nav className="main-nav" aria-label="Main navigation">
-        {screens.map(({ id, name, Icon }) => (
+      <nav className="main-nav" aria-label="주 메뉴">
+        {screens.map(({ id, name, koName, Icon }) => (
           <a
             key={id}
             className="nav-item"
             href={href(id)}
             aria-current={id === current ? 'page' : undefined}
             aria-label={name}
-            title={name}
+            title={`${name} · ${koName}`}
           >
             <Icon size={18} aria-hidden="true" />
-            <span>{name}</span>
+            <span className="nav-item-text">
+              <span className="nav-item-primary">{name}</span>
+              <span className="nav-item-sub">{koName}</span>
+            </span>
           </a>
         ))}
       </nav>
@@ -53,7 +56,7 @@ function Sidebar({ current, activeCase }: { current: string; activeCase?: CaseSu
         <div className="sidebar-meta" aria-label="분석 DB 정보">
           <span className="sidebar-meta-title">Schema v{activeCase.schema_version}</span>
           <span className="sidebar-meta-sub">
-            {activeCase.nodes.length} {activeCase.nodes.length === 1 ? 'Node' : 'Nodes'} · Read-Only
+            노드 {activeCase.nodes.length}개 · 읽기 전용
           </span>
         </div>
       )}
@@ -105,12 +108,12 @@ function DashboardShell({
           document.getElementById('main')?.focus();
         }}
       >
-        Skip to content
+        본문으로 건너뛰기
       </a>
       <Sidebar current={current} activeCase={activeCase} />
       <div className="workspace">
         <header className="topbar">
-          <a className="topbar-brand-mobile" href={href('provenance')} aria-label="KKudroK Home">
+          <a className="topbar-brand-mobile" href={href('provenance')} aria-label="KKudroK 홈">
             <img src={logo} alt="" width="24" height="24" />
             <span>KKudroK</span>
           </a>
@@ -120,6 +123,11 @@ function DashboardShell({
             <span className="case-id" title={caseId}>{caseId}</span>
           </div>
           <div className="topbar-actions">
+            {activeCase && (
+              <span className="topbar-case-pill" aria-label="분석 범위">
+                노드 {activeCase.nodes.length}개 · 읽기 전용
+              </span>
+            )}
             <ThemeToggle />
           </div>
           {transitioning && <div className="route-progress" role="progressbar" aria-label="화면 불러오는 중" />}
@@ -174,7 +182,7 @@ function Dashboard() {
   const screen = screens.find(screen => screen.id === page) || screens[0];
   if (active.error) {
     return (
-      <DashboardShell current={screen.id} caseId="Local analysis">
+      <DashboardShell current={screen.id} caseId="로컬 분석">
         <QueryState query={active}>{() => null}</QueryState>
       </DashboardShell>
     );

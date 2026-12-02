@@ -111,7 +111,7 @@
   gap: 8px;
   margin: 0 0 10px;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--fg-secondary);
 }
 
@@ -167,8 +167,8 @@
   gap: 12px;
 }
 
-.network-pod-columns { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 64px; }
-.network-peer-columns { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.9fr) 72px; }
+.network-pod-columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) 64px; }
+.network-peer-columns { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(52px, 0.65fr) 70px; }
 
 .network-list-heading {
   min-height: 38px;
@@ -201,7 +201,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--fg);
 }
@@ -325,7 +325,7 @@
 .network-session-preview > pre { border: 1px solid var(--border); border-radius: var(--radius-card); }
 
 .network-detail .facts { margin: 10px 0 18px; }
-.network-detail .facts div { grid-template-columns: minmax(92px, 34%) minmax(0, 1fr); min-height: 42px; }
+.network-detail .facts div { grid-template-columns: minmax(112px, 38%) minmax(0, 1fr); min-height: 42px; }
 .network-detail .facts dt,
 .network-detail .facts dd { font-size: 12.5px; }
 
@@ -356,7 +356,7 @@
   background: var(--blue-soft);
   border-color: transparent;
   color: var(--blue-fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .network-mini-bars {
@@ -375,23 +375,24 @@
   font-size: 12px;
 }
 .network-mini-bars span { color: var(--fg-secondary); font-weight: 500; }
-.network-mini-bars b { font-weight: 650; color: var(--fg); text-align: right; }
+.network-mini-bars b { font-weight: 600; color: var(--fg); text-align: right; }
 .network-mini-bars .bar { height: 7px; }
 
 /* Toss Clean Flat Data Table */
 .network-record-table {
-  min-width: 425px;
+  min-width: 0;
+  width: 100%;
   border-collapse: collapse;
 }
 
 .network-record-table th {
-  padding: 10px 12px;
+  padding: 10px;
   border-bottom: 1px solid var(--subtle);
   background: var(--panel);
 }
 
 .network-record-table td {
-  padding: 12px;
+  padding: 11px 10px;
   border-bottom: 1px solid var(--subtle);
   background: transparent;
   font-size: 12.5px;

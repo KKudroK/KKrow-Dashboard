@@ -244,7 +244,7 @@ function ProcessDetails({ process: p }: { process: Process }) {
       )}
       <div className="bottom-actions memory-actions" role="group" aria-label="프로세스 관련 화면">
         <a className="btn primary" href={href('workload', { process_id: p.id, evidence: 'resources' })}>메모리 근거 보기</a>
-        <a className="btn" href={href('network', { process_id: p.id })}>Network 열기</a>
+        <a className="btn" href={href('network', { process_id: p.id })}>네트워크 보기</a>
         <a className="btn" href={href('provenance', { node: p.node_id, process_id: p.id })}>행위 그래프 보기</a>
         {p.target_id && (p.cfg_units ?? 0) > 0 && (
           <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>함수 흐름 보기</a>
@@ -307,7 +307,7 @@ function WorkloadExplorer({ params, activeCase, onPrepared }: LiveScreenProps) {
     <div className="workload-screen live-screen">
       <Title end={
         <a className="btn primary" href={href('provenance', { node: params.node })}>
-          <GitFork size={15} aria-hidden="true" />Provenance Graph
+          <GitFork size={15} aria-hidden="true" />행위 그래프
         </a>
       }>
         Workload Relation

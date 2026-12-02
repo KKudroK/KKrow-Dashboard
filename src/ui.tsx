@@ -58,7 +58,7 @@ export function Metrics({ items }: { items: readonly Metric[] }) {
             {color && <i className={`dot ${color}`} aria-hidden="true" />}
             {label}
           </span>
-          <strong className={color ? 'metric-value' : 'metric-value'}>{value}</strong>
+          <strong className="metric-value">{value}</strong>
         </div>
       ))}
     </div>

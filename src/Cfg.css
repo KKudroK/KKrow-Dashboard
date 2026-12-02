@@ -28,11 +28,10 @@
 .cfg-canvas-scroll:focus-visible { outline-offset: -2px; }
 
 .cfg-canvas {
-  height: 100%;
-  min-width: 570px;
-  min-height: 560px;
+  min-height: 520px;
+  margin: 0 auto;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .cfg-edges {
@@ -191,7 +190,6 @@
 
 .live-cfg-flow { flex: 1; display: flex; min-width: 0; min-height: 480px; }
 .live-cfg-graph { max-height: clamp(440px, calc(var(--layout-dynamic-height) - 240px), 800px); overflow: auto; }
-.live-cfg-graph .cfg-canvas { min-width: 660px; }
 .live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
 
 .live-cfg-graph .cfg-branch-label {
@@ -223,6 +221,28 @@
 .live-cfg-picker summary::-webkit-details-marker { display: none; }
 .live-cfg-picker[open] summary { border-color: var(--blue); }
 
+.cfg-flow-panel .panel-head {
+  flex-wrap: nowrap;
+  gap: 10px 12px;
+}
+.cfg-flow-panel .panel-head-title {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.cfg-flow-panel .panel-head-title h2 {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cfg-flow-panel .panel-head-title .panel-meta-pill {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
 .cfg-flow-panel:has(.live-cfg-picker) .panel-head { position: relative; z-index: 2; }
 .cfg-flow-panel:has(.live-cfg-picker[open]) { overflow: visible; z-index: 4; }
 
@@ -239,11 +259,20 @@
   gap: 10px;
 }
 
-.live-cfg-options .live-filter { justify-content: space-between; }
-.live-cfg-options .live-filter select { min-width: 0; flex: 0 1 76%; max-width: 76%; }
+.live-cfg-options .live-filter-control { justify-content: space-between; }
+.live-cfg-options .live-filter-menu { min-width: 0; flex: 0 1 76%; max-width: 76%; }
+.live-cfg-options .live-filter-trigger { width: 100%; justify-content: space-between; }
+.live-cfg-options .live-filter-trigger span { max-width: none; flex: 1; text-align: left; }
 .live-cfg-options .pager { min-height: 36px; padding: 6px 0 0; }
 
 @media (max-width: 820px) {
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }
   .live-cfg-flow { min-height: 420px; }
+}
+
+@media (max-width: 640px) {
+  .cfg-flow-panel .panel-head,
+  .cfg-flow-panel .panel-head-title {
+    flex-wrap: wrap;
+  }
 }

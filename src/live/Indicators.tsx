@@ -24,6 +24,25 @@ function shortValue(item: Pick<Indicator, 'kind' | 'value'>) {
   return item.kind === 'sha256' && item.value.length > 20 ? item.value.slice(0, 8) + '…' + item.value.slice(-8) : item.value;
 }
 
+function breakableValue(item: Pick<Indicator, 'kind' | 'value'>, compact = false): React.ReactNode {
+  if (item.kind === 'sha256') {
+    if (compact) return shortValue(item);
+    return <>{item.value.slice(0, 32)}<wbr/>{item.value.slice(32)}</>;
+  }
+  const text = compact ? shortValue(item) : item.value;
+  if (item.kind === 'domain' && text.includes('.')) {
+    const parts = text.split('.');
+    return parts.map((part, idx) => (
+      <React.Fragment key={idx}>
+        {part}
+        {idx < parts.length - 1 && <>.</>}
+        {idx < parts.length - 1 && <wbr/>}
+      </React.Fragment>
+    ));
+  }
+  return text;
+}
+
 function utc(value?: string | null) {
   if (!value) return '—';
   if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return value;
@@ -60,7 +79,7 @@ function Findings({ item, link, preview = false }: { item: IndicatorDetail; link
   const records = preview ? item.evidence.slice(0, 4) : item.evidence;
   const className = preview ? 'indicators-findings' : 'ioc-finding-list live-ioc-finding-list';
   return <div className={className}>
-    {preview && <h3>발견 위치</h3>}
+    {preview && <h3>관측 위치</h3>}
     {records.map(record => {
       const title = record.file_path || record.pod_uid || record.node_name || '관측 근거';
       const meta = [record.kind, record.node_name, record.host_pid == null ? null : 'PID ' + record.host_pid]
@@ -75,8 +94,8 @@ function Findings({ item, link, preview = false }: { item: IndicatorDetail; link
       return to ? <a className={preview ? 'indicators-finding' : undefined} key={record.id} href={to}>{content}</a>
         : <div className={preview ? 'indicators-finding live-finding-card' : 'live-finding-card'} key={record.id}>{content}</div>;
     })}
-    {!records.length && <Empty>저장된 발견 위치가 없습니다.</Empty>}
-    {item.evidence_count > records.length && <small>발견 위치 {records.length}개 / 전체 {item.evidence_count}개</small>}
+    {!records.length && <Empty>저장된 관측 위치가 없습니다.</Empty>}
+    {item.evidence_count > records.length && <small>관측 위치 {records.length}개 / 전체 {item.evidence_count}개</small>}
   </div>;
 }
 
@@ -84,9 +103,9 @@ function SelectedIndicator({ item, link }: { item: IndicatorDetail; link: Link }
   const score = reputation(item);
   return <div className="indicators-preview">
     <div className="indicators-preview-title">
-      <small>{kindLabel(item.kind)} / 관측 근거 {item.evidence_count}개</small>
+      <small>{kindLabel(item.kind)} / 관측 근거 {item.evidence_count.toLocaleString('ko-KR')}개</small>
       <p className={'mono' + (item.kind === 'sha256' ? ' indicators-hash' : '')}>
-        {item.kind === 'sha256' ? <>{item.value.slice(0, 32)}<wbr/>{item.value.slice(32)}</> : item.value}
+        {breakableValue(item)}
       </p>
     </div>
     <div className="indicators-score">
@@ -117,9 +136,9 @@ function DetailPage({ item, link, back }: { item: IndicatorDetail; link: Link; b
         <div className="ioc-report-times"><TimeFacts item={item}/></div>
       </section>
       <div className="ioc-details-side">
-        <section className="panel"><PanelHead title="발견 위치"/><Findings item={item} link={link}/></section>
+        <section className="panel"><PanelHead title="관측 위치"/><Findings item={item} link={link}/></section>
         <section className="panel">
-          <PanelHead title="아티팩트 속성"/>
+          <PanelHead title="지표 속성"/>
           <div className="ioc-attributes"><Facts items={[
             ['유형', kindLabel(item.kind)], ['지표 값', item.value], ['관측 근거', item.evidence_count],
             ['확인된 워크로드', shown(item.workload_count)], ['조회 상태', statuses[item.status]]
@@ -228,10 +247,10 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
 
   if (activity) {
     return <div className="indicators-screen live-screen">
-      <Title end={<a className="btn" href={overview}>Indicators로 돌아가기</a>}>조회 현황</Title>
+      <Title end={<a className="btn" href={overview}>목록으로 돌아가기</a>}>조회 현황</Title>
       <Metrics items={[
-        ['자동 조회 대상', shown(summary?.jobs?.targets)], ['보고서 수신', shown(summary?.jobs?.found)],
-        ['보고서 없음', shown(summary?.jobs?.no_report)], ['조회 대기', shown(summary?.jobs?.waiting)]
+        ['자동 조회 대상', shown(summary?.jobs?.targets)], ['VT 보고서 있음', shown(summary?.jobs?.found)],
+        ['VT 보고서 없음', shown(summary?.jobs?.no_report)], ['조회 대기', shown(summary?.jobs?.waiting)]
       ]}/>
       <div className="indicators-grid indicators-queue-grid">
         <section className="panel">
@@ -270,14 +289,14 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
       </div>
     </section> : <>
     <Metrics items={[
-      ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
+      ['전체 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
       ['자동 조회 대상', shown(summary?.jobs?.targets)],
       ['조회 완료', summary?.jobs ? summary.jobs.completed + ' / ' + summary.jobs.targets : '—'],
       ['악성 판정', shown(summary?.malicious), (summary?.malicious ?? 0) > 0 ? 'danger' : undefined]
     ]}/>
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
-        <PanelHead title="관측 지표" sub="외부 악성·의심 IP 기준" end={<span className="panel-meta-pill">{list.data ? list.data.total + '개' : ''}</span>}/>
+        <PanelHead title="위협 지표 목록" sub="외부 악성·의심 IP 기준" end={<span className="panel-meta-pill">{list.data ? list.data.total.toLocaleString('ko-KR') + '개' : ''}</span>}/>
         <div className="indicators-active-filters">{filters}</div>
         <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
@@ -288,11 +307,11 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
             return <a className="indicators-row indicators-select" key={row.id} aria-current={row.id === id ? 'true' : undefined}
               href={link({ indicator_id: row.id })}>
               <small className="mono">{kindLabel(row.kind)}</small>
-              <span><b className="mono" title={row.value}>{shortValue(row)}</b><small>관측 근거 {row.evidence_count}개</small></span>
+              <span><b className="mono" title={row.value}>{breakableValue(row, true)}</b><small>관측 근거 {row.evidence_count.toLocaleString('ko-KR')}개</small></span>
               <span className="indicators-row-status">
                 {(row.stats?.malicious ?? 0) > 0 && <i className="dot amber" aria-hidden="true"/>}{score.text}
               </span>
-              <span className="mono">{workloadAvailable ? shown(row.workload_count) : row.evidence_count}</span>
+              <span className="mono">{workloadAvailable ? shown(row.workload_count) : row.evidence_count.toLocaleString('ko-KR')}</span>
               <ArrowRight size={16} aria-hidden="true"/>
             </a>;
           })}

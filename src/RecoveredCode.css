@@ -44,8 +44,16 @@
 .explorer-summary {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   font-size: 12px;
   font-weight: 600;
+  color: var(--muted);
+}
+
+.explorer-summary h2 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--muted);
 }
 
@@ -63,13 +71,32 @@
   margin: 12px 6px 6px;
 }
 
-.live-code-controls .live-filter {
+.live-code-controls .live-filter-control {
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  gap: 5px;
 }
 
-.live-code-controls .live-filter select { max-width: 100%; }
+.live-code-controls .live-filter-menu {
+  width: 100%;
+}
+
+.live-code-controls .live-filter-trigger {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 36px;
+}
+
+.live-code-controls .live-filter-trigger span {
+  max-width: none;
+  flex: 1;
+  text-align: left;
+}
+
+.function-explorer:has(.live-filter-menu[open]),
+.recovered-editor:has(.live-filter-menu[open]) {
+  overflow: visible;
+}
 .live-code-controls .pager {
   padding: 6px 2px 0;
   min-height: 32px;
@@ -126,7 +153,7 @@
 .explorer-items a[aria-current] {
   background: var(--surface-active);
   color: var(--blue-fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .recovered-document {
@@ -169,7 +196,7 @@
 
 .function-tab a[aria-selected="true"] {
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .function-tab-close {

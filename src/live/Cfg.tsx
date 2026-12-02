@@ -3,14 +3,16 @@ import { FileCode2 } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { RecoveredEditor } from '../recovered_editor';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
+import FilterMenu from './FilterMenu';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import '../Cfg.css';
 
-const canvasWidth = 792;
-const blockWidth = 230;
+const blockWidth = 220;
 const blockHeight = 92;
-const rowHeight = 155;
-const top = 72;
+const colGap = 24;
+const padX = 28;
+const rowHeight = 152;
+const top = 48;
 
 type FlowEdge = ControlFlow['edges'][number];
 
@@ -60,15 +62,22 @@ function layout(cfg: ControlFlow) {
     for (let i = 0; i < layer.length; i += 3) packed.push(layer.slice(i, i + 3));
     return packed;
   });
+  const maxCols = rows.reduce((max, row) => Math.max(max, row.length), 1);
+  const width = Math.max(460, maxCols * blockWidth + Math.max(0, maxCols - 1) * colGap + padX * 2);
   const positions = rows.flatMap((row, y) => row.map((item, column) => ({
-    ...item, x: (canvasWidth - (row.length * blockWidth + (row.length - 1) * 28)) / 2 + column * (blockWidth + 28),
+    ...item,
+    x: Math.round((width - (row.length * blockWidth + (row.length - 1) * colGap)) / 2 + column * (blockWidth + colGap)),
     y: top + y * rowHeight
   })));
-  return { positions, height: Math.max(597, top * 2 + Math.max(0, rows.length - 1) * rowHeight + blockHeight) };
+  return {
+    positions,
+    width,
+    height: Math.max(520, top * 2 + Math.max(0, rows.length - 1) * rowHeight + blockHeight)
+  };
 }
 
 function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string; select: (start: string) => void }) {
-  const { positions, height } = useMemo(() => layout(cfg), [cfg]);
+  const { positions, width, height } = useMemo(() => layout(cfg), [cfg]);
   const arrow = useId();
   const lookup = new Map(positions.map(item => [item.block.start, item]));
   if (!positions.length) return <Empty>저장된 기본 블록이 없습니다.</Empty>;
@@ -76,7 +85,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     const a = lookup.get(edge.source), b = edge.target ? lookup.get(edge.target) : undefined;
     if (!a) return [];
     const side = branchLabel(edge.kind);
-    const x = a.x + blockWidth / 2 + (side === 'true' ? -57 : side === 'false' ? 57 : 0);
+    const x = a.x + blockWidth / 2 + (side === 'true' ? -54 : side === 'false' ? 54 : 0);
     const y = a.y + blockHeight;
     const color = side === 'true' ? 'blue' : side === 'false' ? 'purple' : 'neutral';
     const status = edgeStatusLabel(edge, !!b);
@@ -86,15 +95,15 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
       const y2 = b.y;
       path = b.y - a.y === rowHeight
         ? 'M' + x + ' ' + y + ' V' + Math.round((y + y2) / 2) + ' H' + x2 + ' V' + y2
-        : 'M' + x + ' ' + y + ' V' + (y + 25) + ' H' + (canvasWidth - 12) + ' V' + (y2 - 17) + ' H' + x2 + ' V' + y2;
+        : 'M' + x + ' ' + y + ' V' + (y + 24) + ' H' + (width - 14) + ' V' + (y2 - 16) + ' H' + x2 + ' V' + y2;
     }
     const label = [side, status].filter(Boolean).join(' / ');
     return [{ index, path, color, label, x, y: y + 4, status }];
   });
 
   return <div className="cfg-canvas-scroll live-cfg-graph" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
-    <div className="cfg-canvas" style={{ height }}>
-      <svg className="cfg-edges" viewBox={'0 0 ' + canvasWidth + ' ' + height} preserveAspectRatio="none" aria-hidden="true">
+    <div className="cfg-canvas" style={{ width, height }}>
+      <svg className="cfg-edges" width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} preserveAspectRatio="xMidYMin meet" aria-hidden="true">
         <defs>
           <marker id={arrow} markerWidth="10" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="userSpaceOnUse">
             <path d="M2 2 L8 6 L2 10" fill="none" stroke="context-stroke" strokeWidth="2"/>
@@ -105,11 +114,11 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
             d={path} markerEnd={status ? undefined : 'url(#' + arrow + ')'}/>)}
       </svg>
       {connections.map(({ index, label, x, y, status }) => label && <span key={index} className="cfg-branch-label" aria-hidden="true"
-        data-incomplete={status ? '' : undefined} style={{ left: 100 * x / canvasWidth + '%', top: y }}>
+        data-incomplete={status ? '' : undefined} style={{ left: x, top: y }}>
         {label}
       </span>)}
       {positions.map(({ block, index, x, y }) => <button key={block.start} type="button" className="cfg-block"
-        style={{ left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y }}
+        style={{ left: x, width: blockWidth, height: blockHeight, top: y }}
         aria-pressed={block.start === selected} onClick={() => select(block.start)}>
         <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
         <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
@@ -177,7 +186,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
           return <pre tabIndex={code ? 0 : undefined}>{code || '이 블록에 대응하는 의사코드가 없습니다.'}</pre>;
         }}</QueryState>
       </div>
-      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>소속 프로세스</a>}
+      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>프로세스 상세</a>}
     </div> : <Empty>저장된 블록을 선택하세요.</Empty>}
   </section>;
 }
@@ -246,19 +255,27 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
     <QueryState query={detail}>{unit => unit.target_id !== target
       ? <Empty>이 대상의 함수인지 미확인</Empty>
       : !unit.available && <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
-  const targetFilter = <QueryState query={targets}>{data => <>
-    <label className="live-filter">분석 대상
-      <select value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, target_page: targetPage })}>
-        {!target && <option value="">대상 선택</option>}
-        {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
-        {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
-          {p.comm} / PID {p.pid} / {p.node_name}
-        </option>] : [])}
-      </select>
-    </label>
-    {data.total > data.limit && <PageNav page={targetPage} data={data}
-      go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
-  </>}</QueryState>;
+  const targetFilter = <QueryState query={targets}>{data => {
+    const options = [
+      ...(target && !data.items.some(p => p.target_id === target)
+        ? [{ id: target, name: activeProcess?.comm || target }]
+        : []),
+      ...data.items.flatMap(p => p.target_id ? [{ id: p.target_id, name: `${p.comm} / PID ${p.pid} / ${p.node_name}` }] : []),
+    ];
+    return <>
+      <FilterMenu
+        name="분석 대상"
+        allLabel="대상 선택"
+        includeAll={false}
+        align="left"
+        options={options}
+        selected={target || undefined}
+        onChange={value => go('cfg', { target_id: value, view, target_page: targetPage })}
+      />
+      {data.total > data.limit && <PageNav page={targetPage} data={data}
+        go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
+    </>;
+  }}</QueryState>;
   const functionPager = <QueryState query={functions}>{data => data.total > data.limit ? <PageNav page={page} data={data}
     go={next => go('cfg', {
       ...params, target_id: target, page: next,
@@ -290,15 +307,25 @@ export default function Cfg({ params, onPrepared }: LiveScreenProps) {
             <summary className="btn">함수 탐색</summary>
             <div className="live-cfg-options">
               {targetFilter}
-              <QueryState query={functions}>{data => <label className="live-filter">함수
-                <select value={id || ''} onChange={event => go('cfg', {
-                  ...params, target_id: target, function_id: event.target.value, block: null
-                })}>
-                  {!id && <option value="">함수 선택</option>}
-                  {id && !data.items.some(item => item.id === id) && <option value={id}>{currentDetail?.name || '함수 선택'}</option>}
-                  {data.items.map(fn => <option key={fn.id} value={fn.id}>{fn.name} / {shown(fn.start_addr)}</option>)}
-                </select>
-              </label>}</QueryState>
+              <QueryState query={functions}>{data => {
+                const fnOptions = [
+                  ...(id && !data.items.some(item => item.id === id)
+                    ? [{ id, name: currentDetail?.name || '함수 선택' }]
+                    : []),
+                  ...data.items.map(fn => ({ id: fn.id, name: `${fn.name} / ${shown(fn.start_addr)}` })),
+                ];
+                return (
+                  <FilterMenu
+                    name="함수"
+                    allLabel="함수 선택"
+                    includeAll={false}
+                    align="left"
+                    options={fnOptions}
+                    selected={id}
+                    onChange={value => go('cfg', { ...params, target_id: target, function_id: value, block: null })}
+                  />
+                );
+              }}</QueryState>
               {functionPager}
             </div>
           </details>}/>

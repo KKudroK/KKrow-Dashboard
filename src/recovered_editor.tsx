@@ -133,8 +133,8 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
     </header>
     <section className="recovered-editor" aria-label={assembly ? '어셈블리 목록 편집기' : '복원 의사코드 편집기'}>
       <nav className="function-explorer" aria-label="함수 탐색기">
-        <div className="explorer-summary"><span>탐색기</span><span>{total}</span></div>
-        <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join('　/　')}</div>
+        <div className="explorer-summary"><h2>탐색기</h2><span>{total.toLocaleString('ko-KR')}</span></div>
+        <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join(' / ')}</div>
         {controls}
         <div className="explorer-items">{entries.map(item =>
           <a key={item.id} href={codeLink(item.id)} title={item.name} aria-current={item.id === selectedId ? 'page' : undefined}>
@@ -156,7 +156,7 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
             </button>
           </div>)}
         </div>}
-        <div className="source-path">{path.join('　/　')}</div>
+        <div className="source-path">{path.join(' / ')}</div>
         <div key={selectedId} id="recovered-source" role="tabpanel"
           aria-labelledby={current && 'tab-' + current.id}
           className="recovered-source" tabIndex={0}>

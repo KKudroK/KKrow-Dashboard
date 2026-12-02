@@ -136,7 +136,11 @@ function loadResponse(cache: ResponseCache, url: string) {
       publish(entry, { data });
     }, (error: Error) => {
       entry.updatedAt = Date.now();
-      const message = error.name === 'TimeoutError' ? 'Dashboard API 응답 시간이 초과되었습니다.' : error.message;
+      const message = error.name === 'TimeoutError'
+        ? 'Dashboard API 응답 시간이 초과되었습니다.'
+        : error.name === 'AbortError'
+          ? '조회 요청이 중단되었습니다.'
+          : error.message;
       publish(entry, { error: message });
     })
     .finally(() => {
