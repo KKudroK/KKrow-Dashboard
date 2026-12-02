@@ -1,10 +1,6 @@
-mod bootstrap;
 mod config;
-mod ioc_reader;
-mod network;
-mod repository;
 mod routes;
-mod vt_control;
+mod v13;
 
 use anyhow::{ensure, Context, Result};
 use clap::Parser;
@@ -14,6 +10,8 @@ use std::sync::Arc;
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::parse().resolve()?;
+    // Reject incompatible or incomplete catalogs before accepting requests.
+    rrudrok_storage_v13::AnalysisReader::open(&config.case_dir)?.summary()?;
     if config.api_only {
         ensure!(
             config.case_dir.join("analysis.db").is_file(),
@@ -28,8 +26,7 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .context("Could not bind the local dashboard port")?;
-    let startup = bootstrap::prepare(&config);
     println!("Dashboard: http://{}", listener.local_addr()?);
-    axum::serve(listener, routes::router(Arc::new(config), startup)).await?;
+    axum::serve(listener, routes::router(Arc::new(config))).await?;
     Ok(())
 }

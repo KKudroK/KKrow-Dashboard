@@ -2,7 +2,7 @@ import React, { type ReactNode } from 'react';
 import { contextFor, otherEvidence } from './data';
 import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, socketSamples, timeWaitSamples, type DemoNetworkSocket } from './networkData';
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
-import type { RouteParams, UrlParams } from './live/contracts';
+import type { RouteParams, UrlParams } from './routeTypes';
 import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
 
 const tabs = [['evidence', 'Overview'] as const, ...evidenceSections.map(([id, label]) => [id, label] as const)];

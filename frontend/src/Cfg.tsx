@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import { blocks, contexts, contextFor, functions } from './data';
 import type { DemoBlock, DemoBlockId, DemoProcess } from './data';
-import type { UrlParams } from './live/contracts';
+import type { UrlParams } from './routeTypes';
 import { Title, PanelHead, href, go, Facts, BackLink, Empty } from './ui';
 import RecoveredCode from './RecoveredCode';
 import codeIcon from './assets/cfg/code.png';

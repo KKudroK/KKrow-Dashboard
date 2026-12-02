@@ -6,10 +6,6 @@
 **/.env
 **/.env.*
 **/secrets
-**/virustotal-api-key.txt
-**/virustotal-key
-**/virustotal-key.dpapi
-**/.virustotal-key-*
 output
 kkudrok_GUI-build
 **/*.db

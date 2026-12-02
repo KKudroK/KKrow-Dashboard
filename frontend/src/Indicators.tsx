@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, ScanLine } from 'lucide-react';
 import { indicators, type DemoIndicator } from './data';
-import type { UrlParams } from './live/contracts';
+import type { UrlParams } from './routeTypes';
 import { labSockets } from './networkData';
 import { Evidence } from './Network';
 import IndicatorDetails, {

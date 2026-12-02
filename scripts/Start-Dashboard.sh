@@ -18,7 +18,6 @@ if [[ ! -d frontend/node_modules ]]; then
 fi
 
 pnpm --dir frontend build
-cargo build --locked --manifest-path backend/ioc-worker/Cargo.toml
 cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
 
 exec "$build_dir/rust/debug/rrudrok-dashboard" \

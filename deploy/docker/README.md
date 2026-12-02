@@ -1,11 +1,13 @@
 # Docker 빌드와 배포
 
+현재 소스의 기본 GUI는 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Indicators는 DB에 저장된 지표를 표시합니다.
+
 | Compose 서비스 | 역할 |
 | --- | --- |
 | dashboard | GUI Dashboard. Nginx가 React 파일을 제공하고 /api/v1 요청을 GUI BE에 전달합니다. 호스트의 127.0.0.1:8765가 기본 접속 주소입니다. |
-| gui-backend | GUI BE. Dashboard API와 IoC Worker가 들어 있습니다. API는 내부 네트워크에서 요청을 받고, Worker는 등록된 키로 VirusTotal을 조회합니다. |
+| gui-backend | GUI BE. Schema v13 Dashboard API가 내부 네트워크에서 요청을 받습니다. |
 
-rrudrok CLI가 먼저 호스트에서 분석 결과를 생성합니다. Compose는 그 폴더를 GUI BE의 /case에 읽기 전용으로 연결합니다. IoC Worker의 ioc.db, 요청 한도 DB, 등록한 VirusTotal 키는 별도의 dashboard-state 볼륨에 저장됩니다.
+rrudrok CLI가 먼저 호스트에서 Schema v13 분석 결과를 생성합니다. Compose는 그 폴더를 GUI BE의 /case에 읽기 전용으로 연결합니다.
 
 ## 소스에서 빌드하고 실행
 
@@ -29,7 +31,7 @@ docker compose up --build --wait --wait-timeout 300
 
 Linux에서는 CASE_DIR과 CASE_ID를 export로 설정한 뒤 같은 Compose 명령을 실행합니다. 포트를 바꾸려면 DASHBOARD_PORT 환경 변수를 설정합니다.
 
-기본 주소를 열고 CASE_ID와 실제 분석 내용이 표시되는지 확인합니다. Indicators에서 VirusTotal 키를 등록할 수 있습니다. [대시보드 열기](http://127.0.0.1:8765/)
+기본 주소를 열고 CASE_ID와 실제 분석 내용이 표시되는지 확인합니다. [대시보드 열기](http://127.0.0.1:8765/)
 
 ~~~powershell
 docker compose ps
@@ -38,7 +40,7 @@ docker compose logs -f dashboard gui-backend
 
 ## 빌드한 이미지로 서버에서 실행
 
-빌드 환경에서 KKUDROK_IMAGE_TAG에 배포 버전을 지정한 뒤 두 이미지를 묶습니다. 배포 서버에 compose.yaml, 이미지 묶음, 분석 결과 폴더를 전달합니다. 이미지 묶음에는 런타임 볼륨, 분석 데이터, 사용자의 VirusTotal 키가 포함되지 않습니다. 평판 조회가 필요하면 운영자가 대시보드에서 사용할 키를 등록합니다.
+빌드 환경에서 KKUDROK_IMAGE_TAG에 배포 버전을 지정한 뒤 두 이미지를 묶습니다. 배포 서버에 compose.yaml, 이미지 묶음, 분석 결과 폴더를 전달합니다. 이미지 묶음에는 분석 데이터가 포함되지 않습니다.
 
 ~~~bash
 export KKUDROK_IMAGE_TAG=release-1
@@ -63,11 +65,11 @@ docker compose up --no-build --wait --wait-timeout 300
 ssh -N -L 8765:127.0.0.1:8765 user@deployment-host
 ~~~
 
-한 Compose 프로젝트에 한 사건을 연결합니다. 여러 사건을 동시에 열 때는 사건별로 CASE_DIR, CASE_ID, DASHBOARD_PORT와 Compose 프로젝트 이름을 지정합니다. docker compose down으로 중지해도 dashboard-state 볼륨은 유지됩니다.
+한 Compose 프로젝트에 한 사건을 연결합니다. 여러 사건을 동시에 열 때는 사건별로 CASE_DIR, CASE_ID, DASHBOARD_PORT와 Compose 프로젝트 이름을 지정합니다.
 
 ## 비공개 GHCR 이미지로 실행
 
-패키지 읽기 권한이 있는 GitHub 계정으로 ghcr.io에 로그인하고 저장소 루트에서 실행합니다. 로그인에는 패키지 읽기 권한이 있는 GitHub 토큰을 사용합니다. VirusTotal 키는 평판 조회를 사용할 때 대시보드에서 등록합니다.
+패키지 읽기 권한이 있는 GitHub 계정으로 ghcr.io에 로그인하고 저장소 루트에서 실행합니다. 로그인에는 패키지 읽기 권한이 있는 GitHub 토큰을 사용합니다.
 
 ~~~bash
 docker login ghcr.io

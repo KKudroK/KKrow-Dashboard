@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { evidenceById, type DemoEvidence, type DemoIndicator, type DemoSocket } from './data';
-import type { UrlParams } from './live/contracts';
+import type { UrlParams } from './routeTypes';
 import { Facts, PanelHead, Title, href, type Fact } from './ui';
 import './IndicatorDetails.css';
 

@@ -4,7 +4,7 @@ import { contexts, contextFor, sockets, scopes, evidenceById, type DemoEvidence,
 import { labSockets, peerNames, type DemoNetworkSocket } from './networkData';
 import NetworkEvidence from './NetworkEvidence';
 import { href, go, Title, PanelHead, Pager, Empty, Facts, BackLink, type Fact } from './ui';
-import type { RouteParams, UrlParams } from './live/contracts';
+import type { RouteParams, UrlParams } from './routeTypes';
 import './Network.css';
 
 type NetworkLink = (params: RouteParams) => string;

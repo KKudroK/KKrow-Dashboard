@@ -32,8 +32,6 @@ services:
       - /case
       - --case-id
       - "${CASE_ID:-case}"
-      - --ioc-db
-      - /state/ioc.db
       - --bind
       - 0.0.0.0
       - --port
@@ -45,9 +43,6 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: volume
-        source: dashboard-state
-        target: /state
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/api/v1/health"]
       interval: 10s
@@ -55,6 +50,3 @@ services:
       retries: 3
       start_period: 2m
     restart: unless-stopped
-
-volumes:
-  dashboard-state:

@@ -1,6 +1,6 @@
 import React, { useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
-import type { RouteParams, UrlParams } from './live/contracts';
+import type { RouteParams, UrlParams } from './routeTypes';
 
 export type Metric = readonly [label: string, value: ReactNode, color?: string];
 export type Fact = readonly [label: string, value: ReactNode, key?: string];

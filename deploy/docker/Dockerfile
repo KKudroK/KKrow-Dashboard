@@ -39,7 +39,7 @@ RUN --mount=type=ssh \
       git config --global url."git@github.com:".insteadOf "https://github.com/"; \
     fi; \
     cargo build --locked --release --manifest-path backend/Cargo.toml \
-      -p rrudrok-dashboard -p rrudrok-ioc-worker
+      -p rrudrok-dashboard
 
 FROM debian:bookworm-slim AS gui-backend
 LABEL org.opencontainers.image.source="https://github.com/KKudroK/kkudrok_GUI"
@@ -47,12 +47,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/* && \
     useradd --system --uid 10001 --user-group --create-home --home-dir /home/dashboard dashboard && \
-    mkdir -p /case /state && \
-    chown dashboard:dashboard /state
+    mkdir -p /case
 COPY --from=backend-build /build-target/release/rrudrok-dashboard /usr/local/bin/
-COPY --from=backend-build /build-target/release/rrudrok-ioc-worker /usr/local/bin/
-ENV XDG_STATE_HOME=/state
 USER dashboard
 EXPOSE 8765
 ENTRYPOINT ["rrudrok-dashboard"]
-CMD ["--api-only", "--case-dir", "/case", "--ioc-db", "/state/ioc.db", "--bind", "0.0.0.0", "--port", "8765"]
+CMD ["--api-only", "--case-dir", "/case", "--bind", "0.0.0.0", "--port", "8765"]

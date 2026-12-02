@@ -1,7 +1,7 @@
 import React from 'react';
 import { pods, contexts, contextFor } from './data';
 import type { DemoContext, DemoProcess } from './data';
-import type { UrlParams } from './live/contracts';
+import type { UrlParams } from './routeTypes';
 import { go, href, Metrics, PanelHead, Title, Facts } from './ui';
 import podIcon from './assets/workload/pod.png';
 import processIcon from './assets/workload/process.png';
