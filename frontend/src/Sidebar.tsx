@@ -1,4 +1,4 @@
-import { GitFork } from 'lucide-react';
+import { Database, GitFork } from 'lucide-react';
 import { href } from './ui';
 import logo from './assets/shell/kkudrok.png';
 import workloadIcon from './assets/shell/workload.png';
@@ -11,16 +11,17 @@ const screens = [
   { id: 'cfg', name: 'CFG', icon: cfgIcon },
   { id: 'network', name: 'Network', icon: networkIcon },
   { id: 'provenance', name: 'Provenance Graph', icon: null },
-  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon }
+  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon },
+  { id: 'evidence', name: 'Evidence', icon: null },
 ];
-export default function Sidebar({ current }: { current: string }) {
+export default function Sidebar({ current, showEvidence }: { current: string; showEvidence?: boolean }) {
   return <aside className="sidebar">
     <a className="brand" href={href('workload')} aria-label="KKudroK 홈">
       <img src={logo} alt="" width="48" height="48"/>
       <strong>KKudroK</strong>
     </a>
     <nav className="main-nav" aria-label="주 탐색">
-      {screens.map(({ id, name, icon }) => <a
+      {screens.filter(screen => screen.id !== 'evidence' || showEvidence).map(({ id, name, icon }) => <a
         key={id}
         className="nav-item"
         href={href(id)}
@@ -28,7 +29,8 @@ export default function Sidebar({ current }: { current: string }) {
         aria-label={name}
         title={name}
       >
-        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={18} aria-hidden="true"/>}
+        {icon ? <img src={icon} alt="" width="20" height="20"/> : id === 'evidence'
+          ? <Database size={18} aria-hidden="true"/> : <GitFork size={18} aria-hidden="true"/>}
         <span>{name}</span>
       </a>)}
     </nav>

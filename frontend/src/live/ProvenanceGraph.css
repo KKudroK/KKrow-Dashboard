@@ -10,7 +10,7 @@
   --topbar-h: 56px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .pg-head-actions {
@@ -80,8 +80,8 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding: 14px 16px;
+  gap: 5px;
+  padding: 9px 12px;
   border: 0;
   border-radius: 0;
   background: var(--metric-sheen) var(--panel);
@@ -92,16 +92,18 @@
 
 .pg-kpi:hover { background: var(--surface-hover); }
 .pg-kpi.is-active { background: var(--surface-active); }
+.pg-kpi:has(.pg-kpi-label > .dot.danger) { --pg-kpi-accent: var(--danger); }
+.pg-kpi:has(.pg-kpi-label > .dot.success) { --pg-kpi-accent: var(--success); }
 
 .pg-kpi.is-active::after {
   content: "";
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 12px;
+  right: 12px;
   bottom: 0;
   height: 2px;
   border-radius: 2px;
-  background: var(--blue);
+  background: var(--pg-kpi-accent, var(--blue));
 }
 
 .pg-kpi-top {
@@ -124,6 +126,10 @@
   text-overflow: ellipsis;
 }
 
+.pg-kpi-label > .dot { flex: none; }
+.pg-kpi-label > .dot:is(.danger, .success) { --tone: var(--pg-kpi-accent); }
+.pg-kpi-label > .dot.purple { --tone: #7f24d9; }
+
 .pg-kpi-desc {
   font-size: 11.5px;
   font-weight: 500;
@@ -134,7 +140,7 @@
 }
 
 .pg-kpi strong {
-  font-size: clamp(20px, 1.8vw, 26px);
+  font-size: clamp(20px, 1.6vw, 24px);
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -144,8 +150,8 @@
 
 /* Filter Toolbar */
 .pg-toolbar {
-  padding: 14px 18px;
-  gap: 10px;
+  padding: 10px 18px;
+  gap: 8px;
 }
 
 .pg-filter-row {
@@ -407,12 +413,16 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
 .provenance-screen .pg-lane-list { min-height: 0; overscroll-behavior: contain; }
 .provenance-screen .pg-lane-card { flex: none; }
 
+@media (forced-colors: none) {
+  .provenance-screen .dashboard-scrollbar::-webkit-scrollbar { height: 9px; }
+}
+
 @media (min-width: 921px) {
   .pg-lane.is-empty { flex: 0 0 clamp(108px, 16%, 148px); }
 }
 @media (max-height: 720px) {
   main:has(> .provenance-screen) { padding-block: 12px; }
-  .provenance-screen { gap: 10px; }
+  .provenance-screen { gap: 8px; }
   .provenance-screen > .page-title { margin-bottom: 4px; }
 }
 @media (max-width: 720px) and (max-height: 760px) {
@@ -1469,7 +1479,6 @@ dialog.pg-sheet-backdrop::backdrop { background: transparent; }
   }
   .pg-verb-rail::-webkit-scrollbar { display: none; }
 
-  .pg-kpi { padding: 12px 14px; gap: 6px; }
   .pg-help-btn span { display: none; }
   .pg-help-btn { padding: 0 8px; }
 

@@ -181,8 +181,15 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             .filter(|v| !v.is_empty())
             .collect()
     });
+    let all_activities = c.activities();
+    let mut verb_totals: BTreeMap<&str, usize> = CANONICAL_VERBS
+        .iter()
+        .copied()
+        .chain(all_activities.iter().map(|activity| activity.verb.as_str()))
+        .map(|verb| (verb, 0))
+        .collect();
     if let Some(ref verbs) = wanted_verbs {
-        if verbs.iter().any(|v| !CANONICAL_VERBS.contains(&v.as_str())) {
+        if verbs.iter().any(|v| !verb_totals.contains_key(v.as_str())) {
             return Err(ApiError::Invalid);
         }
     }
@@ -211,7 +218,6 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         .collect();
 
     let ev_index = c.activity_ev_index();
-    let all_activities = c.activities();
     let total_all = all_activities.len();
 
     let mut available_pods: BTreeMap<String, Value> = BTreeMap::new();
@@ -221,7 +227,6 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         ("retained", 0usize),
         ("in_progress", 0usize),
     ]);
-    let mut verb_totals: BTreeMap<&str, usize> = CANONICAL_VERBS.iter().map(|&v| (v, 0)).collect();
     let mut verb_filter_total = 0usize;
     let mut with_data_total = 0usize;
     let mut memory_only_total = 0usize;

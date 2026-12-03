@@ -148,7 +148,7 @@ export default function V13Dashboard() {
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };
   const collection = aliases[page] || page;
   const section = sections.find(item => item.id === collection) || sections[0];
-  const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
+  const live = workload || ['cfg','network','provenance','activities','indicators','evidence'].includes(page);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
   const pageSize = defaultPageSize;
   const activeNav = navigation.find(item => item.sections.includes(section.id)) || navigation[0];
@@ -234,7 +234,7 @@ export default function V13Dashboard() {
   </nav>;
   return <div className={`app v13-app v13-${section.id}`}>
     <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>본문으로 이동</a>
-    <Sidebar current={activeNav.screen}/>
+    <Sidebar current={page === 'evidence' ? 'evidence' : activeNav.screen} showEvidence/>
     <div className="workspace">
       <header className="topbar"><span>Dashboard</span>
         <details className="case-info"><summary className="case-id"><span aria-hidden="true">/  </span>{caseId}</summary>

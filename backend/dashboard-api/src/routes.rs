@@ -1,6 +1,6 @@
 use crate::{
     config::Config,
-    ioc_reader, memory, provenance,
+    evidence, ioc_reader, memory, provenance,
     repository::{self, Catalog, SharedCatalogData},
     v13,
     vt_control::WorkerControl,
@@ -590,6 +590,12 @@ pub fn router(
         .route("/v13/{collection}", get(v13_list))
         .route("/v13/{collection}/{id}", get(v13_detail))
         .route("/case", list("/case", repository::case))
+        .route("/evidence/files", list("/evidence/files", evidence::files))
+        .route("/evidence/shared-keys", list("/evidence/shared-keys", evidence::shared_keys))
+        .route(
+            "/evidence/shared-keys/{id}",
+            detail("/evidence/shared-keys/{id}", evidence::key_holders),
+        )
         .route(
             "/memory/overview",
             list("/memory/overview", memory::overview),

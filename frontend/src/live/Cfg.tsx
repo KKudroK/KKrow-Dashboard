@@ -357,8 +357,8 @@ function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
     }}>
     <summary className="btn">함수 탐색</summary>
     <div className="live-cfg-options">
-      {cfgTargetFilter}
       {scopeSwitch}
+      {cfgTargetFilter}
       <div>
         <QueryState query={functions}>{() => <FilterMenu name="함수" options={functionOptions}
           selected={selectedFunction} allLabel="함수 선택" includeAll={false} onChange={value => {

@@ -82,7 +82,7 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
         if (result.status === 'unavailable') return <Empty>이 DB에서 조회할 수 없습니다.</Empty>;
         return <>
           {result.status === 'partial' && <p className="memory-note">일부 입력만 조회됨</p>}
-          {result.items.length ? <div className="network-records"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
+          {result.items.length ? <div className="network-records dashboard-scrollbar"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
             <table className="network-record-table"><thead><tr>{columns.map(column =>
               <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
               <tbody>{result.items.map(row => {
@@ -101,7 +101,7 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
     </section>
     <section className="panel">
       <PanelHead title={detailTitle}/>
-      {selected ? <div className="memory-detail" key={identify(selected)}>{render(selected)}</div>
+      {selected ? <div className="memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
         : <Empty>{selectedId !== undefined && data ? '이 범위에 선택한 기록이 없습니다.' : '표시할 상세 기록이 없습니다.'}</Empty>}
     </section>
   </div>;

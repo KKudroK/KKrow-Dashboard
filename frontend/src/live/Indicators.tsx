@@ -73,7 +73,7 @@ function Findings({ item, preview = false }: { item: IndicatorDetail; preview?: 
 
 function SelectedIndicator({ item }: { item: IndicatorDetail }) {
   const score = reputation(item);
-  return <div className="indicators-preview">
+  return <div className="indicators-preview dashboard-scrollbar">
     <div className="indicators-preview-title">
       <small>{kindLabel(item.kind)} / 관측 근거 {item.evidence_count}개</small>
       <p className="mono">{item.value}</p>

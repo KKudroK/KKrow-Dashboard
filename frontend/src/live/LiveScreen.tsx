@@ -4,6 +4,7 @@ import { LoadingRows } from '../Skeleton';
 import V13Network from '../V13Network';
 import { CaseApiCache, QueryState, useApi, usePage } from './api';
 import Cfg from './Cfg';
+import Evidence from './Evidence';
 import Workload from './Workload';
 import Indicators from './Indicators';
 import ProvenanceGraph from './ProvenanceGraph';
@@ -50,6 +51,7 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   if (page === 'workload') return <Workload activeCase={activeCase} params={params}/>;
   if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
   if (page === 'indicators') return <Indicators activeCase={activeCase} params={params}/>;
+  if (page === 'evidence') return <Evidence activeCase={activeCase} params={params}/>;
   if (page === 'network') {
     if (params.process_id && !process.data) return <QueryState query={process} fallback={<LoadingRows/>}>{() => null}</QueryState>;
     const scope = process.data ? {...params,node:process.data.node_id,pid:String(process.data.host_pid)} : params;

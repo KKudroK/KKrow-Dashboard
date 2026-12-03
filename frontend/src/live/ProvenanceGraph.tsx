@@ -58,6 +58,8 @@ const VERB_HINT: Record<string, string> = {
   exec: '프로그램 실행',
   read: '파일 읽기',
   write: '파일 쓰기',
+  delete: '파일 삭제',
+  connect: '소켓 연결',
   send: '소켓 송신',
   receive: '소켓 수신',
 };
@@ -238,7 +240,7 @@ function MobileFlowList({
   }
 
   return (
-    <div className="pg-mobile-list">
+    <div className="pg-mobile-list dashboard-scrollbar">
       {edges.map(e => {
         const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
         const isSelected = e.activity_id === selectedId;
@@ -447,7 +449,7 @@ function DirectedFlowCanvas({
   const paintOrder = [...geoms].sort((a, b) => curveLayer(a) - curveLayer(b));
 
   return (
-    <div className="pg-flow-scroll" ref={wrapRef}>
+    <div className="pg-flow-scroll dashboard-scrollbar" ref={wrapRef}>
       <svg
         ref={svgRef}
         className="pg-svg-layer"
@@ -857,7 +859,7 @@ function EvidenceDrawer({
       </header>
 
       {updating && overlay && <p className="pg-drawer-loading" role="status">행위 결과 불러오는 중</p>}
-      <div className="pg-drawer-body" inert={updating || undefined}>
+      <div className="pg-drawer-body dashboard-scrollbar" inert={updating || undefined}>
         {detail.loading && !detail.data && (
           <p className="pg-drawer-loading" role="status">근거 불러오는 중</p>
         )}
@@ -1104,7 +1106,7 @@ function EvidenceDrawer({
                           <code>sha256:{payload.sha256}</code>
                           <span>{payload.encoding}</span>
                         </div>
-                        <pre className="pg-payload-pre">
+                        <pre className="pg-payload-pre dashboard-scrollbar">
                           {byteMode === 'hex' ? payload.hex : payload.utf8}
                         </pre>
                         {(byteOffset > 0 || payload.truncated) && (
@@ -1129,7 +1131,7 @@ function EvidenceDrawer({
                         <button type="button" className="pg-mini-btn" onClick={() => setByteOffset(0)}>첫 구간</button>
                       </>
                     ) : (
-                      <pre className="pg-payload-pre">{d.data_preview}</pre>
+                      <pre className="pg-payload-pre dashboard-scrollbar">{d.data_preview}</pre>
                     )}
                   </section>
                 )}
@@ -1286,7 +1288,7 @@ function EvidenceDrawer({
                     <span><Terminal size={13} /> 원본 증거 항목</span>
                     <small>{d.evidence.length.toLocaleString('ko-KR')}건</small>
                   </header>
-                  <div className="pg-ev-table-wrap">
+                  <div className="pg-ev-table-wrap dashboard-scrollbar">
                     <table className="pg-ev-table">
                       <thead>
                         <tr>
@@ -1481,6 +1483,7 @@ export default function ProvenanceGraphScreen({ params, activeCase, onPrepared }
       <Title
         end={
           <div className="pg-head-actions">
+            <a className="btn" href={href('evidence', { tab: 'files', q: params.q, node: params.node })}>파일 메타데이터</a>
             <div className="pg-seg" role="group" aria-label="분석 범위">
               {(
                 [
