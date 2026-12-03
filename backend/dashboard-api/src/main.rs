@@ -7,6 +7,7 @@ mod repository;
 mod vt_control;
 mod routes;
 mod v13;
+mod bootstrap;
 
 use anyhow::{ensure, Context, Result};
 use clap::Parser;
@@ -32,8 +33,14 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .context("Could not bind the local dashboard port")?;
-    println!("Dashboard: http://{}", listener.local_addr()?);
     let shared = Arc::new(repository::SharedCatalogData::load(&config)?);
-    axum::serve(listener, routes::router(Arc::new(config), shared)).await?;
+    let cache = Arc::new(routes::ResponseCache::new());
+    let startup = bootstrap::prepare(&config, &shared, &cache);
+    println!("Dashboard: http://{}", listener.local_addr()?);
+    axum::serve(
+        listener,
+        routes::router(Arc::new(config), shared, cache, startup),
+    )
+    .await?;
     Ok(())
 }

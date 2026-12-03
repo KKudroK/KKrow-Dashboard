@@ -17,7 +17,7 @@ export type ApiQuery<T> = { data?: T; error?: string; loading: boolean; retry: (
 export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary; onPrepared?: () => void };
 
 const emptySnapshot: ResponseSnapshot = {};
-const cacheLimit = 128;
+const cacheLimit = 512;
 const reuseForMs = 30_000;
 const requestTimeoutMs = 30_000;
 
@@ -29,6 +29,11 @@ function apiUrl(path: string, filters: RouteParams) {
     value == null || value === '' ? [] : [[key, String(value)]]));
   query.sort();
   return '/api/v1' + path + (query.size ? '?' + query.toString() : '');
+}
+
+function isImmutable(path: string) {
+  return ['/workloads', '/processes', '/functions', '/provenance', '/memory', '/bytes']
+    .some(prefix => path === prefix || path.startsWith(prefix + '/'));
 }
 
 function readStartupData(): StartupData | undefined {
@@ -54,14 +59,21 @@ function seedCache(activeCase?: CaseRef): ResponseCache {
       : path === '/case';
     if (!matches) continue;
     const updatedAt = path === '/case' || path.startsWith('/indicators') ? Math.min(now, startup.prepared_at_ms) : now;
-    cache.set(apiUrl(path, filters), { snapshot: { data }, updatedAt, listeners: new Set(), prepared: true });
+    const url = apiUrl(path, filters);
+    const entry: RequestEntry = { snapshot: { data }, updatedAt, listeners: new Set(), prepared: true };
+    cache.set(url, entry);
     if (path === '/workloads') {
       const page = data as Page<Workload>;
+      if (page.offset === 0 && page.items.length >= page.total) {
+        cache.set(url + '#all-pages', { ...entry, listeners: new Set() });
+      }
       for (const pod of page.items) {
         if (pod.pod_uid && page.offset === 0) {
-          const url = apiUrl('/workloads', { node: pod.node_id, pod_uid: pod.pod_uid, limit: page.limit, offset: 0 });
+          const podUrl = apiUrl('/workloads', { node: pod.node_id, pod_uid: pod.pod_uid, limit: page.limit, offset: 0 });
           const scoped = { ...page, items: [pod], total: 1 };
-          cache.set(url, { snapshot: { data: scoped }, updatedAt, listeners: new Set(), prepared: true });
+          const podEntry: RequestEntry = { snapshot: { data: scoped }, updatedAt, listeners: new Set(), prepared: true };
+          cache.set(podUrl, podEntry);
+          cache.set(podUrl + '#all-pages', { ...podEntry, listeners: new Set() });
         }
         const processes = [...pod.processes_unattributed, ...pod.containers.flatMap(container => container.processes)];
         for (const process of processes) {
@@ -183,14 +195,16 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
   const current = useSyncExternalStore(subscribe, snapshot);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || !path) return;
+    const existing = cache.get(key);
+    if (refreshMs === 0 && existing?.snapshot.data !== undefined && isImmutable(path)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       await loadResponse(cache, url, key, allPages);
       if (active && refreshMs > 0) timer = setTimeout(load, refreshMs);
     };
-    const age = Date.now() - (cache.get(key)?.updatedAt ?? 0);
+    const age = Date.now() - (existing?.updatedAt ?? 0);
     const wait = (refreshMs || reuseForMs) - age;
     if (wait <= 0) void load();
     else if (refreshMs > 0) timer = setTimeout(load, wait);
@@ -198,7 +212,7 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
       active = false;
       clearTimeout(timer);
     };
-  }, [cache, url, key, refreshMs, allPages]);
+  }, [cache, path, url, key, refreshMs, allPages]);
 
   return {
     data: current.data as T | undefined,

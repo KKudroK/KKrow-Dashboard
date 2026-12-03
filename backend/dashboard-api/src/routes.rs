@@ -112,6 +112,17 @@ impl ResponseCache {
         map.insert(key, body);
         self.bytes.fetch_add(size, Ordering::Relaxed);
     }
+
+    pub(crate) fn put_precomputed(
+        &self,
+        config: &Config,
+        route: &'static str,
+        id: Option<&str>,
+        filters: &Filters,
+        body: Vec<u8>,
+    ) {
+        self.insert(Self::key(config, route, id, filters), Arc::new(body));
+    }
 }
 
 #[derive(Clone)]
@@ -121,6 +132,7 @@ struct App {
     worker: Arc<WorkerControl>,
     cache: Arc<ResponseCache>,
     shared: Arc<SharedCatalogData>,
+    startup: Option<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -238,7 +250,7 @@ pub(crate) fn case_response(
     Ok(value)
 }
 
-fn response_body(value: &Value, limit_mib: usize) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn response_body(value: &Value, limit_mib: usize) -> Result<Vec<u8>, ApiError> {
     let body = serde_json::to_vec(value)?;
     if body.len() > limit_mib * 1024 * 1024 {
         return Err(anyhow::anyhow!("Dashboard response exceeds {limit_mib} MiB").into());
@@ -484,7 +496,13 @@ async fn index(State(app): State<App>, request: Request) -> Response {
         return private_response(local_host_required(&app));
     }
     let response = match tokio::fs::read_to_string(app.config.gui_dir.join("index.html")).await {
-        Ok(html) => Html(html).into_response(),
+        Ok(html) => {
+            let html = match app.startup.as_deref() {
+                Some(startup) => html.replacen(crate::bootstrap::MARKER, startup, 1),
+                None => html,
+            };
+            Html(html).into_response()
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             StatusCode::NOT_FOUND.into_response()
         }
@@ -550,7 +568,12 @@ async fn v13_detail(
     }
 }
 
-pub fn router(config: Arc<Config>, shared: Arc<SharedCatalogData>) -> Router {
+pub fn router(
+    config: Arc<Config>,
+    shared: Arc<SharedCatalogData>,
+    cache: Arc<ResponseCache>,
+    startup: Option<String>,
+) -> Router {
     let gui_dir = config.gui_dir.clone();
     let api_only = config.api_only;
     let worker = Arc::new(WorkerControl::new(config.clone()));
@@ -558,8 +581,9 @@ pub fn router(config: Arc<Config>, shared: Arc<SharedCatalogData>) -> Router {
         config,
         reads: Arc::new(Semaphore::new(6)),
         worker,
-        cache: Arc::new(ResponseCache::new()),
+        cache,
         shared,
+        startup: startup.map(Arc::from),
     };
     let api = Router::new()
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
