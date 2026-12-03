@@ -15,9 +15,10 @@
   margin-bottom: 18px;
 }
 .recovered-heading .btn { min-width: 164px; min-height: 44px }
+.recovered-live { --explorer-extra-width: 38px; }
 .recovered-editor {
   display: grid;
-  grid-template-columns: 245px minmax(0, 1fr);
+  grid-template-columns: calc(245px + var(--explorer-extra-width, 0px)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) 33px;
   height: max(460px, calc(var(--layout-dynamic-height) - 189px));
   overflow: hidden;
@@ -134,7 +135,7 @@
 .recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
 .recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
 @media (max-width: 880px) {
-  .recovered-editor { grid-template-columns: 192px minmax(0, 1fr) }
+  .recovered-editor { grid-template-columns: calc(192px + var(--explorer-extra-width, 0px)) minmax(0, 1fr) }
   .function-tab { flex-basis: 150px }
 }
 @media (max-width: 560px) {

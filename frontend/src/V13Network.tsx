@@ -6,7 +6,7 @@ import { NetworkSkeleton } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
-import { apiUrl, canonicalIp, endpoint, externalConntrack, evidenceLink, matchesPeer, missingSocketReferences, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketScope, tables, useNetworkRead, type Row } from './networkEvidenceV13';
+import { apiUrl, canonicalIp, endpoint, externalConntrack, evidenceLink, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 import './Network.css';
 
@@ -19,8 +19,10 @@ const percent = (count: number, total: number) => total ? 100 * count / total : 
 const externalCandidateHelp = [
   '소켓은 커널 소켓에서 복원한 상대 IP를 봅니다.',
   'conntrack은 노드의 연결 추적 기록에서 목적지 IP를 봅니다.',
-  '수집된 Pod와 Service IP 목록에 없는 주소를 외부 후보로 표시합니다.',
-].join('\n\n');
+  '수집된 Pod와 Service IP는 클러스터 내부로 분류합니다.',
+  '소켓은 같은 노드의 conntrack에서 내부 Pod로 연결된 서비스 IP, 포트, 프로토콜이 일치하는 경우도 내부로 분류합니다.',
+  '개별 연결의 conntrack이나 양쪽 소켓에서 내부 상대가 확인된 경우도 포함합니다.',
+].join(' ');
 const unknownScopeHelp = [
   '소켓은 본체를 복원했지만 상대 IP가 없거나 해석되지 않은 기록입니다.',
   'FD 참조는 파일 디스크립터가 가리키는 주소에 해당하는 소켓 본체를 같은 노드에서 찾지 못한 경우입니다.',
@@ -59,11 +61,13 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
   </section>;
 }
 
-function PeerSockets({ params, sockets, caseId, addresses }: { params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string> }) {
+function PeerSockets({ params, sockets, caseId, addresses, internal }: { params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string>; internal: InternalSocketEvidence }) {
   const rows = sockets.filter(row => matchesPeer(row, params.peerIp, params.peerPort));
   const scope = { node: params.node, pod: params.pod || params.pod_uid, pid: params.pid };
   const peer = { ...scope, peerIp: params.peerIp, peerPort: params.peerPort };
-  const tone = scopeOptions.find(([id]) => id === socketScope({dst_ip: params.peerIp}, addresses))?.[2];
+  const classifications = new Set(rows.map(row => socketScope(row, addresses, internal)));
+  if (!classifications.size) classifications.add(socketScope({dst_ip: params.peerIp}, addresses));
+  const tone = scopeOptions.find(([id]) => classifications.has(id))?.[2];
   return <div className="network-screen live-screen"><Title end={<div className="network-actions network-peer-actions">
     <a className="btn" href={href('network', scope)}>통계로 돌아가기</a>
     <a className="btn" href={evidenceLink('sockets', peer, {kind:'all-sockets'})}>Evidence</a>
@@ -98,19 +102,26 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
   const needsRefs = (!evidence && !peerView) || params.kind === 'socket_reference';
   const scope = { node: params.node, pid: params.pid, pod: params.pod || params.pod_uid };
   const refs = useCollection<Row>(needsRefs ? apiUrl('socket-references', scope) : undefined);
-  const compareNode = needsRefs && !!(scope.pod || scope.pid);
-  const nodeSockets = useCollection<Row>(compareNode ? apiUrl('sockets', {node:scope.node}) : undefined);
-  const unmatched = useMemo(() => missingSocketReferences(refs?.items || [], (compareNode ? nodeSockets : result)?.items || []), [refs,compareNode,nodeSockets,result]);
+  const nodeEvidenceInScope = !scope.pod && !scope.pid;
+  const nodeSockets = useCollection<Row>(!nodeEvidenceInScope && result?.items ? apiUrl('sockets', {node:scope.node}) : undefined);
+  const capturedSockets = nodeEvidenceInScope ? result : nodeSockets;
+  const unmatched = useMemo(() => missingSocketReferences(refs?.items || [], capturedSockets?.items || []), [refs, capturedSockets]);
   const pods = useCollection<Row>(apiUrl('pods'));
   const config = useNetworkRead<{ service_ips: string[] }>(apiUrl('network-config'));
-  const addresses = useMemo(() => new Set([...(pods?.items || []).map(p => p.pod_ip), ...(config?.data?.service_ips || [])]
-    .map(canonicalIp).filter((ip): ip is string => ip != null)), [pods, config]);
+  const dnat = useCollection<Row>(apiUrl('peer-relations', {kind:'conntrack_dnat'}));
+  const connections = useCollection<Row>(apiUrl('conntrack', {node:scope.node}));
+  const podAddresses = useMemo(() => new Set((pods?.items || []).map(p => canonicalIp(p.pod_ip))
+    .filter((ip): ip is string => ip != null)), [pods]);
+  const addresses = useMemo(() => new Set([...podAddresses, ...(config?.data?.service_ips || [])
+    .map(canonicalIp).filter((ip): ip is string => ip != null)]), [podAddresses, config]);
+  const services = useMemo(() => knownInternalServices(dnat?.items || []), [dnat]);
+  const internal = useMemo(() => ({ services, flows: knownInternalFlows(capturedSockets?.items || [], connections?.items || [], podAddresses) }),
+    [services, capturedSockets, connections, podAddresses]);
   const podNamespaces = useMemo(() => new Map((pods?.items || []).flatMap(pod =>
     typeof pod.pod_namespace === 'string' ? [[JSON.stringify([pod.node_id, pod.pod_uid]), pod.pod_namespace] as const] : [])), [pods]);
   const statsView = !evidence && !peerView && params.view !== 'unknown';
-  const nodeEvidenceInScope = !scope.pod && !scope.pid;
-  const connections = useCollection<Row>(statsView && nodeEvidenceInScope ? apiUrl('conntrack', {node: scope.node}) : undefined);
-  const externalCount = useMemo(() => connections?.items?.filter(row => externalConntrack(row,addresses)).length, [connections, addresses]);
+  const externalCount = useMemo(() => statsView && nodeEvidenceInScope ? connections?.items?.filter(row => externalConntrack(row,addresses)).length : undefined,
+    [statsView, nodeEvidenceInScope, connections, addresses]);
   const selectedScope = statsView && (params.scope === 'loop' || params.scope === 'cluster') ? params.scope : undefined;
   const summary = useMemo(() => {
     const pods = new Map<string, Bucket>(), peers = new Map<string, Bucket>();
@@ -124,7 +135,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
         groups[group] = (groups[group] || 0) + 1;
         continue;
       }
-      const scope = socketScope(socket, addresses, ip);
+      const scope = socketScope(socket, addresses, internal, ip);
       scopes[scope] = (scopes[scope] || 0) + 1;
       if (ip && scope !== 'unknown') withPeer++;
       if (selectedScope && selectedScope !== scope) continue;
@@ -149,15 +160,16 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
     }
     const sorted = (items: Map<string, Bucket>) => [...items.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     return { pods: sorted(pods), peers: sorted(peers), withPeer, scopes, groups };
-  }, [result, addresses, selectedScope, podNamespaces]);
+  }, [result, addresses, internal, selectedScope, podNamespaces]);
   const total = result?.items?.length;
-  if (!result || !pods || !config || (needsRefs && !refs) || (compareNode && !nodeSockets)) return <NetworkSkeleton/>;
-  const failure = result.error || pods.error || config.error || refs?.error || nodeSockets?.error;
+  const failure = result?.error || pods?.error || config?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error;
   if (failure) return <div className="network-screen"><Title>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
+  if (!result || !capturedSockets || !pods || !config || !dnat || !connections || (needsRefs && !refs)) return <NetworkSkeleton/>;
   const sockets = result.items || [];
-  if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} caseId={caseId}/>;
+  if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal} caseId={caseId}/>;
   if (evidence) {
-    return <V13NetworkEvidence params={params} sockets={sockets} unmatched={unmatched} addresses={addresses} caseId={caseId} nodes={nodes}/>;
+    return <V13NetworkEvidence params={params} sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
+      connectionRows={connections.items || []} caseId={caseId} nodes={nodes}/>;
   }
   const incomplete = summary.scopes.unknown || 0;
   const classified = summary.withPeer + incomplete + unmatched.length;
@@ -193,7 +205,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
                 : <span>소켓 <strong>0</strong></span>}
               {externalCount ? <a href={evidenceLink('sockets',scope,{kind:'conntrack',scope:id})}>conntrack <strong>{externalCount}</strong></a>
                 : <span>conntrack <strong>{externalCount ?? '—'}</strong></span>}
-            </small>{connections?.error && <small role="alert">{connections.error}</small>}</div> : id === 'unknown' ?
+            </small></div> : id === 'unknown' ?
             <div key={id} className={'network-scope-unknown ' + color}>
               <span className="network-scope-label">
                 <a className="network-scope-title" href={href('network', {...scope, view: 'unknown'})}>

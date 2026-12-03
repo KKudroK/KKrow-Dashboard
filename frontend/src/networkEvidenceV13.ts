@@ -145,13 +145,98 @@ export function separateSocketGroup(row: Row, ip = canonicalIp(row.dst_ip)): typ
   if (!hasAddress(ip)) return 'no_peer';
 }
 export const scopeOptions = [['cluster', '클러스터 내부', 'blue'], ['external_candidate', '외부 후보', 'amber'], ['loop', '루프백', 'purple'], ['unknown', '미확인', 'gray']] as const;
-export function socketScope(row: Row, addresses: ReadonlySet<string>, ip = canonicalIp(row.dst_ip)) {
+function serviceKey(node: string, protocol: string, ip: string, port: number) {
+  return JSON.stringify([node, protocol.toLowerCase(), ip, port]);
+}
+
+export function knownInternalServices(relations: readonly Row[]) {
+  const services = new Set<string>();
+  for (const { relation_kind, dst_pod_uid, src_node_id, protocol, service_vip } of relations) {
+    if ((relation_kind !== 'conntrack_dnat' && relation_kind !== 'conntrack_dnat_timewait') ||
+        typeof dst_pod_uid !== 'string' || !dst_pod_uid.trim() ||
+        typeof src_node_id !== 'string' || !src_node_id || typeof protocol !== 'string' || !protocol ||
+        typeof service_vip !== 'string') continue;
+    const parts = /^(.+):(\d{1,5})$/.exec(service_vip);
+    if (!parts) continue;
+    const host = parts[1];
+    const ip = canonicalIp(host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host);
+    const port = Number(parts[2]);
+    if (ip && hasAddress(ip) && port > 0 && port <= 65535) services.add(serviceKey(src_node_id, protocol, ip, port));
+  }
+  return services;
+}
+
+export type InternalSocketEvidence = {
+  services: ReadonlySet<string>;
+  flows: ReadonlySet<string>;
+};
+
+const dstNat = (1 << 5) | (1 << 8);
+const seenReply = 1 << 1;
+
+function connectedEndpoint(address: unknown, port: unknown) {
+  const ip = canonicalIp(address);
+  if (!ip || !hasAddress(ip) || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return;
+  return endpoint(ip, port);
+}
+
+function flowKeys(node: unknown, protocol: string, local: string | undefined, peer: string | undefined) {
+  if (typeof node !== 'string' || !node || (protocol !== 'tcp' && protocol !== 'udp') || !local || !peer || local === peer) return;
+  return {
+    key: JSON.stringify([node, protocol, local, peer]),
+    reverse: JSON.stringify([node, protocol, peer, local]),
+  };
+}
+
+export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly Row[], podAddresses: ReadonlySet<string>) {
+  const capturedFlows = new Map<string, string>();
+  const listeners = new Set<string>();
+  for (const row of sockets) {
+    const protocol = String(row.protocol).toLowerCase();
+    const local = connectedEndpoint(row.src_ip, row.src_port);
+    if (protocol === 'tcp' && String(row.state).toUpperCase() === 'LISTEN') {
+      if (local && typeof row.netns_inum === 'number') listeners.add(JSON.stringify([row.node_id, row.netns_inum, protocol, local]));
+      continue;
+    }
+    const pair = flowKeys(row.node_id, protocol, local, connectedEndpoint(row.dst_ip, row.dst_port));
+    if (pair) capturedFlows.set(pair.key, pair.reverse);
+  }
+
+  const flows = new Set<string>();
+  for (const [key, reverse] of capturedFlows) {
+    if (capturedFlows.has(reverse)) flows.add(key);
+  }
+  for (const row of conntrack) {
+    const status = Number(row.status_bits);
+    if (!(status & seenReply)) continue;
+    const protocol = String(row.protocol).toLowerCase();
+    const originalTarget = connectedEndpoint(row.orig_dst_ip, row.orig_dst_port);
+    const replySource = connectedEndpoint(row.reply_src_ip, row.reply_src_port);
+    if (!originalTarget || !replySource) continue;
+    const translated = (status & dstNat) === dstNat && originalTarget !== replySource;
+    if (!translated && originalTarget !== replySource) continue;
+    const pod = canonicalIp(row.reply_src_ip);
+    const reachesPod = translated && !!pod && podAddresses.has(pod);
+    const reachesListener = typeof row.netns_inum === 'number' && listeners.has(JSON.stringify([row.node_id, row.netns_inum, protocol, replySource]));
+    if (!reachesPod && !reachesListener) continue;
+    const pair = flowKeys(row.node_id, protocol, connectedEndpoint(row.orig_src_ip, row.orig_src_port), originalTarget);
+    if (pair) flows.add(pair.key);
+  }
+  return flows;
+}
+
+export function socketScope(row: Row, addresses: ReadonlySet<string>, internal?: InternalSocketEvidence, ip = canonicalIp(row.dst_ip)) {
   if (!ip || !hasAddress(ip)) return 'unknown';
   if (ip === '::1' || ip.startsWith('127.')) return 'loop';
-  return addresses.has(ip) ? 'cluster' : 'external_candidate';
+  if (addresses.has(ip)) return 'cluster';
+  if (internal && typeof row.node_id === 'string' && typeof row.protocol === 'string' && typeof row.dst_port === 'number') {
+    if (internal.services.has(serviceKey(row.node_id, row.protocol, ip, row.dst_port))) return 'cluster';
+    const pair = flowKeys(row.node_id, row.protocol.toLowerCase(), connectedEndpoint(row.src_ip, row.src_port), connectedEndpoint(ip, row.dst_port));
+    if (pair && internal.flows.has(pair.key)) return 'cluster';
+  }
+  return 'external_candidate';
 }
 export function externalConntrack(row: Row, addresses: ReadonlySet<string>) {
-  const dstNat = (1 << 5) | (1 << 8);
   const translated = (Number(row.status_bits) & dstNat) === dstNat && row.orig_dst_ip && row.reply_src_ip && row.orig_dst_ip !== row.reply_src_ip;
   return socketScope({dst_ip: translated ? row.reply_src_ip : row.orig_dst_ip}, addresses) === 'external_candidate';
 }

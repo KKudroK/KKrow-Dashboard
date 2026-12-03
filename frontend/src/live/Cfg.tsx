@@ -1,5 +1,4 @@
-import React, { lazy, Suspense, useEffect, useId, useMemo, useRef } from 'react';
-import { Search } from 'lucide-react';
+import React, { lazy, Suspense, useId, useMemo, useRef } from 'react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
 import FilterMenu from './FilterMenu';
@@ -9,8 +8,7 @@ import codeIcon from '../assets/cfg/code.png';
 import { InvestigationSkeleton } from '../Skeleton';
 import '../Cfg.css';
 
-const loadInvestigation = () => import('./CfgInvestigation');
-const Investigation = lazy(loadInvestigation);
+const Investigation = lazy(() => import('./CfgInvestigation'));
 
 const canvasWidth = 792;
 const blockWidth = 230;
@@ -203,7 +201,7 @@ function InvestigationRoute(props: LiveScreenProps) {
   </Suspense>;
 }
 
-function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
+function CfgGraph({ params, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
   const targetPage = usePage({ page: params.target_page });
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
@@ -252,20 +250,7 @@ function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
   const blockSource = useApi<FunctionDetail>(view === 'cfg' && currentDetail ? functionPath : null, {
     view: 'pseudocode', target_id: functionOnly ? undefined : target
   });
-  const preparing = useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource);
-  const { case_id: caseId, run_id: runId } = activeCase;
-  const preloadTarget = !preparing && view === 'cfg' && !scopeConflict && !functions.loading
-    && !detail.loading && !blockSource.loading && target
-    && (activeProcess?.code_units !== 0 || (activeProcess.cfg_units ?? 0) > 0) ? target : undefined;
-  useEffect(() => {
-    if (!preloadTarget) return;
-    let active = true;
-    void loadInvestigation().then(({ preloadClues }) => {
-      if (active) return preloadClues(preloadTarget, { case_id: caseId, run_id: runId });
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [preloadTarget, caseId, runId]);
-  if (preparing) return null;
+  if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
   if (scopeConflict) return <div className="cfg-screen live-screen">
     <Title>CFG</Title><Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
   </div>;
@@ -293,15 +278,15 @@ function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
       ? <Empty>선택한 분석 대상의 함수로 확인되지 않았습니다.</Empty>
       : !unit.available && <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
   const targetFilter = <QueryState query={targets}>{data => <div>
-    <label className="live-filter">분석 대상
-      <select value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
+    <div className="live-filter">
+      <select aria-label="분석 대상" value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
         {!target && <option value="">대상 선택</option>}
         {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
         {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
           {p.comm} / PID {p.pid} / {p.node_name}
         </option>] : [])}
       </select>
-    </label>
+    </div>
     {data.total > data.limit && <PageNav dragSelector=".live-filter" page={targetPage} data={data}
       go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
   </div>}</QueryState>;
@@ -386,13 +371,10 @@ function CfgGraph({ params, activeCase, onPrepared }: LiveScreenProps) {
   }
 
   return <div className="cfg-screen live-screen cfg-graph-screen">
-    <Title sub={header} end={<div className="cfg-page-actions">
-      {!!cfg?.blocks?.length && id && storedText && <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
+    <Title sub={header} end={!!cfg?.blocks?.length && id && storedText && <div className="cfg-page-actions">
+      <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
         <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
-      </a>}
-      {target && <a className="btn primary cfg-code-link" href={link({
-        view: 'investigation', process_id: params.process_id || activeProcess?.id, function_id: id, block: selected,
-      })}><Search size={17} aria-hidden="true"/>조사 단서</a>}
+      </a>
     </div>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">

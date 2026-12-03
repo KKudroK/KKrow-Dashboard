@@ -6,7 +6,7 @@ import { LoadingRows } from './Skeleton';
 import FilterMenu from './FilterMenu';
 import V13PodDiff from './V13PodDiff';
 import type { RouteParams, UrlParams } from './routeTypes';
-import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceTab, field, isTcp, isUnix, matchesPeer, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type QueueField, type Row, type Table } from './networkEvidenceV13';
+import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceTab, field, isTcp, isUnix, matchesPeer, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
 
 type Page = { total: number; items: Row[] };
 
@@ -39,7 +39,7 @@ function SocketOwners({ row, preview = false }: { row: Row; preview?: boolean })
   </span>;
   return <ul className="network-socket-owners">{owners.map((owner, index) => <li key={index}>{owner}</li>)}</ul>;
 }
-type Props = { params: UrlParams; sockets: readonly Row[]; unmatched: Row[]; addresses: ReadonlySet<string>; caseId: string; nodes: {node_id: string; node_name: string}[] };
+type Props = { params: UrlParams; sockets: readonly Row[]; unmatched: Row[]; addresses: ReadonlySet<string>; internal: InternalSocketEvidence; connectionRows: readonly Row[]; caseId: string; nodes: {node_id: string; node_name: string}[] };
 const size = 8;
 const socketGroups = [['socket', 'TCP 소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']];
 const unixGroups = [['sockets', 'Unix 소켓'], ['calls', '복원된 호출'], ['runtime', '런타임 CRI 기록']];
@@ -142,11 +142,12 @@ function Details({ row, table, tab, scope, sockets, params }: {
   </div>;
 }
 
-export default function V13NetworkEvidence({ params, sockets, unmatched, addresses, caseId, nodes }: Props) {
+export default function V13NetworkEvidence({ params, sockets, unmatched, addresses, internal, connectionRows, caseId, nodes }: Props) {
   const tab = evidenceTab(params);
   const scope = { node: params.node, pod: params.pod || params.pod_uid, pid: params.pid };
   const group = params.group || (tab === 'sessions' ? 'http' : tab === 'unix' ? 'sockets' : 'diff');
   const kind = params.kind || 'socket';
+  const socketFilter = params.scope || (kind === 'external' ? 'external_candidate' : undefined);
   const peer = params.peerIp;
   const peerScope = { ...scope, peerIp: peer, peerPort: params.peerPort };
   const sockTable = tab === 'sockets';
@@ -175,10 +176,11 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
   const sessions = useCollection<Row>(tab === 'sessions' ? apiUrl('sessions',{...scope,kind:params.source,value:params.search}) : undefined);
   const protocolTotals = useMemo(() => sessions?.items && sessionProtocolTotals(sessions.items), [sessions]);
   const arp = useCollection<Row>(tab === 'arp' && nodeEvidenceInScope ? apiUrl('neighbors', {node: scope.node}) : undefined);
-  const ctRows = useCollection<Row>(nodeEvidenceInScope && isCtx ? apiUrl('conntrack', {node: scope.node, ip:params.ip, port:params.port}) : undefined);
+  const needsFilteredConntrack = nodeEvidenceInScope && isCtx && Boolean(params.ip || params.port);
+  const filteredConntrack = useCollection<Row>(needsFilteredConntrack ? apiUrl('conntrack', {node: scope.node, ip:params.ip, port:params.port}) : undefined);
+  const ctRows = !nodeEvidenceInScope ? emptyRows : needsFilteredConntrack ? filteredConntrack?.items || emptyRows : connectionRows;
   const isOverview = tab === 'overview';
   const neighbors = useNetworkRead<Page>(isOverview && nodeEvidenceInScope ? apiUrl('neighbors', { node: scope.node, limit: 1 }) : undefined);
-  const conntrack = useNetworkRead<Page>(isOverview && nodeEvidenceInScope ? apiUrl('conntrack', { node: scope.node, limit: 1 }) : undefined);
   const localRows = useMemo(() => {
     if (collection || isOverview || tab === 'diff') return emptyRows;
     if (isRef) return unmatched;
@@ -188,26 +190,26 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
       return records.filter(row => String(row.protocol).toLowerCase().includes(group));
     }
     if (tab === 'arp') return arp?.items || emptyRows;
-    if (externalCt) return (ctRows?.items || []).filter(row => externalConntrack(row,addresses));
-    if (isCtx) return ctRows?.items || emptyRows;
+    if (externalCt) return ctRows.filter(row => externalConntrack(row,addresses));
+    if (isCtx) return ctRows;
     return sockets.filter(s => {
       if (!matchesPeer(s, peer, params.peerPort)) return false;
       if (params.socket_group) return separateSocketGroup(s) === params.socket_group;
-      if (params.scope && (separateSocketGroup(s) || socketScope(s, addresses) !== params.scope)) return false;
+      if (socketFilter && (separateSocketGroup(s) || socketScope(s, addresses, internal) !== socketFilter)) return false;
       if (tab === 'queues') return isTcp(s) && !s.is_timewait && (!queueSocket || rowKey(s, tables.queues) === queueSocket);
       if (tab === 'unix') return isUnix(s);
       if (kind === 'timewait') return s.is_timewait;
-      if (kind === 'external') return socketScope(s, addresses) === 'external_candidate';
+      if (kind === 'external') return socketFilter === 'external_candidate';
       return kind === 'all-sockets' || (isTcp(s) && !s.is_timewait);
     });
-  }, [isCtx, sockets, unmatched, sessions, group, arp, ctRows, externalCt, tab, kind, collection, isRef, isOverview, addresses, peer, params.peerPort, params.scope, params.socket_group, queueSocket]);
+  }, [isCtx, sockets, unmatched, sessions, group, arp, ctRows, externalCt, tab, kind, collection, isRef, isOverview, addresses, internal, peer, params.peerPort, socketFilter, params.socket_group, queueSocket]);
   const requested = params.row;
   const index = requested && !collection ? localRows.findIndex(row => rowKey(row, table) === requested) : -1;
   const page = collection ? pageParam : Math.min(index >= 0 ? Math.floor(index / size) + 1 : pageParam, Math.max(1, Math.ceil(localRows.length / size)));
   const rows = collection ? paged?.data?.items || emptyRows : scrollRecords ? localRows : localRows.slice((page - 1) * size, page * size);
   const total = collection ? paged?.data?.total : localRows.length;
-  const loading = collection ? !paged : (tab === 'sessions' && !sessions) || (nodeEvidenceInScope && ((tab === 'arp' && !arp) || (isCtx && !ctRows)));
-  const error = paged?.error || sessions?.error || arp?.error || ctRows?.error;
+  const loading = collection ? !paged : (tab === 'sessions' && !sessions) || (nodeEvidenceInScope && tab === 'arp' && !arp) || (needsFilteredConntrack && !filteredConntrack);
+  const error = paged?.error || sessions?.error || arp?.error || filteredConntrack?.error;
   const selected = requested ? rows.find(r => rowKey(r, table) === requested) : rows[0];
   const scrollIndex = scrollRecords ? requested ? index : page > 1 ? (page - 1) * size : -1 : -1;
   useLayoutEffect(() => {
@@ -273,8 +275,8 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
     </nav>}>{isOverview ? 'Evidence' : 'Network'}</Title>
     <div className="network-body" key={[tab, group, kind, peer, params.peerPort].join('/')}>
       {isOverview ? <>
-        <Metrics items={[[ 'TCP 소켓', stats.length ], ['TIME_WAIT', sockets.filter(s => s.is_timewait).length], ['Conntrack', conntrack?.data?.total ?? '—'], ['ARP / NDP', neighbors?.data?.total ?? '—']]}/>
-        {(neighbors?.error || conntrack?.error) && <p className="v13-error" role="alert">{neighbors?.error || conntrack?.error}</p>}
+        <Metrics items={[[ 'TCP 소켓', stats.length ], ['TIME_WAIT', sockets.filter(s => s.is_timewait).length], ['Conntrack', nodeEvidenceInScope ? connectionRows.length : '—'], ['ARP / NDP', neighbors?.data?.total ?? '—']]}/>
+        {neighbors?.error && <p className="v13-error" role="alert">{neighbors.error}</p>}
         <NetworkEvidenceOverview source={caseId} stateSource="analysis.db" nodes={nodes.filter(n => !scope.node || n.node_id === scope.node).map(n => n.node_name || n.node_id).join(' / ')}
           tcpCount={stats.length} tcpStates={states} sectionLink={navLink} indicatorsLink={href('indicators')}/>
       </> : tab === 'diff' && !isRelations ? <V13PodDiff params={params} caseId={caseId}/> : <>
