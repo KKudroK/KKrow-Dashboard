@@ -1,5 +1,4 @@
 .cfg-screen {
-  --fg: #e0e5e8;
   --muted: #a9b5be;
   --border: #49545e;
   --blue: #399dff;
@@ -34,25 +33,27 @@ main:has(> .cfg-screen) {
 .cfg-screen .cfg-code-link.primary:hover { background: #207cff; }
 .cfg-screen .cfg-code-link :is(img, svg) { flex: none; width: 17px; height: 17px; }
 .cfg-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 795fr) minmax(0, 361fr); gap: 16px; }
-.cfg-layout .panel { border-color: transparent; border-radius: 16px; }
+.cfg-layout .panel {
+  --cfg-panel-border: linear-gradient(136deg, #49545e, #313b44 62%, #293039);
+  border-color: transparent;
+  border-radius: 16px;
+}
 .cfg-layout .cfg-flow-panel {
-  background: linear-gradient(#1b2026, #1b2026) padding-box,
-    linear-gradient(136deg, #49545e, #313b44 62%, #293039) border-box;
+  background: linear-gradient(var(--surface-deep), var(--surface-deep)) padding-box, var(--cfg-panel-border) border-box;
 }
 .cfg-layout .cfg-inspector {
-  background: linear-gradient(#1e2329, #1e2329) padding-box,
-    linear-gradient(136deg, #49545e, #313b44 62%, #293039) border-box;
+  background: linear-gradient(var(--surface-low), var(--surface-low)) padding-box, var(--cfg-panel-border) border-box;
 }
 .cfg-layout .panel-head { min-height: 80px; padding: 14px 21px; }
-.cfg-flow-panel .panel-head { background: linear-gradient(129deg, #272e36 14%, #1f252b 58%, #1e2329 90%); }
-.cfg-inspector .panel-head { background: linear-gradient(107deg, #282e37 12%, #1f252a 61%, #1e2329 96%); }
+.cfg-flow-panel .panel-head { background: linear-gradient(129deg, var(--surface-light) 14%, var(--surface-mid) 58%, var(--surface-low) 90%); }
+.cfg-inspector .panel-head { background: linear-gradient(107deg, var(--surface-light) 12%, var(--surface-mid) 61%, var(--surface-low) 96%); }
 .cfg-flow-panel .panel-head small { font: 13px / 1.4 var(--font-family); word-spacing: .4em; }
 .cfg-canvas-scroll {
   min-width: 0;
   flex: 1;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  background: linear-gradient(118deg, #1c232a -2%, #1b2026 37%, #1a2026 90%);
+  background: linear-gradient(118deg, var(--surface-low) -2%, var(--surface-deep) 37%, var(--bg) 90%);
 }
 .cfg-canvas-scroll:focus-visible { outline-offset: -2px; }
 .cfg-canvas { height: 100%; min-width: 570px; min-height: 597px; position: relative; overflow: hidden; }
@@ -74,7 +75,7 @@ main:has(> .cfg-screen) {
   position: absolute;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(141deg, #2e353e 10%, #2a313a 40%, #272e36 82%) padding-box,
+  background: linear-gradient(141deg, var(--panel) 10%, var(--surface-light) 40%, var(--surface-mid) 82%) padding-box,
     linear-gradient(141deg, #555e69, #3e4851 66%, #353d47) border-box;
   color: var(--fg);
   border: 1px solid transparent;
@@ -110,7 +111,7 @@ main:has(> .cfg-screen) {
   flex-direction: column;
   min-width: 0;
   padding: 25px 19px 19px;
-  background: linear-gradient(110deg, #272e36 8%, #1f242a 38%, #1c2228 80%);
+  background: linear-gradient(110deg, var(--surface-light) 8%, var(--surface-mid) 38%, var(--surface-low) 80%);
 }
 .cfg-detail-content h3 { display: flex; flex-wrap: wrap; gap: 0 26px; font-size: 24px; font-weight: 500; }
 .cfg-range { margin-top: 10px; overflow-wrap: anywhere; }
@@ -128,7 +129,7 @@ main:has(> .cfg-screen) {
   min-height: 83px;
   margin: 0;
   padding: 10px 11px;
-  background: linear-gradient(89deg, #1b2028, #1a2026 29%);
+  background: linear-gradient(89deg, var(--surface-deep), var(--bg) 29%);
   border-color: #39424b;
   border-radius: 9px;
   font-size: 13px;
@@ -139,7 +140,8 @@ main:has(> .cfg-screen) {
   min-width: 144px;
   margin-top: auto;
   align-self: flex-start;
-  background: linear-gradient(145deg, #333b43, #2e353d 33%, #293038 84%);
+  --button-sheen: linear-gradient(145deg, var(--panel), var(--surface-light) 33%, var(--surface-mid) 84%);
+  background: var(--button-sheen);
   border-color: #414b55;
   border-radius: 7px;
 }
@@ -210,8 +212,12 @@ main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; over
 .live-cfg-graph .cfg-branch-label[data-incomplete] { color: var(--amber); }
 .live-cfg-graph .cfg-block-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-cfg-graph .cfg-block code { width: 100%; padding-block: 6px; line-height: 18px; }
+.live-cfg-graph .cfg-block code > span {
+  grid-template-columns: min(108px, 40%) minmax(0, 1fr);
+  column-gap: 8px;
+}
 .live-cfg-graph .cfg-block code > span > span:first-child { text-transform: uppercase; }
-.live-cfg-graph .cfg-block code > span > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.live-cfg-graph .cfg-block code > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cfg-record-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-screen.live-screen .cfg-snippet pre { display: block; max-height: 176px; overflow: auto; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-cfg-picker { margin-left: auto; flex: none; }
@@ -229,7 +235,6 @@ main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; over
 .live-cfg-options .live-filter-trigger { width: 100%; justify-content: space-between; }
 .live-cfg-options .live-filter-trigger span { min-width: 0; max-width: none; }
 .live-cfg-options .live-filter-options { width: 100%; max-width: none; }
-.live-cfg-options .pager { min-height: 36px; padding: 1px 4px; }
 
 @media (max-width: 752px) {
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }

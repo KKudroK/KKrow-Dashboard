@@ -197,8 +197,8 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
         </table></div>
         {!rows.length && <Empty>선택한 조건에 해당하는 레코드가 없습니다.</Empty>}
       </div>
-      {total > size && <div className="network-record-pager"><Pager page={page} total={total} size={size}
-        onChange={p => { window.location.hash = link({ p, selected: undefined }); }}/></div>}
+      {total > size && <Pager dragSelector=".table-wrap, .panel-head" page={page} total={total} size={size}
+        onChange={p => { window.location.hash = link({ p, selected: undefined }); }}/>}
       <DataSource>{provenance}</DataSource>
     </section>
     <section className="panel">

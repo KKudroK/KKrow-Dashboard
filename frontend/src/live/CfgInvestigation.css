@@ -1,0 +1,45 @@
+.ci-general.ci-embedded .page-title {
+  min-height: auto;
+  margin-bottom: 20px;
+}
+.ci-general.ci-embedded .ci-workspace {
+  grid-template-columns: minmax(250px, 32fr) minmax(0, 68fr);
+  padding: 0;
+}
+.ci-embedded .cfg-page-actions { align-items: center; }
+.ci-embedded .ci-process-picker summary { min-height: 38px; }
+.cfg-investigation-state { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+
+@media (width > 900px) and (min-height: 480px) {
+  .app:has(> .workspace > main > .ci-embedded) {
+    display: flex;
+    flex-direction: column;
+    height: var(--layout-dynamic-height);
+    min-height: 0;
+    overflow: clip;
+  }
+  .workspace:has(> main > .ci-embedded),
+  main:has(> .ci-embedded),
+  .ci-general.ci-embedded {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  main:has(> .ci-embedded) { width: 100%; margin-block: 0; }
+  .workspace:has(> main > .ci-embedded) > .topbar,
+  .ci-embedded > :is(.page-title, .cfg-investigation-state) { flex: none; }
+  .ci-general.ci-embedded .ci-workspace { grid-template-rows: minmax(0, 1fr); }
+  .ci-embedded :is(.ci-finding-scroll, .ci-code-scroll) { overscroll-behavior: contain; }
+}
+
+@media (max-width: 900px) {
+  .ci-general.ci-embedded .ci-workspace { display: flex; flex-direction: column; height: auto; }
+  .ci-embedded .ci-findings { max-height: min(44dvh, 360px); }
+  .ci-embedded .ci-document { min-height: 360px; }
+  .ci-embedded .ci-code-scroll { max-height: 55dvh; }
+}
+@media (max-width: 490px) {
+  .ci-embedded .ci-process-popover { left: 0; right: auto; }
+}

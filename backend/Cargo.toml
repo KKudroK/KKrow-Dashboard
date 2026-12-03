@@ -1,6 +1,6 @@
 [workspace]
-members = ["dashboard-api"]
-default-members = ["dashboard-api"]
+members = ["dashboard-api", "ioc-candidates", "ioc-credentials", "ioc-worker"]
+default-members = ["dashboard-api", "ioc-worker"]
 resolver = "2"
 
 [workspace.package]
@@ -15,3 +15,10 @@ clap = { version = "4.5", features = ["derive"] }
 rrudrok-storage-v13 = { package = "rrudrok-storage", git = "https://github.com/KKudroK/rrudrok.git", rev = "2430ea07623d297b52a1436699d5c4798f773d9e" }
 serde_json = "1.0"
 tokio = "1"
+chrono = "0.4"
+hex = "0.4"
+ipnet = "2.11"
+rrudrok-ioc-candidates = { path = "ioc-candidates" }
+rrudrok-ioc-credentials = { path = "ioc-credentials" }
+rusqlite = "0.32"
+sha2 = "0.10"

@@ -1,5 +1,4 @@
 .indicators-screen {
-  --fg: #e0e5e8;
   --muted: #a9b5be;
   --blue: #399dff;
   --amber: #ffb744;
@@ -18,8 +17,7 @@
 .indicators-screen .metrics { margin-bottom: 24px; }
 .indicators-screen .metric, .indicators-screen .panel {
   border-color: transparent;
-  background: linear-gradient(106deg, #282e37 8%, #1f252b 41%, #1c2228 86%) padding-box,
-    linear-gradient(140deg, #49545e, #353e48) border-box;
+  background: var(--panel-sheen) padding-box, var(--panel-edge) border-box;
 }
 .indicators-screen .panel { border-radius: 16px; }
 .indicators-screen .metric {
@@ -28,8 +26,7 @@
   align-items: flex-start;
   justify-content: center;
   gap: 7px;
-  background: linear-gradient(163deg, #282e37 8%, #1f252b 41%, #1b2128 94%) padding-box,
-    linear-gradient(142deg, #49545e, #2e353e) border-box;
+  background: var(--metric-sheen) padding-box, var(--metric-edge) border-box;
 }
 .indicators-screen .metric > span { color: var(--muted); font-size: 12px; }
 .indicators-grid {
@@ -115,7 +112,7 @@
   min-height: 113px;
   margin-bottom: 10px;
   padding: 12px 13px 10px;
-  background: linear-gradient(110deg, #353e47, #272f37);
+  background: linear-gradient(110deg, var(--panel), var(--surface-mid));
   border: 1px solid #444f59;
   border-radius: 8px;
 }
@@ -139,7 +136,7 @@
   padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: linear-gradient(104deg, #323a44, #272f37);
+  background: linear-gradient(104deg, var(--panel), var(--surface-mid));
   font-size: 14px;
   min-width: 0;
 }
@@ -221,7 +218,7 @@
   main:has(> .indicators-dashboard) { width: 100%; margin-block: 0; }
   .indicators-dashboard .indicators-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   .indicators-dashboard .indicators-grid > .panel { min-height: 0; }
-  .indicators-dashboard .indicators-grid > .panel > :is(.panel-head, .indicators-active-filters, .pager, .indicators-footer) { flex: none; }
+  .indicators-dashboard .indicators-grid > .panel > :is(.panel-head, .indicators-active-filters, .indicators-footer) { flex: none; }
   .indicators-dashboard .indicators-grid :is(.indicators-list, .indicators-preview) { min-height: 0; overflow: auto; }
   .indicators-dashboard .indicators-grid .indicators-list { flex: 1 1 0; max-height: none; }
   .indicators-dashboard .indicators-grid .indicators-local-empty { flex: 1; min-height: 0; }

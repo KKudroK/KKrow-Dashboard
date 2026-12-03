@@ -5,7 +5,6 @@ import type { UrlParams } from './routeTypes';
 import { go, href, Metrics, PanelHead, Title, Facts } from './ui';
 import podIcon from './assets/workload/pod.png';
 import processIcon from './assets/workload/process.png';
-import pathIcon from './assets/workload/path.png';
 import './Workload.css';
 
 const nodeHeight = 69;
@@ -73,8 +72,6 @@ export default function Workload({params}: { params: UrlParams }) {
           <NodeColumn label="PROCESS" color="purple" icon={<img className="workload-node-icon" src={processIcon} width="20" height="20" alt=""/>}
             items={container.processes} selected={container.processes.indexOf(process)} onPick={pick}/>
         </div></div>
-        <footer className="trail"><img className="workload-path-icon" src={pathIcon} width="20" height="20" alt=""/>
-          <span>{[pod.name, container.name, process.name].join(' / ')}</span></footer>
       </section>
       <section className="panel inspector"><PanelHead title="프로세스 상세"/><div className="detail-body">
         <h3>{process.name}</h3><p className="mono muted">PID {process.pid}</p>

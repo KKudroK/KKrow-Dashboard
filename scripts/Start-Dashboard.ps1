@@ -32,6 +32,8 @@ try {
         } finally {
             Pop-Location
         }
+        & $cargo.Source build --locked --manifest-path backend/Cargo.toml -p rrudrok-ioc-worker
+        if ($LASTEXITCODE -ne 0) { throw "IoC Worker build failed." }
         & $cargo.Source run --locked --manifest-path backend/dashboard-api/Cargo.toml -- @dashboardArgs
     } else {
         if (!(Test-Path -LiteralPath (Join-Path $guiDir 'index.html') -PathType Leaf) -or

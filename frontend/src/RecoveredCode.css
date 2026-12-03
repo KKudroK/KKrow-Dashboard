@@ -1,9 +1,9 @@
 .recovered {
-  --editor-face: #171c22;
+  --editor-face: var(--bg);
   --editor-edge: #37424f;
-  --editor-foreground: #e0e5e8;
+  --editor-foreground: var(--fg);
   --editor-accent: #399dff;
-  --editor-chrome: #242b35;
+  --editor-chrome: var(--surface-low);
   color: var(--editor-foreground);
 }
 .recovered-heading {
@@ -29,7 +29,7 @@
 }
 .function-explorer {
   min-width: 0;
-  background: #20262f;
+  background: var(--surface-deep);
   border-right: 1px solid var(--editor-edge);
   padding: 12px 5px;
 }
@@ -109,22 +109,28 @@
 .recovered-source { flex: 1; min-height: 0; padding-block: 12px; overflow: auto; overscroll-behavior-inline: contain }
 .recovered-source ol { list-style: none; padding: 0; margin: 0; width: max-content; min-width: 100% }
 .recovered-source li { display: flex; align-items: baseline; line-height: 25px; font-size: 14px }
-.recovered-source li:first-child { background: #212d3b }
+.recovered-source li:hover { background: #212d3b }
 .source-number { width: 66px; padding-right: 12px; flex: none; color: #a9b5be; text-align: right; user-select: none }
-.recovered-source code { font: inherit; white-space: pre; padding-right: 16px; color: #c9cfd6 }
-.source-indent { display: inline-block; width: calc(var(--source-indent-spaces) * 8.5px) }
+.recovered-source code, .cfg-screen .cfg-snippet pre { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; tab-size: 4 }
+.recovered-source code { white-space: pre; padding-right: 16px; color: #c9cfd6 }
 .syntax-comment { color: #828a95 }
 .syntax-keyword { color: #ba96f6 }
 .syntax-function { color: #94bae8 }
 .syntax-label { color: #acb8c4 }
 .syntax-number { color: #f1b65b }
+.syntax-string { color: #99cfac }
+.cfg-function-scope { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-deep); }
+.cfg-function-scope a { flex: 1; padding: 5px 4px; text-align: center; font-size: 12px; border-radius: 3px; color: #aeb8c5; }
+.cfg-function-scope a[aria-current] { background: #243a51; color: #dbebff; font-weight: 700; }
+.cfg-function-scope a:hover { color: #fff; }
+.cfg-all-functions { color: #94bae8; text-decoration: underline; }
+.live-code-controls .cfg-function-scope { margin-top: 10px; }
 .source-status { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 19px; align-items: center; padding-inline: 15px; background: var(--editor-chrome); border-top: 1px solid var(--editor-edge); color: #9dbbde; font-size: 12px }
 .function-tabs a:focus-visible, .recovered-source:focus-visible { outline-offset: -3px }
 .recovered-live .function-explorer { display: flex; flex-direction: column; min-height: 0; }
 .live-code-controls { padding: 12px 10px 0; }
 .live-code-controls .live-filter { display: grid; }
 .live-code-controls select { width: 100%; }
-.live-code-controls .pager { min-height: 34px; margin-top: 3px; padding: 2px 0; }
 .recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
 .recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
 @media (max-width: 880px) {

@@ -1,4 +1,10 @@
 mod config;
+mod function_focus;
+mod ioc_reader;
+mod memory;
+mod provenance;
+mod repository;
+mod vt_control;
 mod routes;
 mod v13;
 
@@ -27,6 +33,7 @@ async fn main() -> Result<()> {
         .await
         .context("Could not bind the local dashboard port")?;
     println!("Dashboard: http://{}", listener.local_addr()?);
-    axum::serve(listener, routes::router(Arc::new(config))).await?;
+    let shared = Arc::new(repository::SharedCatalogData::load(&config)?);
+    axum::serve(listener, routes::router(Arc::new(config), shared)).await?;
     Ok(())
 }

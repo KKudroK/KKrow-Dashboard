@@ -1,5 +1,5 @@
-import React, { useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { ArrowLeft, SearchX } from 'lucide-react';
 import type { RouteParams, UrlParams } from './routeTypes';
 
 export type Metric = readonly [label: string, value: ReactNode, color?: string];
@@ -43,10 +43,123 @@ export function Facts({ items }: { items: readonly Fact[] }) {
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty"><SearchX size={23}/><p>{children}</p></div>;
 }
-export function Pager({ page, total, size, onChange }: { page: number; total: number; size: number; onChange: (page: number) => void }) {
+const pageDragDistance = 48;
+
+export function Pager({ page, total, size, onChange, dragSelector, scopeSelector }: {
+  page: number; total: number; size: number; onChange: (page: number) => void;
+  dragSelector: string; scopeSelector?: string;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
   const pages = Math.max(1, Math.ceil(total / size));
-  return <footer className="pager"><span>총 {total}개</span><div><button aria-label="이전 페이지" disabled={page<=1} onClick={()=>onChange(page-1)}><ChevronLeft/></button>
-    <span>{page} / {pages}</span><button aria-label="다음 페이지" disabled={page>=pages} onClick={()=>onChange(page+1)}><ChevronRight/></button></div></footer>;
+
+  useEffect(() => {
+    const scope = scopeSelector ? anchor.current?.closest(scopeSelector) : anchor.current?.parentElement;
+    if (!scope || pages < 2) return;
+    const surfaces = [...scope.querySelectorAll<HTMLElement>(dragSelector)];
+    const addedTabStops = new Set<HTMLElement>();
+    let gesture: { id: number; x: number; y: number; surface: HTMLElement; horizontal: boolean } | undefined;
+    let suppressClick = false;
+
+    const updateSurfaces = () => {
+      for (const surface of surfaces) {
+        // Let wide tables scroll horizontally. Their existing heading can still turn the page.
+        const enabled = surface.scrollWidth <= surface.clientWidth + 1;
+        surface.toggleAttribute('data-page-drag', enabled);
+        if (enabled && surface.tabIndex < 0 && !surface.hasAttribute('tabindex')) {
+          surface.tabIndex = 0;
+          addedTabStops.add(surface);
+        } else if (!enabled && addedTabStops.delete(surface)) {
+          surface.removeAttribute('tabindex');
+        }
+      }
+    };
+    const resize = new ResizeObserver(updateSurfaces);
+    for (const surface of surfaces) {
+      resize.observe(surface);
+      if (surface.firstElementChild) resize.observe(surface.firstElementChild);
+    }
+    updateSurfaces();
+
+    const pointerDown = (event: PointerEvent) => {
+      const surface = event.currentTarget as HTMLElement;
+      if (!event.isPrimary || event.button !== 0 || !surface.hasAttribute('data-page-drag')) return;
+      if (event.target instanceof Element && event.target.closest('select, input, textarea, [contenteditable="true"]')) return;
+      suppressClick = false;
+      gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, surface, horizontal: false };
+    };
+    const pointerMove = (event: PointerEvent) => {
+      if (event.pointerId !== gesture?.id || gesture.horizontal) return;
+      const x = Math.abs(event.clientX - gesture.x);
+      const y = Math.abs(event.clientY - gesture.y);
+      if (y > 12 && y >= x) {
+        gesture = undefined;
+        return;
+      }
+      if (x < 12 || x <= y * 1.25) return;
+      gesture.horizontal = true;
+      suppressClick = true;
+      gesture.surface.setPointerCapture(event.pointerId);
+    };
+    const pointerUp = (event: PointerEvent) => {
+      if (event.pointerId !== gesture?.id) return;
+      const { x, y, horizontal } = gesture;
+      gesture = undefined;
+      const dx = event.clientX - x;
+      if (!horizontal || Math.abs(dx) < pageDragDistance || Math.abs(dx) <= Math.abs(event.clientY - y) * 1.25) return;
+      const next = Math.max(1, Math.min(pages, page + (dx < 0 ? 1 : -1)));
+      if (next !== page) onChange(next);
+    };
+    const pointerCancel = (event: PointerEvent) => {
+      if (event.pointerId === gesture?.id) gesture = undefined;
+    };
+    const cancelNativeDrag = (event: DragEvent) => {
+      if (gesture) event.preventDefault();
+    };
+    const click = (event: MouseEvent) => {
+      if (!suppressClick || !event.detail) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.target !== event.currentTarget || event.defaultPrevented ||
+          !(event.currentTarget as HTMLElement).hasAttribute('data-page-drag')) return;
+      const offset = event.key === 'ArrowRight' || event.key === 'PageDown' ? 1
+        : event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : 0;
+      if (!offset) return;
+      event.preventDefault();
+      const next = Math.max(1, Math.min(pages, page + offset));
+      if (next !== page) onChange(next);
+    };
+
+    for (const surface of surfaces) {
+      surface.addEventListener('keydown', keyDown);
+      surface.addEventListener('pointerdown', pointerDown);
+      surface.addEventListener('dragstart', cancelNativeDrag);
+      surface.addEventListener('click', click, true);
+    }
+    window.addEventListener('pointermove', pointerMove);
+    window.addEventListener('pointerup', pointerUp);
+    window.addEventListener('pointercancel', pointerCancel);
+
+    return () => {
+      resize.disconnect();
+      for (const surface of surfaces) {
+        surface.removeEventListener('keydown', keyDown);
+        surface.removeEventListener('pointerdown', pointerDown);
+        surface.removeEventListener('dragstart', cancelNativeDrag);
+        surface.removeEventListener('click', click, true);
+      }
+      for (const surface of surfaces) surface.removeAttribute('data-page-drag');
+      for (const surface of addedTabStops) surface.removeAttribute('tabindex');
+      window.removeEventListener('pointermove', pointerMove);
+      window.removeEventListener('pointerup', pointerUp);
+      window.removeEventListener('pointercancel', pointerCancel);
+    };
+  }, [dragSelector, scopeSelector, page, pages, onChange]);
+
+  return pages > 1 ? <span hidden ref={anchor}/> : null;
 }
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return <a className="btn" href={to}><ArrowLeft size={15}/>{children}</a>;

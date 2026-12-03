@@ -138,9 +138,9 @@ export default function IndicatorDetails({ item, params, status, pending, checke
       <div className="ioc-details-side">
         <section className="panel">
           <PanelHead title="발견 위치"/>
-          <div className="ioc-finding-list">
+          <div className="ioc-finding-list" role="region" aria-label="발견 위치" tabIndex={0}>
             {records.map(record => <a key={record.id} href={indicatorContextHref(item, params, record.id)}>
-              <span className="ioc-finding-id mono blue">{record.id}</span>
+              <span className="ioc-finding-id mono blue" title={record.id}>{record.id}</span>
               <span><strong>{record.pod}</strong><small>{record.label}</small></span>
               <ArrowRight size={16} aria-hidden="true"/>
             </a>)}

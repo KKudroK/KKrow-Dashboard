@@ -5,27 +5,23 @@ import type { DemoFunction } from './data';
 import { BackLink, Empty } from './ui';
 import './RecoveredCode.css';
 
-const tokenPattern = /(\/\/.*|\b(?:func|if|goto|return|uintptr)\b|\bmain\.\w+|\bloc_[0-9a-fA-F]+\b|\b\d+\b)/g;
+const tokenPattern = /(\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])'|\b(?:0[xX][\da-fA-F_]+|0[bB][01_]+|\d[\d_]*)\b|[A-Za-z_]\w*(?:(?:\.|\/|::)[A-Za-z_]\w*)*)/g;
+const keywords = new Set('func fn let mut const static unsafe if else goto return for while loop break continue switch case default match struct var void bool int char long unsigned uintptr true false nil null NULL'.split(' '));
 
-function CodeLine({ text }: { text: string }) {
-  const indentation = text.match(/^ +/)?.[0] ?? '';
-  const indentationStyle: React.CSSProperties & { '--source-indent-spaces': number } = {
-    '--source-indent-spaces': indentation.length
-  };
-  const tokens = text.slice(indentation.length).split(tokenPattern).map((part, index) => {
+export function CodeLine({ text }: { text: string }) {
+  const parts = text.split(tokenPattern);
+  return <>{parts.map((part, index) => {
     if (index % 2 === 0) return part;
-    let type = 'keyword';
-    if (part.startsWith('//')) type = 'comment';
-    else if (part.startsWith('main.')) type = 'function';
-    else if (part.startsWith('loc_')) type = 'label';
+    let type: string;
+    if (part.startsWith('//') || part.startsWith('/*')) type = 'comment';
+    else if (part.startsWith('"') || part.startsWith("'")) type = 'string';
     else if (/^\d/.test(part)) type = 'number';
+    else if (keywords.has(part) || /^(?:[iu](?:8|16|32|64|128|size)|u?int(?:8|16|32|64)_t)$/.test(part)) type = 'keyword';
+    else if (/^(?:loc|bb)_[\da-f]+$/i.test(part)) type = 'label';
+    else if (/^\s*\(/.test(parts[index + 1])) type = 'function';
+    else return part;
     return <span key={index} className={'syntax-' + type}>{part}</span>;
-  });
-
-  return <>
-    {indentation && <span className="source-indent" style={indentationStyle}>{indentation}</span>}
-    {tokens}
-  </>;
+  })}</>;
 }
 
 function FunctionLabel({ name }: { name: string }) {

@@ -126,10 +126,9 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
             <span className="network-count mono">{items.length}<ChevronRight size={15}/></span>
           </a>;
         })}
-        {peers.length ? <div className="network-peer-pager">
-          <small>상대 {peers.length}개</small>
-          <Pager page={page} total={peers.length} size={size} onChange={p => go('network', { ...params, p })}/>
-        </div> : <div className="network-overview-empty">상대 0개</div>}
+        {peers.length ? <Pager dragSelector=".network-overview-row, .network-list-heading" page={page}
+          total={peers.length} size={size} onChange={p => go('network', { ...params, p })}/>
+          : <div className="network-overview-empty">상대 0개</div>}
       </section>
     </div>
     <footer className="network-source mono">api-usage-lab / memory-net-lab</footer>

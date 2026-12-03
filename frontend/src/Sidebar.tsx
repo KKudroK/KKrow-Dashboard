@@ -1,0 +1,36 @@
+import { GitFork } from 'lucide-react';
+import { href } from './ui';
+import logo from './assets/shell/kkudrok.png';
+import workloadIcon from './assets/shell/workload.png';
+import cfgIcon from './assets/shell/cfg.png';
+import networkIcon from './assets/shell/network.png';
+import indicatorsIcon from './assets/shell/indicators.png';
+
+const screens = [
+  { id: 'workload', name: 'Workload Relation', icon: workloadIcon },
+  { id: 'cfg', name: 'CFG', icon: cfgIcon },
+  { id: 'network', name: 'Network', icon: networkIcon },
+  { id: 'provenance', name: 'Provenance Graph', icon: null },
+  { id: 'indicators', name: 'Indicators', icon: indicatorsIcon }
+];
+export default function Sidebar({ current }: { current: string }) {
+  return <aside className="sidebar">
+    <a className="brand" href={href('workload')} aria-label="KKudroK 홈">
+      <img src={logo} alt="" width="48" height="48"/>
+      <strong>KKudroK</strong>
+    </a>
+    <nav className="main-nav" aria-label="주 탐색">
+      {screens.map(({ id, name, icon }) => <a
+        key={id}
+        className="nav-item"
+        href={href(id)}
+        aria-current={id === current ? 'page' : undefined}
+        aria-label={name}
+        title={name}
+      >
+        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={18} aria-hidden="true"/>}
+        <span>{name}</span>
+      </a>)}
+    </nav>
+  </aside>;
+}

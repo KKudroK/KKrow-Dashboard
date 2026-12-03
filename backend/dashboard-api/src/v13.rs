@@ -91,6 +91,17 @@ pub fn read(
     let filter = query.filter();
     let data = match (collection, id) {
         ("summary", None) => to_value(reader.summary()?)?,
+        ("network-config", None) => {
+            let scope = match std::fs::read(config.case_dir.join("case_scope.json")) {
+                Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
+                Err(e) => return Err(e.into()),
+            };
+            json!({ "service_ips": scope.get("service_ips").and_then(Value::as_array).cloned().unwrap_or_default() })
+        }
+        ("socket-references", None) => {
+            to_value(reader.open_files(&filter, None, Some("socket"), None, false)?)?
+        }
         ("pods", None) => {
             to_value(reader.pods(&filter, query.namespace.as_deref(), query.state.as_deref())?)?
         }
@@ -120,6 +131,34 @@ pub fn read(
             query.port,
             false,
         )?)?,
+        ("neighbors", None) => to_value(reader.neighbors(
+            &filter,
+            query.ip.as_deref(),
+            None,
+            None,
+            query.state.as_deref(),
+        )?)?,
+        ("sessions", None) => to_value(reader.sessions(
+            &filter,
+            query.protocol.as_deref(),
+            query.kind.as_deref(),
+            None,
+            None,
+            false,
+            query.value.as_deref(),
+        )?)?,
+        ("buffers", None) => {
+            to_value(reader.data_buffers(&filter, query.kind.as_deref(), None, None, None)?)?
+        }
+        ("pod-diff", None) => to_value(reader.replica_differences(
+            &filter,
+            query.name.as_deref(),
+            query.kind.as_deref(),
+            None,
+        )?)?,
+        ("peer-relations", None) => {
+            to_value(reader.peer_relations(&filter, None, None, query.kind.as_deref(), false)?)?
+        }
         ("code", None) => to_value(reader.code_units(
             &filter,
             query.module.as_deref(),

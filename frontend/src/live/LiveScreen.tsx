@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import { href, Title } from '../ui';
+import { LoadingRows } from '../Skeleton';
+import V13Network from '../V13Network';
+import { CaseApiCache, QueryState, useApi, usePage } from './api';
+import Cfg from './Cfg';
+import Workload from './Workload';
+import Indicators from './Indicators';
+import ProvenanceGraph from './ProvenanceGraph';
+import WorkloadMemory from './WorkloadMemory';
+import PacketFilters from './PacketFilters';
+import { memoryPageSize } from './MemoryEvidence';
+import type { CaseSummary, FilterEvidence, MemoryPage, Process, RouteParams, UrlParams } from './contracts';
+import '../WorkloadGraph.css';
+import '../ProvenanceGraph.css';
+
+function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: UrlParams }) {
+  // Resolve older v13 links to the same scoped IDs the case API uses.
+  const { node, target_id: target, unit } = params;
+  const scoped = node && target && !target.startsWith(node + ':') ? node + ':' + target : target;
+  const [resolved, setResolved] = useState<{ key: string; id: string }>();
+  const key = node && target && unit ? JSON.stringify([node, target, unit]) : undefined;
+  useEffect(() => {
+    let current = true;
+    if (key) crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)).then(bytes => {
+      const id = 'function_' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+      if (current) setResolved({key, id});
+    });
+    return () => { current = false; };
+  }, [key]);
+  if (key && resolved?.key !== key) return <LoadingRows/>;
+  return <Cfg activeCase={activeCase} params={{...params, target_id: scoped, function_id: params.function_id || (key ? resolved?.id : undefined),
+    view: params.view === 'source' ? 'pseudocode' : params.view}}/>;
+}
+
+function Screen({ page, params, activeCase }: { page: string; params: UrlParams; activeCase: CaseSummary }) {
+  const memory = page === 'workload' && !!params.evidence && ['resources','execution','stacks'].includes(params.evidence);
+  const process = useApi<Process>(params.process_id && (memory || page === 'network') ? '/processes/' + encodeURIComponent(params.process_id) : null);
+  const filterPage = usePage(params);
+  const packetFilters = page === 'network' && params.view === 'packet-filters';
+  const filters = useApi<MemoryPage<FilterEvidence>>(packetFilters ? '/memory/filters' : null, {
+    node: params.node, process_id: params.process_id, pod_uid: params.pod_uid, limit: memoryPageSize, offset: (filterPage-1)*memoryPageSize
+  });
+  if (memory) return <QueryState query={process} fallback={<LoadingRows/>}>{p => <WorkloadMemory params={params} activeCase={activeCase} process={p}/>}</QueryState>;
+  if (packetFilters) {
+    const link = (changes: RouteParams) => href('network', {...params, ...changes});
+    return <div className="network-screen live-screen"><Title end={<a className="btn" href={href('workload',{...params,evidence:'resources',view:null})}>메모리 근거</a>}>Network</Title>
+      <PacketFilters query={filters} params={params} link={link} activeCase={activeCase} controls={null} page={filterPage}/></div>;
+  }
+  if (page === 'workload') return <Workload activeCase={activeCase} params={params}/>;
+  if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
+  if (page === 'indicators') return <Indicators activeCase={activeCase} params={params}/>;
+  if (page === 'network') {
+    if (params.process_id && !process.data) return <QueryState query={process} fallback={<LoadingRows/>}>{() => null}</QueryState>;
+    const scope = process.data ? {...params,node:process.data.node_id,pid:String(process.data.host_pid)} : params;
+    return <V13Network params={scope} caseId={activeCase.case_id} nodes={activeCase.nodes.map(n=>({node_id:n.id,node_name:n.name}))}/>;
+  }
+  return <ProvenanceGraph activeCase={activeCase} params={params}/>;
+}
+
+export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
+  const query = useApi<CaseSummary>('/case');
+  return <QueryState query={query} fallback={<LoadingRows/>}>{activeCase =>
+    <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
+      <Screen page={page} params={params} activeCase={activeCase}/>
+    </CaseApiCache>}</QueryState>;
+}
