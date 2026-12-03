@@ -3,7 +3,6 @@ import {
   Activity,
   ArrowLeft,
   ArrowRight,
-  Binary,
   Box,
   Check,
   Copy,
@@ -68,12 +67,8 @@ const ENTITY_KIND_LABEL: Record<string, string> = {
   socket: '소켓',
   endpoint: '원격 주소',
   file: '파일',
-  library: '라이브러리',
   pipe: '파이프',
   tty: '터미널',
-  namespace: '네임스페이스',
-  code_page: '코드 영역',
-  code_region: '코드 영역',
   unknown: '미확인',
 };
 
@@ -171,15 +166,8 @@ function EntityIcon({ kind, size = 14 }: { kind: string; size?: number }) {
     case 'file':
     case 'tty':
       return <FileText size={size} aria-hidden="true" />;
-    case 'library':
-      return <FileCode2 size={size} aria-hidden="true" />;
     case 'pipe':
       return <GitBranch size={size} aria-hidden="true" />;
-    case 'namespace':
-      return <Layers size={size} aria-hidden="true" />;
-    case 'code_page':
-    case 'code_region':
-      return <Binary size={size} aria-hidden="true" />;
     default:
       return <Box size={size} aria-hidden="true" />;
   }
@@ -189,7 +177,7 @@ function badgeTone(badge: string): string {
   if (badge.includes('TLS') || badge.includes('AEAD') || badge.includes('Stack') || badge.includes('Runtime') || badge.includes('Handle')) {
     return 'pg-badge-accent';
   }
-  if (badge.includes('Unlinked') || badge.includes('Anomaly') || badge.includes('Spoof') || badge.includes('Filter') || badge.includes('Ptrace')) {
+  if (badge.includes('Unlinked')) {
     return 'pg-badge-alert';
   }
   if (badge.includes('Syscall') || badge.includes('Queue')) {
