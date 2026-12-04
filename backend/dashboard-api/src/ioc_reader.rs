@@ -3,7 +3,7 @@ use crate::{
     routes::{ApiError, ApiResult, Filters},
 };
 use rrudrok_storage_v13::IndicatorCandidate;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, ToSql};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,22 +12,38 @@ use std::{
 
 const KINDS: &[&str] = &["ip", "domain"];
 
-pub fn reputation_feature(db: &Connection) -> rusqlite::Result<Value> {
-    let (columns, required): (usize, usize) = db.query_row(
-        "SELECT COUNT(*), COUNT(*) FILTER (WHERE name IN
-         ('run_id','indicator_kind','indicator_value','stats_json','vt_analyzed_at','looked_up_at'))
+enum ReputationSchema {
+    Native,
+    PerRun,
+    Missing,
+    Incompatible,
+}
+
+fn reputation_schema(db: &Connection) -> rusqlite::Result<ReputationSchema> {
+    db.query_row(
+        "SELECT COUNT(*),
+                COUNT(*) FILTER (WHERE name IN ('indicator_kind','normalized_value','last_analysis_stats','last_analysis_date','fetched_at')),
+                COUNT(*) FILTER (WHERE name IN ('run_id','indicator_kind','indicator_value','stats_json','vt_analyzed_at','looked_up_at'))
          FROM pragma_table_info('ioc_reputation')",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(availability(
-        required == 6,
-        if columns == 0 {
-            "reputation_not_stored"
-        } else {
-            "reputation_schema_mismatch"
+        |row| {
+            let counts: (usize, usize, usize) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            Ok(match counts {
+                (0, _, _) => ReputationSchema::Missing,
+                (_, 5, _) => ReputationSchema::Native,
+                (_, _, 6) => ReputationSchema::PerRun,
+                _ => ReputationSchema::Incompatible,
+            })
         },
-    ))
+    )
+}
+
+pub fn reputation_feature(db: &Connection) -> rusqlite::Result<Value> {
+    Ok(match reputation_schema(db)? {
+        ReputationSchema::Native | ReputationSchema::PerRun => availability(true, ""),
+        ReputationSchema::Missing => availability(false, "reputation_not_stored"),
+        ReputationSchema::Incompatible => availability(false, "reputation_schema_mismatch"),
+    })
 }
 
 struct Report {
@@ -69,20 +85,34 @@ fn read_reports(
     run: &str,
     kind: Option<&str>,
 ) -> anyhow::Result<BTreeMap<IndicatorKey, Report>> {
-    let mut stmt = db.prepare(
-        "SELECT indicator_kind, indicator_value, stats_json,
-                CAST(vt_analyzed_at AS TEXT), CAST(looked_up_at AS TEXT)
-         FROM ioc_reputation WHERE run_id = ?1 AND indicator_kind IN ('ip','domain')
-         AND (?2 IS NULL OR indicator_kind = ?2)",
-    )?;
-    let mut rows = stmt.query(params![run, kind])?;
+    let (sql, bindings): (&str, &[&dyn ToSql]) = match reputation_schema(db)? {
+        ReputationSchema::Native => (
+            "SELECT indicator_kind, normalized_value, last_analysis_stats,
+                    CAST(last_analysis_date AS TEXT), CAST(fetched_at AS TEXT)
+             FROM ioc_reputation WHERE indicator_kind IN ('ip','domain')
+             AND (?1 IS NULL OR indicator_kind = ?1)",
+            &[&kind],
+        ),
+        ReputationSchema::PerRun => (
+            "SELECT indicator_kind, indicator_value, stats_json,
+                    CAST(vt_analyzed_at AS TEXT), CAST(looked_up_at AS TEXT)
+             FROM ioc_reputation WHERE run_id = ?2 AND indicator_kind IN ('ip','domain')
+             AND (?1 IS NULL OR indicator_kind = ?1)",
+            &[&kind, &run],
+        ),
+        ReputationSchema::Missing | ReputationSchema::Incompatible => return Ok(BTreeMap::new()),
+    };
+    let mut stmt = db.prepare(sql)?;
+    let mut rows = stmt.query(bindings)?;
     let mut reports = BTreeMap::new();
     while let Some(row) = rows.next()? {
         let kind: String = row.get(0)?;
         let value = canonical_value(&kind, &row.get::<_, String>(1)?);
         let stats: Option<String> = row.get(2)?;
         let report = Report {
-            stats: stats.as_deref().map(serde_json::from_str).transpose()?,
+            stats: stats
+                .as_deref()
+                .and_then(|text| serde_json::from_str(text).ok()),
             vt_analyzed_at: row
                 .get::<_, Option<String>>(3)?
                 .as_deref()
@@ -125,80 +155,78 @@ fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Value, O
     }
 }
 
+fn key(kind: &str, value: &str) -> String {
+    id("indicator", (kind, value))
+}
+
 pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     Filters::require_values(f.kind.as_deref(), KINDS)?;
-    Filters::require_values(f.status.as_deref(), &["completed", "not_stored"])?;
-    Filters::require_values(f.view.as_deref(), &["list", "reports"])?;
-    let db = c.reader.connection();
-    let feature = reputation_feature(db)?;
-    let reports = if feature["available"] == true {
-        read_reports(db, &c.run_id, f.kind.as_deref())?
-    } else {
-        BTreeMap::new()
-    };
-    let mut groups = BTreeMap::<IndicatorKey, Vec<IndicatorCandidate>>::new();
-    for row in rrudrok_ioc_candidates::read(&c.reader, f.kind.as_deref())? {
+    Filters::require_values(f.status.as_deref(), &["completed", "not_started"])?;
+    Filters::require_values(f.view.as_deref(), &["list"])?;
+    let reports = read_reports(c.reader.connection(), &c.run_id, None)?;
+    let mut groups = BTreeMap::<(String, String), Vec<IndicatorCandidate>>::new();
+    for row in rrudrok_ioc_candidates::read(&c.reader, None)? {
         let value = canonical_value(&row.indicator_kind, &row.indicator_value);
         groups
             .entry((row.indicator_kind.clone(), value))
             .or_default()
             .push(row);
     }
-    let observed = groups.len();
-    for key in reports.keys() {
-        groups.entry(key.clone()).or_default();
-    }
 
-    let reports_only = f.view.as_deref() == Some("reports");
     let mut result = Vec::new();
-    let mut available_statuses = BTreeSet::new();
-    for (key, evidence) in groups {
-        let report = reports.get(&key);
-        let (kind, value) = key;
-        let indicator_id = id("indicator", (&kind, &value));
-        if let Some(wanted) = detail {
-            // Older deep links used the spelling in the observation.
-            if wanted != indicator_id
+    let (mut observed, mut stored, mut flagged) = (0, 0, 0);
+    for ((kind, value), evidence) in groups {
+        let key_id = key(&kind, &value);
+        // Older links can contain the hash of the original observation value.
+        if detail.is_some_and(|wanted| {
+            wanted != key_id
                 && !evidence
                     .iter()
-                    .any(|r| id("indicator", (&kind, &r.indicator_value)) == wanted)
-            {
-                continue;
-            }
-        } else if reports_only {
-            if report.is_none() {
-                continue;
-            }
-        } else if evidence.is_empty() || (kind == "ip" && !report.is_some_and(Report::flagged)) {
+                    .any(|row| wanted == key(&kind, &row.indicator_value))
+        }) {
             continue;
         }
+        let report = reports.get(&(kind.clone(), value.clone()));
+        observed += 1;
+        stored += usize::from(report.is_some());
+        flagged += usize::from(report.is_some_and(Report::flagged));
         let status = if report.is_some() {
             "completed"
         } else {
-            "not_stored"
+            "not_started"
         };
-        available_statuses.insert(status);
-        if f.status.as_deref().is_some_and(|wanted| status != wanted) {
+        if f.kind.as_deref().is_some_and(|wanted| wanted != kind)
+            || f.status.as_deref().is_some_and(|wanted| wanted != status)
+        {
             continue;
         }
-
+        let workload_count = evidence
+            .iter()
+            .filter_map(|r| r.pod_uid.as_deref())
+            .filter(|uid| !uid.is_empty())
+            .collect::<BTreeSet<_>>()
+            .len();
         let mut row = json!({
-            "id": indicator_id, "kind": kind, "value": value, "status": status,
-            "report_status": report.map(|_| "found"), "stats": report.and_then(|r| r.stats.as_ref()),
+            "id": key_id, "kind": kind, "value": value, "status": status,
+            "stats": report.and_then(|r| r.stats.as_ref()),
             "vt_analyzed_at": report.and_then(|r| r.vt_analyzed_at.as_deref()),
             "looked_up_at": report.and_then(|r| r.looked_up_at.as_deref()),
-            "evidence_count": evidence.len(),
-            "workload_count": evidence.iter().filter_map(|r| r.pod_uid.as_deref()).collect::<BTreeSet<_>>().len()
+            "evidence_count": evidence.len(), "workload_count": workload_count
         });
         if detail.is_some() {
-            row["evidence"] = json!(evidence.iter().take(200).map(|r| {
-                let (kind, source_id, link) = candidate_source(r);
-                json!({
-                    "id": r.indicator_id, "kind": kind, "source_record_id": source_id,
-                    "network_evidence_id": link, "node_id": r.node_id, "node_name": r.node_name, "pod_uid": r.pod_uid,
-                    "host_pid": r.host_pid, "file_path": r.file_path
+            row["evidence"] = json!(evidence
+                .iter()
+                .take(200)
+                .map(|r| {
+                    let (kind, source_id, link) = candidate_source(r);
+                    json!({
+                        "id": r.indicator_id, "kind": kind, "source_table": r.source_table,
+                        "source_record_id": source_id, "network_evidence_id": link,
+                        "node_id": r.node_id, "node_name": r.node_name, "pod_uid": r.pod_uid,
+                        "host_pid": r.host_pid, "file_path": r.file_path
+                    })
                 })
-            }).collect::<Vec<_>>());
+                .collect::<Vec<_>>());
             return Ok(row);
         }
         result.push(row);
@@ -207,14 +235,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         return Err(ApiError::Missing);
     }
     let mut page = f.page(result);
-    if f.kind.is_none() && f.status.is_none() {
-        page["summary"] = json!({
-            "observed": observed, "reports": reports.len(),
-            "flagged": reports.values().filter(|report| report.flagged()).count()
-        });
-    }
-    page["available_statuses"] = json!(available_statuses);
-    page["feature"] = feature;
+    page["summary"] = json!({"indicators": observed, "stored_reports": stored, "flagged": flagged});
     Ok(page)
 }
 
@@ -226,7 +247,9 @@ mod tests {
     fn legacy_database_and_incompatible_table_have_distinct_states() -> anyhow::Result<()> {
         let db = Connection::open_in_memory()?;
         assert_eq!(reputation_feature(&db)?["reason"], "reputation_not_stored");
+        assert!(read_reports(&db, "a", None)?.is_empty());
         db.execute_batch("CREATE TABLE ioc_reputation(indicator_value TEXT)")?;
+        assert!(read_reports(&db, "a", None)?.is_empty());
         assert_eq!(
             reputation_feature(&db)?["reason"],
             "reputation_schema_mismatch"
@@ -265,6 +288,37 @@ mod tests {
             clean.vt_analyzed_at.as_deref(),
             Some("2025-01-01T00:00:00Z")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_native_reports_by_normalized_indicator() -> anyhow::Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            r#"
+            CREATE TABLE ioc_reputation (
+                indicator_kind TEXT, normalized_value TEXT, last_analysis_stats TEXT,
+                last_analysis_date INTEGER, fetched_at INTEGER,
+                PRIMARY KEY (indicator_kind, normalized_value)
+            );
+            INSERT INTO ioc_reputation VALUES
+                ('domain','example.org','{"suspicious":2}',NULL,1735689600),
+                ('ip','2001:db8::1','{"malicious":0}',1735689600,1735689601);
+            PRAGMA query_only=ON;
+        "#,
+        )?;
+        assert_eq!(reputation_feature(&db)?["available"], true);
+        let reports = read_reports(&db, "active-run", Some("domain"))?;
+        assert_eq!(reports.len(), 1);
+        let saved = &reports[&("domain".into(), "example.org".into())];
+        assert!(saved.flagged());
+        assert_eq!(saved.looked_up_at.as_deref(), Some("2025-01-01T00:00:00Z"));
+        assert!(saved.vt_analyzed_at.is_none());
+        let all = read_reports(&db, "active-run", None)?;
+        assert_eq!(all.len(), 2);
+        let ip = &all[&("ip".into(), "2001:db8::1".into())];
+        assert!(!ip.flagged());
+        assert_eq!(ip.vt_analyzed_at.as_deref(), Some("2025-01-01T00:00:00Z"));
         Ok(())
     }
 }

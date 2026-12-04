@@ -2,9 +2,9 @@
 
 ## 현재 분석 DB 지원 범위
 
-기본 화면은 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Dashboard API는 시작할 때 스키마 버전과 view_state를 확인합니다. Workload, Processes, CFG, Sockets, Conntrack, Indicators, Activities 화면에서 노드와 Pod 범위를 지정하고 저장된 행의 상세 필드를 볼 수 있습니다. CFG 함수는 저장된 흐름과 호출 관계도 조회합니다.
+기본 화면은 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Dashboard API는 시작할 때 스키마 버전과 view_state를 확인합니다. 화면별로 저장된 행의 상세 정보와 관련 필터를 제공합니다. CFG 함수는 저장된 흐름과 호출 관계도 조회합니다.
 
-실제 DB 조회는 /api/v1/v13/summary, /api/v1/v13/pods, /processes, /code, /sockets, /conntrack, /indicators, /activities 경로를 사용합니다. 각 목록은 20건씩 표시하며, 노드와 Pod 필터 및 화면별 검색을 지원합니다.
+분석 결과는 Dashboard API로 조회합니다. Indicators는 /api/v1/indicators에서 관측 지표와 저장된 평판을 함께 읽습니다.
 
 기존 관계 그래프와 평판 조회 예시는 ?demo=1 화면에만 남아 있습니다. 이 화면의 값은 예시 데이터이며, 아래의 화면별 사용법은 실제 Schema v13 DB 화면에 적용되지 않습니다.
 
@@ -16,23 +16,9 @@ Kubernetes 메모리 포렌식 결과를 탐색하는 React와 TypeScript 기반
 
 ### Indicators와 rrudrok 평판 결과 연동
 
-VirusTotal 조회와 키 관리는 rrudrok이 담당합니다. GUI는 사건의 analysis.db를 읽기 전용으로 열어 관측 지표와 저장된 평판을 표시합니다. **관측 지표**에는 관측된 도메인과 악성 또는 의심 판정이 있는 관측 IP가 표시됩니다. **저장된 평판**에는 탐지 수와 관계없이 해당 분석 실행의 모든 IP 및 도메인 보고서가 표시됩니다. 상세 화면에서 판정별 엔진 수, VirusTotal 분석 시각, rrudrok 조회 시각과 연결된 관측 근거를 확인할 수 있습니다.
+Indicators는 analysis.db에 관측 출처가 있는 IP와 도메인을 표시합니다. VirusTotal 조회와 키 관리는 rrudrok CLI에서 수행합니다. 대시보드는 저장된 보고서가 있는 지표의 상세 화면에 판정 집계와 시각을 표시합니다.
 
-아래는 추후 rrudrok 작성기와 연동하기 위해 GUI가 지원하는 선택 테이블 형식입니다. 작성기는 성공적으로 받은 최신 VirusTotal 보고서 한 건을 분석 실행 및 정규화한 지표별로 저장합니다. 도메인은 소문자로 저장하고 끝의 점을 제거하며, IP는 표준 문자열로 저장합니다. stats_json은 VirusTotal last_analysis_stats 형식의 객체이며 각 값은 음수가 아닌 정수입니다. 집계가 없으면 NULL을 사용합니다. 시각은 UTC RFC 3339 문자열 또는 Unix 초로 읽을 수 있습니다.
-
-~~~sql
-CREATE TABLE ioc_reputation (
-    run_id TEXT NOT NULL,
-    indicator_kind TEXT NOT NULL CHECK (indicator_kind IN ('ip', 'domain')),
-    indicator_value TEXT NOT NULL,
-    stats_json TEXT,
-    vt_analyzed_at TEXT,
-    looked_up_at TEXT,
-    PRIMARY KEY (run_id, indicator_kind, indicator_value)
-);
-~~~
-
-테이블이 없는 기존 DB에서는 관측 근거를 계속 볼 수 있습니다. 평판 행이 없는 지표는 **평판 미저장**으로 표시합니다. GUI는 이 테이블을 생성하거나 갱신하지 않습니다.
+현재 ioc_reputation 테이블은 indicator_kind와 normalized_value를 복합 기본 키로 사용합니다. last_analysis_stats에 판정 집계를, last_analysis_date와 fetched_at에 각각 분석 시각과 조회 시각을 Unix 초로 저장합니다. 예전 형식의 DB에서는 run_id로 현재 분석 실행을 선택하고 indicator_value, stats_json, vt_analyzed_at, looked_up_at을 읽습니다.
 
 ## 빠른 시작
 
@@ -101,11 +87,15 @@ bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
 
 ### Indicators
 
-1. **관측 지표**에서 유형과 상태로 IP와 도메인 후보를 좁힌 뒤 지표를 선택하면 오른쪽에 미리보기가 열립니다. URL에서 확인된 공개 호스트는 IP나 도메인 후보로 합칩니다.
-2. **지표 상세**의 **발견 위치**에서 저장된 노드, Pod UID, PID 또는 파일 경로를 확인합니다. 소켓이나 세션 링크가 표시되면 **Network**의 원본 근거로 이동합니다.
-3. **조회 현황**에서 Worker 작업 상태를 확인합니다. 저장된 평판 보고서와 조회 시각은 **지표 상세**에 표시됩니다.
+1. **관측 목록**에서 실제 관측된 IP와 도메인을 유형별로 확인합니다. URL에서 확인된 호스트도 목록에 포함됩니다. 같은 지표는 정규화한 값으로 묶고 관측 출처는 상세에서 확인합니다. 저장된 평판이 있으면 평판 필터도 표시됩니다.
+2. **지표 상세**에서 노드, Pod UID, PID, 출처 테이블과 레코드 ID를 확인합니다. VirusTotal 판정 집계와 분석 및 조회 시각은 analysis.db의 ioc_reputation에서 읽습니다. 저장된 평판이 없으면 관측 기록만 표시합니다.
+3. 평판을 수집하려면 rrudrok CLI에서 결과 디렉터리를 선택하고 API 키를 등록한 다음 조회를 실행합니다. Dashboard는 완료된 analysis.db를 읽기 전용으로 엽니다.
 
-v9처럼 지표 후보를 저장하지 않은 결과는 Indicators에서 가용 상태를 안내합니다.
+~~~text
+rrudrok use ./result
+rrudrok ioc --key
+rrudrok ioc search
+~~~
 
 ## 개별 빌드
 

@@ -1,6 +1,6 @@
 use crate::{
     config::Config,
-    evidence, ioc_reader, memory, provenance,
+    ioc_reader, memory, provenance,
     repository::{self, Catalog, SharedCatalogData},
     v13,
 };
@@ -397,7 +397,7 @@ async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Res
     if !is_local(&request) {
         return private_response(local_host_required(&app));
     }
-    if request.method() != Method::GET && request.method() != Method::HEAD {
+    if !matches!(*request.method(), Method::GET | Method::HEAD) {
         let mut response = reply(
             &app,
             StatusCode::METHOD_NOT_ALLOWED,
@@ -519,12 +519,6 @@ pub fn router(
         .route("/v13/{collection}", get(v13_list))
         .route("/v13/{collection}/{id}", get(v13_detail))
         .route("/case", list("/case", repository::case))
-        .route("/evidence/files", list("/evidence/files", evidence::files))
-        .route("/evidence/shared-keys", list("/evidence/shared-keys", evidence::shared_keys))
-        .route(
-            "/evidence/shared-keys/{id}",
-            detail("/evidence/shared-keys/{id}", evidence::key_holders),
-        )
         .route(
             "/memory/overview",
             list("/memory/overview", memory::overview),

@@ -643,14 +643,13 @@ export type NetworkSummary = CaseRef & {
   external_candidates?: ExternalCandidates;
 };
 
-export type LookupStatus = 'completed' | 'not_stored';
+export type LookupStatus = 'not_started' | 'completed';
 
 export interface Indicator {
   id: string;
   kind: 'ip' | 'domain';
   value: string;
   status: LookupStatus;
-  report_status: 'found' | null;
   stats: Record<string, number> | null;
   vt_analyzed_at: string | null;
   looked_up_at: string | null;
@@ -662,6 +661,7 @@ export interface IndicatorDetail extends CaseRef, Indicator {
   evidence: {
     id: number;
     kind: string | null;
+    source_table: string;
     source_record_id: string | number | null;
     network_evidence_id: string | null;
     node_id: string;
@@ -672,8 +672,12 @@ export interface IndicatorDetail extends CaseRef, Indicator {
   }[];
 }
 
+export interface IndicatorSummary {
+  indicators: number;
+  stored_reports: number;
+  flagged: number;
+}
+
 export type IndicatorPage = Page<Indicator> & {
-  feature: Availability;
-  summary?: { observed: number; reports: number; flagged: number };
-  available_statuses?: LookupStatus[];
+  summary: IndicatorSummary;
 };
