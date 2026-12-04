@@ -49,7 +49,7 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   }
   if (page === 'workload') return <Workload activeCase={activeCase} params={params}/>;
   if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
-  if (page === 'indicators') return <Indicators activeCase={activeCase} params={params}/>;
+  if (page === 'indicators') return <Indicators params={params}/>;
   if (page === 'network') {
     if (params.process_id && !process.data) return <QueryState query={process} fallback={<LoadingRows/>}>{() => null}</QueryState>;
     const scope = process.data ? {...params,node:process.data.node_id,pid:String(process.data.host_pid)} : params;
@@ -60,9 +60,10 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 
 export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
   const query = useApi<CaseSummary>('/case');
-  const workloadGraph = page === 'workload' && !params.evidence;
-  return <QueryState query={query} language={workloadGraph ? 'en' : 'ko'}
-    fallback={<LoadingRows label={workloadGraph ? 'Loading workloads' : undefined}/>}>{activeCase =>
+  const loadingLabel = page === 'indicators' ? 'Loading indicators'
+    : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;
+  return <QueryState query={query} language={loadingLabel ? 'en' : 'ko'}
+    fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>
     </CaseApiCache>}</QueryState>;

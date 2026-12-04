@@ -174,8 +174,8 @@ const indicatorSocket = sockets.find(socket => socket.ip === '1.1.1.1');
 if (!indicatorSocket) throw new Error('Missing demo socket for the IP indicator.');
 
 export const indicators: DemoIndicator[] = [
-  { id: 'domain', type: 'DOMAIN', value: 'one.one.one.one', note: 'TLS SNI / HTTP Host', result: '탐지 0건', hits: 0, eligible: true, refs: ['TLS-001', 'HTTP-002', 'URL-003'] },
-  { id: 'ip', type: 'IP', value: '1.1.1.1', note: 'TCP 소켓 / conntrack', result: '탐지 0건', hits: 0, eligible: true, refs: [indicatorSocket.id] }
+  { id: 'domain', type: 'DOMAIN', value: 'one.one.one.one', note: 'TLS SNI / HTTP Host', result: 'No detections', hits: 0, eligible: true, refs: ['TLS-001', 'HTTP-002', 'URL-003'] },
+  { id: 'ip', type: 'IP', value: '1.1.1.1', note: 'TCP socket / conntrack', result: 'No detections', hits: 0, eligible: true, refs: [indicatorSocket.id] }
 ];
 
 export function evidenceById(id?: string): DemoEvidence | DemoSocket | undefined {

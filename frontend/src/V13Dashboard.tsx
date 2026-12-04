@@ -160,7 +160,7 @@ export default function V13Dashboard() {
   const containerId = containerScoped ? params.container_id : undefined;
   const initialSearch = (podRecords ? params.pod : params.ip) || '';
   const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
-  const english = (workload && !params.evidence) || (!live && workloadRecords);
+  const english = page === 'indicators' || (workload && !params.evidence) || (!live && workloadRecords);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
   const pageSize = defaultPageSize;

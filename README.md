@@ -87,8 +87,8 @@ bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
 
 ### Indicators
 
-1. **관측 목록**에서 실제 관측된 IP와 도메인을 유형별로 확인합니다. URL에서 확인된 호스트도 목록에 포함됩니다. 같은 지표는 정규화한 값으로 묶고 관측 출처는 상세에서 확인합니다. 저장된 평판이 있으면 평판 필터도 표시됩니다.
-2. **지표 상세**에서 노드, Pod UID, PID, 출처 테이블과 레코드 ID를 확인합니다. VirusTotal 판정 집계와 분석 및 조회 시각은 analysis.db의 ioc_reputation에서 읽습니다. 저장된 평판이 없으면 관측 기록만 표시합니다.
+1. **Observed Indicators**에서 실제 관측된 IP와 도메인을 유형별로 확인합니다. URL에서 확인된 호스트도 목록에 포함됩니다. 같은 지표는 정규화한 값으로 묶고 관측 출처는 상세에서 확인합니다. 저장된 평판이 있으면 평판 필터도 표시됩니다.
+2. **Indicator Details**에서 노드, Pod UID, PID, 출처 테이블과 레코드 ID를 확인합니다. VirusTotal 판정 집계와 분석 및 조회 시각은 analysis.db의 ioc_reputation에서 읽습니다. 저장된 평판이 없으면 관측 기록만 표시합니다.
 3. 평판을 수집하려면 rrudrok CLI에서 결과 디렉터리를 선택하고 API 키를 등록한 다음 조회를 실행합니다. Dashboard는 완료된 analysis.db를 읽기 전용으로 엽니다.
 
 ~~~text

@@ -130,28 +130,25 @@ fn read_reports(
     Ok(reports)
 }
 
-fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Value, Option<String>) {
+fn candidate_source(row: &IndicatorCandidate) -> (Option<&'static str>, Option<String>) {
     match row.source_table.as_str() {
         "sockets" => (
             Some("socket"),
-            json!(row.source_key),
             Some(id("socket", (Some(row.node_id.as_str()), &row.source_key))),
         ),
         "sessions" => (
             Some("session"),
-            json!(row.source_key),
             Some(id("session", (None::<&str>, &row.source_key))),
         ),
         "conntrack" => (
             Some("conntrack"),
-            json!(row.source_key),
             Some(id(
                 "conntrack",
                 (Some(row.node_id.as_str()), &row.source_key),
             )),
         ),
-        "drift_files" => (Some("drift_file"), json!(row.source_key), None),
-        _ => (None, json!(row.source_key), None),
+        "drift_files" => (Some("drift_file"), None),
+        _ => (None, None),
     }
 }
 
@@ -164,8 +161,18 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     Filters::require_values(f.status.as_deref(), &["completed", "not_started"])?;
     Filters::require_values(f.view.as_deref(), &["list"])?;
     let reports = read_reports(c.reader.connection(), &c.run_id, None)?;
+    let candidates = rrudrok_ioc_candidates::read(&c.reader, None)?;
+    indicator_results(candidates, &reports, f, detail)
+}
+
+fn indicator_results(
+    candidates: Vec<IndicatorCandidate>,
+    reports: &BTreeMap<IndicatorKey, Report>,
+    f: &Filters,
+    detail: Option<&str>,
+) -> ApiResult {
     let mut groups = BTreeMap::<(String, String), Vec<IndicatorCandidate>>::new();
-    for row in rrudrok_ioc_candidates::read(&c.reader, None)? {
+    for row in candidates {
         let value = canonical_value(&row.indicator_kind, &row.indicator_value);
         groups
             .entry((row.indicator_kind.clone(), value))
@@ -173,20 +180,23 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             .push(row);
     }
 
-    let mut result = Vec::new();
+    let limit = f.limit.unwrap_or(50);
+    let offset = f.offset.unwrap_or(0);
+    let mut items = Vec::new();
+    let mut total = 0;
     let (mut observed, mut stored, mut flagged) = (0, 0, 0);
-    for ((kind, value), evidence) in groups {
-        let key_id = key(&kind, &value);
+    for (indicator, evidence) in groups {
+        let (kind, value) = &indicator;
         // Older links can contain the hash of the original observation value.
         if detail.is_some_and(|wanted| {
-            wanted != key_id
+            wanted != key(kind, value)
                 && !evidence
                     .iter()
-                    .any(|row| wanted == key(&kind, &row.indicator_value))
+                    .any(|row| wanted == key(kind, &row.indicator_value))
         }) {
             continue;
         }
-        let report = reports.get(&(kind.clone(), value.clone()));
+        let report = reports.get(&indicator);
         observed += 1;
         stored += usize::from(report.is_some());
         flagged += usize::from(report.is_some_and(Report::flagged));
@@ -200,6 +210,13 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
         {
             continue;
         }
+        // Count all matching indicators but build rows only for the requested page.
+        if detail.is_none() {
+            total += 1;
+            if total <= offset || items.len() >= limit {
+                continue;
+            }
+        }
         let workload_count = evidence
             .iter()
             .filter_map(|r| r.pod_uid.as_deref())
@@ -207,7 +224,7 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
             .collect::<BTreeSet<_>>()
             .len();
         let mut row = json!({
-            "id": key_id, "kind": kind, "value": value, "status": status,
+            "id": key(kind, value), "kind": kind, "value": value, "status": status,
             "stats": report.and_then(|r| r.stats.as_ref()),
             "vt_analyzed_at": report.and_then(|r| r.vt_analyzed_at.as_deref()),
             "looked_up_at": report.and_then(|r| r.looked_up_at.as_deref()),
@@ -218,10 +235,10 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
                 .iter()
                 .take(200)
                 .map(|r| {
-                    let (kind, source_id, link) = candidate_source(r);
+                    let (kind, link) = candidate_source(r);
                     json!({
                         "id": r.indicator_id, "kind": kind, "source_table": r.source_table,
-                        "source_record_id": source_id, "network_evidence_id": link,
+                        "source_record_id": r.source_key, "network_evidence_id": link,
                         "node_id": r.node_id, "node_name": r.node_name, "pod_uid": r.pod_uid,
                         "host_pid": r.host_pid, "file_path": r.file_path
                     })
@@ -229,19 +246,84 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
                 .collect::<Vec<_>>());
             return Ok(row);
         }
-        result.push(row);
+        items.push(row);
     }
     if detail.is_some() {
         return Err(ApiError::Missing);
     }
-    let mut page = f.page(result);
-    page["summary"] = json!({"indicators": observed, "stored_reports": stored, "flagged": flagged});
-    Ok(page)
+    Ok(json!({
+        "items": items, "total": total, "limit": limit, "offset": offset,
+        "summary": {"indicators": observed, "stored_reports": stored, "flagged": flagged}
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_filtered_indicators_without_changing_totals() {
+        let candidate = |id, kind: &str, value: &str| IndicatorCandidate {
+            indicator_id: id,
+            indicator_kind: kind.into(),
+            indicator_value: value.into(),
+            node_id: "sample-node".into(),
+            node_name: None,
+            pod_uid: Some("sample-pod".into()),
+            process_key: None,
+            host_pid: None,
+            source_table: "sessions".into(),
+            source_key: id.to_string(),
+            file_path: None,
+            recovered_bytes: None,
+            size_bytes: None,
+            hash_coverage: None,
+        };
+        let candidates = vec![
+            candidate(1, "domain", "Api.example.org."),
+            candidate(2, "domain", "api.example.org"),
+            candidate(3, "domain", "www.example.org"),
+            candidate(4, "ip", "192.0.2.1"),
+        ];
+        let reports = BTreeMap::from([(
+            ("ip".into(), "192.0.2.1".into()),
+            Report {
+                stats: Some(BTreeMap::from([("suspicious".into(), 1)])),
+                vt_analyzed_at: None,
+                looked_up_at: None,
+            },
+        )]);
+        let filters = Filters {
+            kind: Some("domain".into()),
+            limit: Some(1),
+            offset: Some(1),
+            ..Default::default()
+        };
+        let page = indicator_results(candidates.clone(), &reports, &filters, None).unwrap();
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        assert_eq!(page["items"][0]["value"], "www.example.org");
+        assert_eq!(
+            page["summary"],
+            json!({"indicators": 3, "stored_reports": 1, "flagged": 1})
+        );
+
+        let past_end = Filters {
+            offset: Some(2),
+            ..filters
+        };
+        let page = indicator_results(candidates.clone(), &reports, &past_end, None).unwrap();
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["items"], json!([]));
+
+        let original_id = key("domain", "Api.example.org.");
+        let detail =
+            indicator_results(candidates, &reports, &past_end, Some(&original_id)).unwrap();
+        assert_eq!(detail["id"], key("domain", "api.example.org"));
+        assert_eq!(detail["value"], "api.example.org");
+        assert_eq!(detail["evidence_count"], 2);
+        assert_eq!(detail["workload_count"], 1);
+    }
 
     #[test]
     fn legacy_database_and_incompatible_table_have_distinct_states() -> anyhow::Result<()> {

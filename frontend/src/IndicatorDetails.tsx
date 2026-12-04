@@ -32,22 +32,22 @@ export type IndicatorFinding = (DemoEvidence | DemoSocket) & {
 // The IoC display IDs in Figma differ from the underlying Network fixture IDs.
 const details: Record<DemoIndicator['id'], IndicatorProfile> = {
   domain: {
-    classification: '공개 도메인',
+    classification: 'Public domain',
     outcomes: [0, 0, 91],
     findings: [
       { id: 'NET-004', label: 'TLS SNI' },
       { id: 'NET-012', label: 'HTTP Host' },
-      { id: 'HTTP-017', label: 'HTTP 요청 버퍼' }
+      { id: 'HTTP-017', label: 'HTTP request buffer' }
     ],
-    attributes: [['관측 필드', 'TLS SNI / HTTP Host'], ['정규화된 도메인', relatedDomain], ['관측된 URL', '1개']],
-    action: '통신 근거 보기'
+    attributes: [['Observed fields', 'TLS SNI / HTTP Host'], ['Normalized domain', relatedDomain], ['Observed URLs', '1']],
+    action: 'View network observations'
   },
   ip: {
-    classification: '공인 IPv4',
+    classification: 'Public IPv4',
     outcomes: [0, 0, 91],
     findings: [{ id: 'NET-009', label: 'TCP socket / conntrack', fields: { fd: 22 } }],
-    attributes: [['주소 체계', 'IPv4'], ['통신 상대', '1.1.1.1:443'], ['소켓', 'TCP / FD 22']],
-    action: '소켓 근거 보기'
+    attributes: [['Address family', 'IPv4'], ['Remote endpoint', '1.1.1.1:443'], ['Socket', 'TCP / FD 22']],
+    action: 'View socket observations'
   }
 };
 
@@ -91,9 +91,9 @@ export function indicatorEvidence(item: DemoIndicator | undefined, id: string) {
 
 export function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
-  const keys = [['악성', 'amber'], ['의심', 'purple'], ['기타 응답', 'gray']];
+  const keys = [['Malicious', 'amber'], ['Suspicious', 'purple'], ['Other results', 'gray']];
   return <>
-    <div className="ioc-report-engines"><span>분석 엔진</span><b>{total}개</b></div>
+    <div className="ioc-report-engines"><span>Analysis engines</span><b>{total}</b></div>
     <EngineBar outcomes={outcomes}/>
     <dl className="ioc-report-counts">{keys.map(([label, color], index) => <div key={label}>
       <dt><i className={'dot ' + color} aria-hidden="true"/>{label}</dt><dd>{outcomes[index]}</dd>
@@ -112,23 +112,23 @@ export default function IndicatorDetails({ item, params, status, pending, checke
 }) {
   const detail = details[item.id];
   const tone = pending ? 'blue' : indicatorTone(item);
-  const lookupFields: Fact[] = [['VT 마지막 분석', !pending && detail.outcomes ? indicatorReportTime : '—'],
-    ['자동 조회 시각', pending ? '—' : formatLookupTime(checkedAt)]];
+  const lookupFields: Fact[] = [['Last VirusTotal analysis', !pending && detail.outcomes ? indicatorReportTime : '—'],
+    ['Report retrieved', pending ? '—' : formatLookupTime(checkedAt)]];
   const evidenceHref = indicatorContextHref(item, params);
   const records = indicatorFindings(item);
   const workloadCount = new Set(records.map(record => record.pod)).size;
 
   return <div className="ioc-details">
-    <Title end={<a className="btn" href={href('indicators', { ...params, id: item.id, view: undefined })}>목록 보기</a>}>
+    <Title end={<a className="btn" href={href('indicators', { ...params, id: item.id, view: undefined })}>Back to list</a>}>
       Indicator Details
     </Title>
-    <section className="panel ioc-value-summary" aria-label="지표">
-      <div><span className="blue mono">{item.type}</span><small>워크로드 {workloadCount}개</small></div>
+    <section className="panel ioc-value-summary" aria-label="Indicator">
+      <div><span className="blue mono">{item.type}</span><small>{workloadCount} {workloadCount === 1 ? 'workload' : 'workloads'}</small></div>
       <p className="mono">{item.value}</p>
     </section>
     <div className="ioc-details-grid">
       <section className="panel ioc-report">
-        <PanelHead title="VirusTotal 분석 결과"/>
+        <PanelHead title="VirusTotal Results"/>
         <div className="ioc-report-content">
           <p className={'ioc-report-status ' + tone} role="status">{status}</p>
           {!pending && (detail.outcomes ? <OutcomeCounts outcomes={detail.outcomes}/> : <Facts items={detail.statusFields}/>)}
@@ -137,8 +137,8 @@ export default function IndicatorDetails({ item, params, status, pending, checke
       </section>
       <div className="ioc-details-side">
         <section className="panel">
-          <PanelHead title="발견 위치"/>
-          <div className="ioc-finding-list" role="region" aria-label="발견 위치" tabIndex={0}>
+          <PanelHead title="Observation Sources"/>
+          <div className="ioc-finding-list" role="region" aria-label="Observation Sources" tabIndex={0}>
             {records.map(record => <a key={record.id} href={indicatorContextHref(item, params, record.id)}>
               <span className="ioc-finding-id mono blue" title={record.id}>{record.id}</span>
               <span><strong>{record.pod}</strong><small>{record.label}</small></span>
@@ -147,7 +147,7 @@ export default function IndicatorDetails({ item, params, status, pending, checke
           </div>
         </section>
         <section className="panel">
-          <PanelHead title="아티팩트 속성"/>
+          <PanelHead title="Indicator Attributes"/>
           <div className="ioc-attributes">
             <Facts items={detail.attributes}/>
             {detail.action && <a className="btn" href={evidenceHref}>{detail.action}</a>}
