@@ -1,4 +1,4 @@
-import { Database, GitFork } from 'lucide-react';
+import { GitFork } from 'lucide-react';
 import { href } from './ui';
 import workloadIcon from './assets/shell/workload.png';
 import cfgIcon from './assets/shell/cfg.png';
@@ -11,10 +11,9 @@ const screens = [
   { id: 'network', name: 'Network', icon: networkIcon },
   { id: 'provenance', name: 'Provenance Graph', icon: null },
   { id: 'indicators', name: 'Indicators', icon: indicatorsIcon },
-  { id: 'evidence', name: 'Evidence', icon: null },
 ];
-export default function Sidebar({ current, showEvidence, language = 'ko' }: {
-  current: string; showEvidence?: boolean; language?: 'en' | 'ko';
+export default function Sidebar({ current, language = 'ko' }: {
+  current: string; language?: 'en' | 'ko';
 }) {
   const english = language === 'en';
   return <aside className="sidebar">
@@ -22,7 +21,7 @@ export default function Sidebar({ current, showEvidence, language = 'ko' }: {
       <span className="brand-mark" aria-hidden="true"/>
     </a>
     <nav className="main-nav" aria-label={english ? 'Main navigation' : '주 탐색'}>
-      {screens.filter(screen => screen.id !== 'evidence' || showEvidence).map(({ id, name, icon }) => <a
+      {screens.map(({ id, name, icon }) => <a
         key={id}
         className="nav-item"
         href={href(id)}
@@ -30,8 +29,7 @@ export default function Sidebar({ current, showEvidence, language = 'ko' }: {
         aria-label={name}
         title={name}
       >
-        {icon ? <img src={icon} alt="" width="20" height="20"/> : id === 'evidence'
-          ? <Database size={18} aria-hidden="true"/> : <GitFork size={18} aria-hidden="true"/>}
+        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={18} aria-hidden="true"/>}
         <span>{name}</span>
       </a>)}
     </nav>

@@ -75,6 +75,11 @@
 .ioc-attributes .facts div { grid-template-columns: minmax(108px, 29%) minmax(0, 1fr); }
 .ioc-attributes .btn { min-width: 166px; margin-top: 18px; }
 
+.live-ioc-details .ioc-details-grid { align-items: start; }
+.live-ioc-details .ioc-details-side:only-child { display: contents; }
+.live-ioc-details .ioc-finding-list :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
+.live-ioc-details .ioc-finding-id { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+
 @media (max-width: 736px) {
   .ioc-details-grid { grid-template-columns: minmax(0, 1fr); }
   .ioc-finding-list { max-height: none; overflow: visible; }

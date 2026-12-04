@@ -11,9 +11,7 @@ axum = "0.8.8"
 chrono.workspace = true
 clap.workspace = true
 hex.workspace = true
-ipnet.workspace = true
 rrudrok-ioc-candidates.workspace = true
-rrudrok-ioc-credentials.workspace = true
 rrudrok-storage-v13.workspace = true
 rusqlite.workspace = true
 serde = { version = "1.0", features = ["derive"] }

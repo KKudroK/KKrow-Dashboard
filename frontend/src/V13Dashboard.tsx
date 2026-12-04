@@ -147,7 +147,9 @@ function Detail({ section, row, english }: { section: string; row: Row | undefin
 }
 
 export default function V13Dashboard() {
-  const { page, params } = useRoute();
+  const { page: route, params: routeParams } = useRoute();
+  const page = route === 'evidence' ? 'workload' : route;
+  const params = route === 'evidence' ? {} : routeParams;
   const workload = page === 'workload' || (page === 'pods' && params.view !== 'records');
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };
   const collection = aliases[page] || page;
@@ -157,7 +159,7 @@ export default function V13Dashboard() {
   const containerScoped = section.id === 'processes' && params.workload_scope === 'true';
   const containerId = containerScoped ? params.container_id : undefined;
   const initialSearch = (podRecords ? params.pod : params.ip) || '';
-  const live = workload || ['cfg','network','provenance','activities','indicators','evidence'].includes(page);
+  const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
   const english = (workload && !params.evidence) || (!live && workloadRecords);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
@@ -258,7 +260,7 @@ export default function V13Dashboard() {
   </nav>;
   return <div className={`app v13-app v13-${section.id}`} lang={english ? 'en' : undefined}>
     <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>{english ? 'Skip to main content' : '본문으로 이동'}</a>
-    <Sidebar current={page === 'evidence' ? 'evidence' : activeNav.screen} showEvidence
+    <Sidebar current={activeNav.screen}
       language={english ? 'en' : 'ko'}/>
     <div className="workspace">
       <header className="topbar"><span>Dashboard</span>

@@ -1,11 +1,9 @@
 mod config;
-mod evidence;
 mod function_focus;
 mod ioc_reader;
 mod memory;
 mod provenance;
 mod repository;
-mod vt_control;
 mod routes;
 mod v13;
 mod bootstrap;
