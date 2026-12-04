@@ -43,24 +43,24 @@ const PAGE_LIMIT = 80;
 const bytePageSize = 65_536;
 
 const TEMPORAL_META = {
-  residual: { label: 'Before capture', tone: 'danger' },
-  retained: { label: 'Retained in memory', tone: 'amber' },
-  in_progress: { label: 'In progress', tone: 'success' },
-  unknown: { label: 'Timing unknown', tone: 'unknown' },
+  residual: { label: 'Before capture', description: '종료 또는 삭제 후 남은 흔적', tone: 'danger' },
+  retained: { label: 'Retained in memory', description: '캡처 시점에 메모리에 남아 있던 흔적', tone: 'amber' },
+  in_progress: { label: 'In progress', description: '캡처 시점에 진행 중이던 활동', tone: 'success' },
+  unknown: { label: 'Timing unknown', description: '근거만으로 활동 시점을 판단하기 어렵습니다.', tone: 'unknown' },
 } as const;
 
 const VERB_HINT: Record<string, string> = {
-  start: 'Start a process',
-  close: 'Process exit',
-  clone: 'Clone a process',
-  open: 'Open a file',
-  exec: 'Execute a program',
-  read: 'Read from a file',
-  write: 'Write to a file',
-  delete: 'Delete a file',
-  connect: 'Connect a socket',
-  send: 'Send on a socket',
-  receive: 'Receive on a socket',
+  start: '프로세스 시작',
+  close: '프로세스 종료',
+  clone: '자식 프로세스 생성',
+  open: '파일 열기',
+  exec: '프로그램 실행',
+  read: '파일에서 읽기',
+  write: '파일에 쓰기',
+  delete: '파일 삭제',
+  connect: '소켓 연결',
+  send: '소켓으로 데이터 보내기',
+  receive: '소켓에서 데이터 받기',
 };
 
 const ENTITY_KIND_LABEL: Record<string, string> = {
@@ -97,7 +97,7 @@ function certaintyLabel(certainty: string): string {
 
 function cleanEntityLabel(raw: string): string {
   if (raw.startsWith('[special_path_unrendered:')) {
-    return 'Special kernel file (path unavailable)';
+    return '특수 커널 파일 (경로 확인 불가)';
   }
   return raw;
 }
@@ -118,6 +118,10 @@ function parseEntityDisplay(label: string): { title: string; pid?: string } {
     return { title: podMatch[1].trim() };
   }
   return { title: cleaned };
+}
+
+function countAfterClearing(count: number): string {
+  return '필터 해제 시 ' + count.toLocaleString('ko-KR') + '건';
 }
 
 function verbTitle(verb: string): string {
@@ -239,7 +243,7 @@ function MobileFlowList({
   onSelectEdge: (edge: ProvenanceGraphEdge) => void;
 }) {
   if (!edges.length) {
-    return <Empty>No activities match these filters.</Empty>;
+    return <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>;
   }
 
   return (
@@ -255,7 +259,7 @@ function MobileFlowList({
             onClick={() => onSelectEdge(e)}
           >
             <div className="pg-action-row">
-              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.label}>
+              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.description}>
                 <i aria-hidden="true" />
               </span>
               <span className="pg-verb-name">{e.verb}</span>
@@ -317,7 +321,7 @@ const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connecte
                 {display.pid && <span className="pg-pid-pill mono">PID {display.pid}</span>}
                 {node.runtime_family && <span className="pg-rt-pill">{node.runtime_family}</span>}
                 {subject && node.lifecycle === 'exited_slab' && <span className="pg-exited-pill">Exited</span>}
-                {node.memory_only && <span className="pg-mem-dot" title="Includes memory evidence" aria-label="Includes memory evidence" />}
+                {node.memory_only && <span className="pg-mem-dot" lang="ko" title="메모리 근거가 있는 활동" aria-label="메모리 근거가 있는 활동" />}
               </div>
               <strong className="pg-entity-label" title={cleanEntityLabel(node.label)}>{shortLabel(display.title, 36)}</strong>
               <div className="pg-entity-meta"><span title={owner}>{owner}</span><b>{node.activity_count}</b></div>
@@ -458,7 +462,7 @@ function DirectedFlowCanvas({
   }, [nodes, edges]);
 
   if (!edges.length) {
-    return <Empty>No activities match these filters.</Empty>;
+    return <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>;
   }
 
   const activeEdge = edges.find(e => e.activity_id === selectedId) ?? null;
@@ -546,7 +550,7 @@ function DirectedFlowCanvas({
                   onClick={() => onSelectEdge(e)}
                 >
                   <div className="pg-action-row">
-                    <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.label}>
+                    <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.description}>
                       <i aria-hidden="true" />
                     </span>
                     <span className="pg-verb-name" title={verbTitle(e.verb)}>{e.verb}</span>
@@ -611,7 +615,7 @@ function TemporalSwimlanes({
   }, [edges]);
 
   if (!edges.length) {
-    return <Empty>No activities match these filters.</Empty>;
+    return <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>;
   }
 
   const lanes: (keyof typeof TEMPORAL_META)[] = ['residual', 'retained', 'in_progress'];
@@ -635,7 +639,7 @@ function TemporalSwimlanes({
             </header>
             <div className="pg-lane-list dashboard-scrollbar" tabIndex={list.length ? 0 : undefined}>
               {list.length === 0 ? (
-                <p className="pg-lane-empty">No activities to display</p>
+                <p className="pg-lane-empty" lang="ko">이 상태에 해당하는 활동이 없습니다.</p>
               ) : (
                 list.map(e => {
                   const isSelected = e.activity_id === selectedId;
@@ -749,7 +753,7 @@ function EvidenceDrawer({
       <aside className="panel pg-drawer pg-drawer-empty">
         <div className="pg-drawer-placeholder">
           <Workflow size={22} strokeWidth={1.7} aria-hidden="true" />
-          <strong>Select an activity</strong>
+          <strong lang="ko">상세 근거를 보려면 활동을 선택하세요.</strong>
         </div>
       </aside>
     );
@@ -771,12 +775,12 @@ function EvidenceDrawer({
         </button>
       </header>
 
-      {updating && overlay && <p className="pg-drawer-loading" role="status">Loading activities</p>}
+      {updating && overlay && <p className="pg-drawer-loading" role="status" lang="ko">활동을 불러오는 중입니다</p>}
       <div className="pg-drawer-body dashboard-scrollbar" inert={updating || undefined}>
         {detail.loading && !detail.data && (
-          <p className="pg-drawer-loading" role="status">Loading evidence</p>
+          <p className="pg-drawer-loading" role="status" lang="ko">근거를 불러오는 중입니다</p>
         )}
-        <QueryState language="en" query={detail}>
+        <QueryState language="ko" query={detail}>
           {d => {
             const tMeta = TEMPORAL_META[temporalGroup(d.temporal_state)];
             const chain = d.detail?.evidence_chain;
@@ -844,7 +848,7 @@ function EvidenceDrawer({
                     <span>{d.node_name}</span>
                   </div>
                   {d.verb === 'delete' && (d.basis === 'unlinked_file_in_page_cache' || d.basis === 'unlinked_open_file') && (
-                    <p>The file was unlinked at capture time. The evidence does not identify who requested deletion or when.</p>
+                    <p lang="ko">캡처 시점에 이 파일의 디렉터리 항목은 이미 삭제된 상태였습니다. 삭제를 요청한 주체와 시점은 이 근거만으로 확인할 수 없습니다.</p>
                   )}
                   {(d.file_position != null || d.traffic_bytes != null) && (
                     <dl className="pg-kv-grid">
@@ -991,10 +995,10 @@ function EvidenceDrawer({
                             type="button"
                             className="pg-copy-btn"
                             onClick={() => copyText(copySource)}
-                            aria-label="Copy displayed content"
+                            aria-label="Copy (표시된 내용 복사)"
                           >
                             {copyStatus === 'done' ? <Check size={12} /> : <Copy size={12} />}
-                            <span role="status">{copyStatus === 'done' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : 'Copy'}</span>
+                            <span role="status">{copyStatus === 'done' ? '복사했습니다' : copyStatus === 'failed' ? '복사하지 못했습니다' : 'Copy'}</span>
                           </button>
                         )}
                         {payload && (
@@ -1044,8 +1048,8 @@ function EvidenceDrawer({
                       </>
                     ) : byteOffset > 0 ? (
                       <>
-                        {extraBytes.loading && <div role="status">Loading</div>}
-                        <QueryState language="en" query={extraBytes}>{() => null}</QueryState>
+                        {extraBytes.loading && <div role="status" lang="ko">데이터를 불러오는 중입니다</div>}
+                        <QueryState language="ko" query={extraBytes}>{() => null}</QueryState>
                         <button type="button" className="pg-mini-btn" onClick={() => setByteOffset(0)}>First range</button>
                       </>
                     ) : (
@@ -1337,7 +1341,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   };
 
   const summary = shownGraph?.summary;
-  const clearStateHint = summary && 'If cleared: ' + Object.values(summary.temporal).reduce((sum, n) => sum + n, 0).toLocaleString('en-US');
+  const clearStateHint = summary && countAfterClearing(Object.values(summary.temporal).reduce((sum, n) => sum + n, 0));
   const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : shownGraph?.total);
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
@@ -1411,7 +1415,8 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             </div>
             <HelpTip
               align="right"
-              text="Focused shows pod activity and selected system activity. Choose All to see every recorded activity."
+              lang="ko"
+              text="Focused는 Pod와 관련된 활동 또는 복구 데이터나 메모리 근거가 있는 활동을 표시합니다. 전체 기록을 보려면 All을 선택하세요."
             />
             <div className="pg-seg" role="group" aria-label="View mode">
               <button
@@ -1444,7 +1449,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           >
             <div className="pg-kpi-top">
               <span className="pg-kpi-label"><i className="dot danger" aria-hidden="true" />Before capture</span>
-              <span className="pg-kpi-desc">{params.state === 'residual' ? clearStateHint : 'Traces after exit or deletion'}</span>
+              <span className="pg-kpi-desc" lang="ko">{params.state === 'residual' ? clearStateHint : TEMPORAL_META.residual.description}</span>
             </div>
             <strong>{summary.temporal.residual.toLocaleString('en-US')}</strong>
           </button>
@@ -1455,7 +1460,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           >
             <div className="pg-kpi-top">
               <span className="pg-kpi-label"><i className="dot amber" aria-hidden="true" />Retained in memory</span>
-              <span className="pg-kpi-desc">{params.state === 'retained' ? clearStateHint : 'Present at capture'}</span>
+              <span className="pg-kpi-desc" lang="ko">{params.state === 'retained' ? clearStateHint : TEMPORAL_META.retained.description}</span>
             </div>
             <strong>{summary.temporal.retained.toLocaleString('en-US')}</strong>
           </button>
@@ -1466,7 +1471,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           >
             <div className="pg-kpi-top">
               <span className="pg-kpi-label"><i className="dot success" aria-hidden="true" />In progress</span>
-              <span className="pg-kpi-desc">{params.state === 'in_progress' ? clearStateHint : 'Active at capture'}</span>
+              <span className="pg-kpi-desc" lang="ko">{params.state === 'in_progress' ? clearStateHint : TEMPORAL_META.in_progress.description}</span>
             </div>
             <strong>{summary.temporal.in_progress.toLocaleString('en-US')}</strong>
           </button>
@@ -1477,7 +1482,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           >
             <div className="pg-kpi-top">
               <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />Recovered data</span>
-              <span className="pg-kpi-desc">{params.data === '1' ? 'If cleared: ' + summary.without_data_filter.toLocaleString('en-US') : 'Has recovered bytes'}</span>
+              <span className="pg-kpi-desc" lang="ko">{params.data === '1' ? countAfterClearing(summary.without_data_filter) : '복구한 데이터가 있는 활동'}</span>
             </div>
             <strong>{summary.with_data_count.toLocaleString('en-US')}</strong>
           </button>
@@ -1492,10 +1497,11 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                 Memory evidence
                 <HelpTip
                   align="right"
-                  text="Activities linked to memory evidence such as page cache contents, stacks, kernel queues, or exited tasks."
+                  lang="ko"
+                  text="페이지 캐시 내용, 스택, 커널 큐, 종료된 프로세스의 흔적 등 메모리 근거와 연결된 활동입니다."
                 />
               </span>
-              <span className="pg-kpi-desc">{params.mem === '1' ? 'If cleared: ' + summary.without_memory_filter.toLocaleString('en-US') : 'Includes memory evidence'}</span>
+              <span className="pg-kpi-desc" lang="ko">{params.mem === '1' ? countAfterClearing(summary.without_memory_filter) : '메모리 근거가 있는 활동'}</span>
             </div>
             <strong>{summary.memory_only_count.toLocaleString('en-US')}</strong>
           </button>
@@ -1508,7 +1514,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <Filter size={14} aria-hidden="true" />
             {activeCase.nodes.length > 1 && (
               <FilterMenu
-                language="en"
+                language="ko"
                 name="Node"
                 hideLabel
                 align="left"
@@ -1519,7 +1525,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               />
             )}
             <FilterMenu
-              language="en"
+              language="ko"
               name="Pod"
               hideLabel
               align="left"
@@ -1533,7 +1539,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               onChange={value => updateRoute({ pod_uid: value || null, process_id: null })}
             />
             <FilterMenu
-              language="en"
+              language="ko"
               name="Process"
               hideLabel
               align="left"
@@ -1558,9 +1564,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <Search size={14} aria-hidden="true" />
             <input
               type="search"
-              placeholder="Search processes, pods, addresses, or content"
+              lang="ko"
+              placeholder="프로세스, Pod, 주소 또는 내용 검색"
               value={searchInput}
-              aria-label="Search activities"
+              aria-label="활동 검색"
               onChange={e => setSearchInput(e.target.value)}
             />
             {searchInput && (
@@ -1621,8 +1628,8 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
         )}
       </section>
 
-      <QueryState language="en" query={{ ...graphQuery, data: shownGraph }}
-        fallback={<div className="panel pg-canvas-loading" role="status">Loading activities</div>}>
+      <QueryState language="ko" query={{ ...graphQuery, data: shownGraph }}
+        fallback={<div className="panel pg-canvas-loading" role="status" lang="ko">활동을 불러오는 중입니다</div>}>
         {data => (
           <div className="pg-workspace">
             <section className="panel pg-canvas-panel">
@@ -1634,7 +1641,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       : 'Activities by temporal state'}
                   </strong>
                   <span className="panel-meta-pill" role="status">
-                    {updating ? 'Loading activities' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} (${data.summary.total_all.toLocaleString('en-US')} total)`}
+                    {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} (${data.summary.total_all.toLocaleString('en-US')} total)`}
                   </span>
                 </div>
                 <div className="pg-canvas-right">
@@ -1644,7 +1651,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       className="pg-active-chip"
                       onClick={() => handleFocusNode(null)}
                     >
-                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)} / {updating ? 'Loading' : 'Connections: ' + focusedEdgeCount.toLocaleString('en-US')}</span>
+                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)} / {updating ? '불러오는 중' : 'Connections: ' + focusedEdgeCount.toLocaleString('en-US')}</span>
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : viewMode === 'graph' && !isCompactFlow && (
@@ -1658,8 +1665,8 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                     type="button"
                     className={`pg-help-btn${showGuide ? ' is-on' : ''}`}
                     aria-expanded={showGuide}
-                    aria-label="Graph help"
-                    title="Graph help"
+                    aria-label="Help (그래프 사용 방법)"
+                    title="그래프 사용 방법"
                     onClick={() => setShowGuide(v => !v)}
                   >
                     <HelpCircle size={14} aria-hidden="true" />
@@ -1669,10 +1676,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               </header>
 
               {showGuide && (
-                <div className="pg-guide-bar" role="note">
-                  {viewMode === 'lanes' ? <span>Select an activity to inspect its recovered data and kernel evidence.</span> : <span>
-                    Select a <strong>subject</strong> on the left or an <strong>object</strong> on the right to see its connected activities.
-                    Select an <strong>activity</strong> in the center to inspect its recovered data and kernel evidence.
+                <div className="pg-guide-bar" role="note" lang="ko">
+                  {viewMode === 'lanes' ? <span>활동을 선택하면 복구 데이터와 커널 근거를 확인할 수 있습니다.</span> : <span>
+                    왼쪽 <strong>Subject</strong> 또는 오른쪽 <strong>Object</strong>를 선택하면 연결된 활동을 볼 수 있습니다.{' '}
+                    가운데 <strong>Activity</strong>를 선택하면 복구 데이터와 커널 근거를 확인할 수 있습니다.
                   </span>}
                 </div>
               )}

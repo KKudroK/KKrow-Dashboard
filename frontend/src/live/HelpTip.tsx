@@ -13,8 +13,10 @@ interface TipPosition {
 export default function HelpTip({
   text,
   align = 'center',
+  lang,
 }: {
   text: string;
+  lang?: string;
   align?: 'left' | 'center' | 'right';
 }) {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
@@ -76,6 +78,7 @@ export default function HelpTip({
       className={`help-tip help-tip-${align}`}
       tabIndex={0}
       role="note"
+      lang={lang}
       aria-label={text}
       onMouseEnter={open}
       onMouseLeave={close}
@@ -98,6 +101,7 @@ export default function HelpTip({
         <span
           className={`help-tip-pop help-tip-pop-${pos.placement} help-tip-pop-${pos.align}`}
           role="tooltip"
+          lang={lang}
           style={{ top: pos.top, left: pos.left }}
         >
           {text}

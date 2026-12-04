@@ -60,10 +60,11 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 
 export default function LiveScreen({ page, params, language }: { page: string; params: UrlParams; language: 'en' | 'ko' }) {
   const query = useApi<CaseSummary>('/case');
+  const provenance = page === 'provenance' || page === 'activities';
   const loadingLabel = page === 'indicators' ? 'Loading indicators'
-    : page === 'provenance' || page === 'activities' ? 'Loading provenance graph'
+    : provenance ? '그래프를 불러오는 중입니다'
     : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;
-  return <QueryState query={query} language={language}
+  return <QueryState query={query} language={provenance ? 'ko' : language}
     fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>
