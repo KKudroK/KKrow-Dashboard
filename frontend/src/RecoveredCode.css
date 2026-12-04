@@ -112,7 +112,7 @@
 .recovered-source li { display: flex; align-items: baseline; line-height: 25px; font-size: 14px }
 .recovered-source li:hover { background: #212d3b }
 .source-number { width: 66px; padding-right: 12px; flex: none; color: #a9b5be; text-align: right; user-select: none }
-.recovered-source code, .cfg-screen .cfg-snippet pre { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; tab-size: 4 }
+.recovered-source code, .cfg-screen .cfg-snippet pre { font-family: var(--font-family); tab-size: 4 }
 .recovered-source code { white-space: pre; padding-right: 16px; color: #c9cfd6 }
 .syntax-comment { color: #828a95 }
 .syntax-keyword { color: #ba96f6 }
