@@ -640,30 +640,19 @@ export type NetworkSummary = CaseRef & {
   external_candidates?: ExternalCandidates;
 };
 
-export type LookupStatus = 'not_started' | 'pending' | 'running' | 'completed' | 'retry_wait' |
-  'rate_limited' | 'configuration_error' | 'failed' | 'local_only' | 'excluded';
+export type LookupStatus = 'completed' | 'not_stored';
 
 export interface Indicator {
   id: string;
   kind: 'ip' | 'domain';
   value: string;
   status: LookupStatus;
-  report_status: 'found' | 'no_report' | null;
+  report_status: 'found' | null;
   stats: Record<string, number> | null;
   vt_analyzed_at: string | null;
   looked_up_at: string | null;
   evidence_count: number;
   workload_count?: number;
-}
-
-export interface IndicatorActivity {
-  indicator_id: string;
-  job_id: string;
-  kind: Indicator['kind'];
-  value: string;
-  status: LookupStatus;
-  attempted_at: string | null;
-  next_attempt_at: string | null;
 }
 
 export interface IndicatorDetail extends CaseRef, Indicator {
@@ -680,14 +669,8 @@ export interface IndicatorDetail extends CaseRef, Indicator {
   }[];
 }
 
-export interface IndicatorSummary {
-  indicators: number;
-  jobs: { targets: number; completed: number; found: number; no_report: number; waiting: number } | null;
-  malicious: number | null;
-}
-
-export type IndicatorPage = Page<Indicator | IndicatorActivity> & {
-  feature?: Availability;
-  summary?: IndicatorSummary;
+export type IndicatorPage = Page<Indicator> & {
+  feature: Availability;
+  summary?: { observed: number; reports: number; flagged: number };
   available_statuses?: LookupStatus[];
 };

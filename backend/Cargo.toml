@@ -1,6 +1,6 @@
 [workspace]
 members = ["dashboard-api", "ioc-candidates", "ioc-credentials", "ioc-worker"]
-default-members = ["dashboard-api", "ioc-worker"]
+default-members = ["dashboard-api"]
 resolver = "2"
 
 [workspace.package]

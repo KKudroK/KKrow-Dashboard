@@ -14,6 +14,26 @@ Kubernetes 메모리 포렌식 결과를 탐색하는 React와 TypeScript 기반
 
 ![KKudroK 대시보드의 Pod, 컨테이너, 프로세스 관계 그래프와 프로세스 상세](docs/images/dashboard.png)
 
+### Indicators와 rrudrok 평판 결과 연동
+
+VirusTotal 조회와 키 관리는 rrudrok이 담당합니다. GUI는 사건의 analysis.db를 읽기 전용으로 열어 관측 지표와 저장된 평판을 표시합니다. **관측 지표**에는 관측된 도메인과 악성 또는 의심 판정이 있는 관측 IP가 표시됩니다. **저장된 평판**에는 탐지 수와 관계없이 해당 분석 실행의 모든 IP 및 도메인 보고서가 표시됩니다. 상세 화면에서 판정별 엔진 수, VirusTotal 분석 시각, rrudrok 조회 시각과 연결된 관측 근거를 확인할 수 있습니다.
+
+아래는 추후 rrudrok 작성기와 연동하기 위해 GUI가 지원하는 선택 테이블 형식입니다. 작성기는 성공적으로 받은 최신 VirusTotal 보고서 한 건을 분석 실행 및 정규화한 지표별로 저장합니다. 도메인은 소문자로 저장하고 끝의 점을 제거하며, IP는 표준 문자열로 저장합니다. stats_json은 VirusTotal last_analysis_stats 형식의 객체이며 각 값은 음수가 아닌 정수입니다. 집계가 없으면 NULL을 사용합니다. 시각은 UTC RFC 3339 문자열 또는 Unix 초로 읽을 수 있습니다.
+
+~~~sql
+CREATE TABLE ioc_reputation (
+    run_id TEXT NOT NULL,
+    indicator_kind TEXT NOT NULL CHECK (indicator_kind IN ('ip', 'domain')),
+    indicator_value TEXT NOT NULL,
+    stats_json TEXT,
+    vt_analyzed_at TEXT,
+    looked_up_at TEXT,
+    PRIMARY KEY (run_id, indicator_kind, indicator_value)
+);
+~~~
+
+테이블이 없는 기존 DB에서는 관측 근거를 계속 볼 수 있습니다. 평판 행이 없는 지표는 **평판 미저장**으로 표시합니다. GUI는 이 테이블을 생성하거나 갱신하지 않습니다.
+
 ## 빠른 시작
 
 ### 예시 화면 둘러보기

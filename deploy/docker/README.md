@@ -1,6 +1,6 @@
 # Docker 빌드와 배포
 
-현재 소스의 기본 GUI는 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Indicators는 DB에 저장된 지표를 표시합니다.
+현재 소스의 기본 GUI는 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Indicators는 같은 DB의 관측 지표와 rrudrok이 ioc_reputation에 저장한 VirusTotal 평판을 표시합니다. GUI 컨테이너에는 VirusTotal 키나 별도의 평판 저장 볼륨을 설정할 필요가 없습니다.
 
 | Compose 서비스 | 역할 |
 | --- | --- |

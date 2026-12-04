@@ -1,20 +1,14 @@
 import React from 'react';
-import { ArrowRight, ScanLine } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Empty, Facts, Metrics, PanelHead, Title, go, href } from '../ui';
 import { EngineBar, OutcomeCounts } from '../IndicatorDetails';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shown, type LiveScreenProps } from './api';
-import type { Indicator, IndicatorActivity, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams } from './contracts';
+import type { Indicator, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams } from './contracts';
 import FilterMenu from './FilterMenu';
-import VirusTotalSettings from './VirusTotalSettings';
 import '../Indicators.css';
 import '../IndicatorDetails.css';
 
-const statuses: Record<LookupStatus, string> = {
-  not_started: '미조회', pending: '대기', running: '조회 중', completed: '완료', retry_wait: '재시도 대기',
-  rate_limited: '조회 한도', configuration_error: '설정 오류', failed: '실패', local_only: '로컬 전용', excluded: '제외'
-};
-const indicatorStatuses: LookupStatus[] = ['not_started', 'completed', 'local_only', 'excluded'];
-const activityStatuses: LookupStatus[] = ['pending', 'running', 'completed', 'retry_wait', 'rate_limited', 'configuration_error', 'failed'];
+const statuses: Record<LookupStatus, string> = { not_stored: '평판 미저장', completed: '평판 저장됨' };
 const kinds: [Indicator['kind'], string][] = [['ip', 'IP'], ['domain', 'DOMAIN']];
 const kindOptions = kinds.map(([id, name]) => ({ id, name }));
 const kindLabel = (kind: Indicator['kind']) => kinds.find(([key]) => key === kind)?.[1] || kind;
@@ -33,14 +27,15 @@ function reputation(item: Indicator) {
     const suspicious = stats.suspicious || 0;
     const count = Object.values(stats).reduce((sum, value) => sum + value, 0);
     const outcomes: [number, number, number] = [malicious, suspicious, count - malicious - suspicious];
+    const hasDetectionCounts = stats.malicious != null && stats.suspicious != null;
     const flags = [malicious > 0 && '악성 ' + malicious, suspicious > 0 && '의심 ' + suspicious].filter(Boolean);
-    return { outcomes, count, text: flags.length ? flags.join(' / ') : '탐지 0건', tone: malicious ? 'amber' : suspicious ? 'purple' : 'blue' };
+    return { outcomes, count, text: flags.length ? flags.join(' / ') : hasDetectionCounts ? '탐지 0건' : '탐지 집계 일부', tone: malicious ? 'amber' : suspicious ? 'purple' : 'blue' };
   }
-  return { text: item.report_status === 'no_report' ? '보고서 없음' : item.report_status === 'found' ? '보고서 있음' : statuses[item.status], tone: 'muted' };
+  return { text: item.report_status === 'found' ? '보고서 있음' : statuses[item.status], tone: 'muted' };
 }
 
 function TimeFacts({ item }: { item: Indicator }) {
-  return <Facts items={[[ 'VT 마지막 분석', utc(item.vt_analyzed_at) ], [ '자동 조회 시각', utc(item.looked_up_at) ]]}/>;
+  return <Facts items={[[ 'VT 마지막 분석', utc(item.vt_analyzed_at) ], [ 'rrudrok 조회 시각', utc(item.looked_up_at) ]]}/>;
 }
 
 function Findings({ item, preview = false }: { item: IndicatorDetail; preview?: boolean }) {
@@ -111,7 +106,7 @@ function DetailPage({ item, back }: { item: IndicatorDetail; back: string }) {
           <PanelHead title="아티팩트 속성"/>
           <div className="ioc-attributes"><Facts items={[
             ['유형', kindLabel(item.kind)], ['지표 값', item.value], ['관측 근거', item.evidence_count],
-            ['확인된 워크로드', shown(item.workload_count)], ['조회 상태', statuses[item.status]]
+            ['확인된 워크로드', shown(item.workload_count)], ['평판 상태', statuses[item.status]]
           ]}/></div>
         </section>
       </div>
@@ -119,124 +114,60 @@ function DetailPage({ item, back }: { item: IndicatorDetail; back: string }) {
   </div>;
 }
 
-function QueueScope() {
-  return <section className="panel">
-    <PanelHead title="조회 범위"/>
-    <div className="indicators-preview">
-      <h3>VirusTotal</h3>
-      <Facts items={[
-        ['공개 IP', '조회 대상'], ['공개 도메인', '허용 목록에 해당하면 조회'],
-        ['URL에서 추출한 호스트', '동일한 IP 또는 도메인 조회 조건 적용'], ['사설 IP / 내부 DNS', '제외']
-      ]}/>
-    </div>
-  </section>;
-}
-
 export default function Indicators({ params, onPrepared }: LiveScreenProps) {
   const page = usePage(params);
-  const activity = params.view === 'activity';
+  const reports = params.view === 'reports' || params.view === 'activity';
   const full = Boolean(params.indicator_id && params.view === 'detail');
-  const allowedStatuses = activity ? activityStatuses : indicatorStatuses;
-  const status = allowedStatuses.find(value => value === params.status);
+  const status = Object.hasOwn(statuses, params.status ?? '') ? params.status as LookupStatus : undefined;
   const kind = kinds.find(([value]) => value === params.kind)?.[0];
   const filtered = Boolean(kind || status);
   const refreshMs = onPrepared ? 0 : 5000;
   const list = useApi<IndicatorPage>(full ? null : '/indicators', {
-    view: activity ? 'activity' : 'list', kind, status,
-    limit: pageSize, offset: (page - 1) * pageSize
+    view: reports ? 'reports' : 'list', kind, status, limit: pageSize, offset: (page - 1) * pageSize
   }, refreshMs);
-  const totals = useApi<IndicatorPage>(!full && (activity || filtered) ? '/indicators' : null, { limit: 1 }, refreshMs);
-  const summary = totals.data?.summary || list.data?.summary;
-  const rows = list.data?.items || [];
-  const indicators = rows.filter((row): row is Indicator => 'id' in row);
-  const jobs = rows.filter((row): row is IndicatorActivity => 'job_id' in row);
-  const id = params.indicator_id || (!activity ? indicators[0]?.id : undefined);
-  const detail = useApi<IndicatorDetail>(!activity && id ? '/indicators/' + encodeURIComponent(id) : null, {}, refreshMs);
+  const totals = useApi<IndicatorPage>(!full && filtered ? '/indicators' : null, { limit: 1 }, refreshMs);
+  const summary = list.data?.summary ?? totals.data?.summary;
+  const indicators = list.data?.items ?? [];
+  const id = params.indicator_id || indicators[0]?.id;
+  const detail = useApi<IndicatorDetail>(id ? '/indicators/' + encodeURIComponent(id) : null, {}, refreshMs);
   if (useScreenPreparation(onPrepared, list, totals, detail)) return null;
   const link: Link = changes => href('indicators', { ...params, ...changes });
-  const overview = link({ view: null, from: null, finding_id: null, page: null, status: null });
-  const detailLink = link({ view: 'detail', indicator_id: id, finding_id: null });
+  if (full) {
+    const back = link({ view: ['reports', 'activity'].includes(params.from ?? '') ? 'reports' : null, from: null });
+    return <QueryState query={detail}>{item => <DetailPage item={item} back={back}/>}</QueryState>;
+  }
+  const detailLink = link({ view: 'detail', from: reports ? 'reports' : null, indicator_id: id });
   const updateFilter = (changes: RouteParams) => go('indicators', { ...params, ...changes, page: null, indicator_id: null });
   const availableStatuses = list.data?.available_statuses ?? [];
-  const statusOptions = allowedStatuses.filter(value => activity || value === status || availableStatuses.includes(value));
-  const showStatus = activity || Boolean(status) || (availableStatuses.length > 1 && statusOptions.length > 0);
+  const statusOptions = (Object.keys(statuses) as LookupStatus[]).filter(k => k === status || availableStatuses.includes(k));
   const filters = <div className="live-actions live-indicator-filters">
-    <FilterMenu name="유형" options={kindOptions} selected={kind}
-      onChange={kind => updateFilter({ kind, status: activity ? status : null })}/>
-    {showStatus && <FilterMenu name="상태" options={statusOptions.map(id => ({ id, name: statuses[id] }))}
+    <FilterMenu name="유형" options={kindOptions} selected={kind} onChange={kind => updateFilter({ kind, status: null })}/>
+    {(status || statusOptions.length > 1) && <FilterMenu name="상태" options={statusOptions.map(id => ({ id, name: statuses[id] }))}
       selected={status} onChange={status => updateFilter({ status })}/>}
   </div>;
   const pager = list.data && list.data.total > list.data.limit && <PageNav dragSelector=".indicators-list, .panel-head" page={page} data={list.data}
     go={next => go('indicators', { ...params, page: next, indicator_id: null })}/>;
-
-  if (full) {
-    const back = link({ view: params.from === 'activity' ? 'activity' : null, from: null, finding_id: null });
-    return <QueryState query={detail}>{item => <DetailPage item={item} back={back}/>}</QueryState>;
-  }
-
-  if (activity) {
-    return <div className="indicators-screen indicators-dashboard live-screen">
-      <Title end={<a className="btn" href={overview}>Indicators로 돌아가기</a>}>조회 현황</Title>
-      <Metrics items={[
-        ['자동 조회 대상', shown(summary?.jobs?.targets)], ['보고서 수신', shown(summary?.jobs?.found)],
-        ['보고서 없음', shown(summary?.jobs?.no_report)], ['조회 대기', shown(summary?.jobs?.waiting)]
-      ]}/>
-      <div className="indicators-grid indicators-queue-grid">
-        <section className="panel">
-          <PanelHead title="자동 조회 기록" end={filters}/>
-          <QueryState query={list}>{data => jobs.length ? <div className="indicators-list" role="region" aria-label="자동 조회 목록" tabIndex={0}>
-            <div className="indicators-row indicators-queue-row indicators-column-head">
-              <span>조회 시각</span><span>대상</span><span>결과</span><span/>
-            </div>
-            {jobs.map(job => <a className="indicators-row indicators-queue-row indicators-select" key={job.job_id}
-              href={link({ view: 'detail', from: 'activity', indicator_id: job.indicator_id })}>
-              <small className="mono">{utc(job.attempted_at)}</small>
-              <span><b className="mono">{job.value}</b><small>{kindLabel(job.kind)}{job.next_attempt_at && ' / 다음 시도 ' + utc(job.next_attempt_at)}</small></span>
-              <span>{statuses[job.status]}</span><ArrowRight size={16} aria-hidden="true"/>
-            </a>)}
-          </div> : <div className="indicators-local-empty"><ScanLine size={42} aria-hidden="true"/>
-            <h3>{data.feature?.available === false ? '저장된 조회 현황 없음' : filtered ? '일치하는 조회 기록 없음' : '조회 대상 없음'}</h3>
-          </div>}</QueryState>
-          {pager}
-        </section>
-        <QueueScope/>
-      </div>
-    </div>;
-  }
-
+  const feature = list.data?.feature;
   const workloadAvailable = indicators.some(row => row.workload_count != null);
-  const showEmptyOverview = !filtered && page === 1 && !params.indicator_id &&
-    list.data?.total === 0 && summary?.jobs?.targets === 0 && list.data.feature?.available !== false;
   return <div className="indicators-screen indicators-dashboard live-screen">
-    <Title end={<a className="btn" href={link({ view: 'activity', page: null, indicator_id: null, status: null })}>조회 현황</a>}>Indicators</Title>
-    <VirusTotalSettings targetCount={summary?.jobs?.targets} compact={showEmptyOverview}/>
-    {showEmptyOverview ? <>
-      <div className="indicators-zero-summary">
-        <Metrics items={[
-          ['자동 조회 대상', '0'], ['조회 완료', '0 / 0'], ['악성 또는 의심', '판정 없음']
-        ]}/>
-      </div>
-      <section className="panel indicators-zero-panel">
-        <PanelHead title="VirusTotal 지표" end={<small>0개</small>}/>
-        <div className="indicators-zero-body">
-          <Empty>조회할 외부 지표가 없습니다</Empty>
-          <p>내부 IP는 이 목록에서 제외합니다.<br/>통신 기록은 Network에서 확인할 수 있습니다.</p>
-          <a className="text-link indicators-zero-link" href={href('network')}>Network에서 보기</a>
-        </div>
-        <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>
-      </section>
-    </> : <>
+    <Title>Indicators</Title>
+    <nav className="tabs" aria-label="지표 목록">
+      <a href={href('indicators')} aria-current={!reports ? 'page' : undefined}>관측 지표</a>
+      <a href={href('indicators', { view: 'reports' })} aria-current={reports ? 'page' : undefined}>저장된 평판</a>
+    </nav>
     <Metrics items={[
-      ['표시 지표', shown(summary?.indicators ?? (!filtered ? list.data?.total : totals.data?.total))],
-      ['자동 조회 대상', shown(summary?.jobs?.targets)],
-      ['조회 완료', summary?.jobs ? summary.jobs.completed + ' / ' + summary.jobs.targets : '—'],
-      ['악성 판정 지표', shown(summary?.malicious)]
+      ['전체 관측 지표', shown(summary?.observed)],
+      ['저장된 평판', shown(feature?.available ? summary?.reports : null)],
+      ['악성 또는 의심 지표', shown(feature?.available ? summary?.flagged : null)]
     ]}/>
+    {feature && !feature.available && <p role="status">{feature.reason === 'reputation_schema_mismatch'
+      ? 'ioc_reputation의 열 구성이 현재 GUI의 읽기 형식과 다릅니다.'
+      : '이 분석 DB에는 rrudrok이 저장한 VirusTotal 평판 테이블이 없습니다.'}</p>}
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
-        <PanelHead title="관측 지표" end={<small>{list.data ? list.data.total + '개' : ''}</small>}/>
+        <PanelHead title={reports ? '저장된 평판' : '관측 지표'} end={<small>{list.data ? list.data.total + '개' : ''}</small>}/>
         <div className="indicators-active-filters">{filters}</div>
-        <QueryState query={list}>{data => <div className="indicators-list" role="region" aria-label="관측 지표 목록" tabIndex={0}>
+        <QueryState query={list}>{() => <div className="indicators-list" role="region" aria-label={reports ? '저장된 평판 목록' : '관측 지표 목록'} tabIndex={0}>
           <div className="indicators-row indicators-column-head"><span>유형</span><span>지표</span><span>VirusTotal</span>
             <span>{workloadAvailable ? '워크로드' : '관측 근거'}</span><span/>
           </div>
@@ -253,11 +184,10 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
               <ArrowRight size={16} aria-hidden="true"/>
             </a>;
           })}
-          {!indicators.length && <Empty>{data.feature?.available === false ?
-            '이 분석 결과에 IoC 후보가 저장되지 않았습니다.' : '조건에 맞는 지표가 없습니다.'}</Empty>}
+          {!indicators.length && <Empty>{reports && !filtered ? '저장된 VirusTotal 평판이 없습니다.' : '조건에 맞는 지표가 없습니다.'}</Empty>}
         </div>}</QueryState>
         {pager}
-        <footer className="indicators-footer"><small>관측 출처</small><span>analysis.db</span></footer>
+        <footer className="indicators-footer"><small>데이터 출처</small><span>analysis.db</span></footer>
       </section>
       <section className="panel">
         <PanelHead title="선택한 지표" end={id && <a className="btn" href={detailLink}>지표 상세 보기</a>}/>
@@ -265,6 +195,5 @@ export default function Indicators({ params, onPrepared }: LiveScreenProps) {
         <QueryState query={detail}>{item => <SelectedIndicator item={item}/>}</QueryState>
       </section>
     </div>
-    </>}
   </div>;
 }

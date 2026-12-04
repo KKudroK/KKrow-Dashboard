@@ -388,13 +388,7 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         })
         .collect::<std::collections::HashSet<_>>()
         .len();
-    let reputation = match ioc_reader::worker_available(c) {
-        Ok(available) => availability(available, "worker_results_unavailable"),
-        Err(error) => {
-            eprintln!("Dashboard could not inspect ioc.db: {error:#}");
-            availability(false, "worker_database_unreadable")
-        }
-    };
+    let reputation = ioc_reader::reputation_feature(c.reader.connection())?;
     Ok(json!({
         "overall_status": s.overall_status,
         "schema_version": s.schema_version,

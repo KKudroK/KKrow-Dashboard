@@ -3,17 +3,16 @@ use crate::{
     evidence, ioc_reader, memory, provenance,
     repository::{self, Catalog, SharedCatalogData},
     v13,
-    vt_control::WorkerControl,
 };
 use axum::{
     extract::{
-        rejection::{JsonRejection, PathRejection, QueryRejection},
-        DefaultBodyLimit, Json, Path, Query, Request, State,
+        rejection::{PathRejection, QueryRejection},
+        Path, Query, Request, State,
     },
     http::{header, Method, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Router,
 };
 use serde::{Deserialize, Serialize};
@@ -39,7 +38,7 @@ struct CacheKey {
     route: &'static str,
     id: Option<String>,
     filters_json: String,
-    ioc_stamp: Option<((u64, u128), (u64, u128))>,
+    analysis_stamp: Option<((u64, u128), (u64, u128))>,
 }
 
 fn file_stamp(path: &FsPath) -> (u64, u128) {
@@ -56,18 +55,18 @@ fn file_stamp(path: &FsPath) -> (u64, u128) {
     }
 }
 
-fn route_uses_ioc_db(route: &str) -> bool {
+fn route_uses_reputation(route: &str) -> bool {
     matches!(route, "/case" | "/indicators" | "/indicators/{id}")
 }
 
-fn ioc_stamp_for(config: &Config, route: &str) -> Option<((u64, u128), (u64, u128))> {
-    if !route_uses_ioc_db(route) {
+fn analysis_stamp_for(config: &Config, route: &str) -> Option<((u64, u128), (u64, u128))> {
+    if !route_uses_reputation(route) {
         return None;
     }
-    let db = config.ioc_db.as_deref()?;
+    let db = config.case_dir.join("analysis.db");
     let mut wal = db.as_os_str().to_os_string();
     wal.push("-wal");
-    Some((file_stamp(db), file_stamp(FsPath::new(&wal))))
+    Some((file_stamp(&db), file_stamp(FsPath::new(&wal))))
 }
 
 #[derive(Default)]
@@ -86,7 +85,7 @@ impl ResponseCache {
             route,
             id: id.map(str::to_owned),
             filters_json: serde_json::to_string(filters).unwrap_or_default(),
-            ioc_stamp: ioc_stamp_for(config, route),
+            analysis_stamp: analysis_stamp_for(config, route),
         }
     }
 
@@ -129,7 +128,6 @@ impl ResponseCache {
 struct App {
     config: Arc<Config>,
     reads: Arc<Semaphore>,
-    worker: Arc<WorkerControl>,
     cache: Arc<ResponseCache>,
     shared: Arc<SharedCatalogData>,
     startup: Option<Arc<str>>,
@@ -395,90 +393,23 @@ fn local_host_required(app: &App) -> Response {
     )
 }
 
-fn same_origin(request: &Request) -> bool {
-    let Some(host) = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-    else {
-        return false;
-    };
-    request
-        .headers()
-        .get(header::ORIGIN)
-        .and_then(|value| value.to_str().ok())
-        == Some(format!("http://{host}").as_str())
-}
-
 async fn api_policy(State(app): State<App>, request: Request, next: Next) -> Response {
     if !is_local(&request) {
         return private_response(local_host_required(&app));
     }
-    if request.method() != Method::GET && request.uri().path().starts_with("/v13/") {
+    if request.method() != Method::GET && request.method() != Method::HEAD {
         let mut response = reply(
             &app,
             StatusCode::METHOD_NOT_ALLOWED,
             "method_not_allowed",
-            "Use GET.",
+            "Use GET or HEAD.",
         );
         response
             .headers_mut()
-            .insert(header::ALLOW, "GET".parse().unwrap());
+            .insert(header::ALLOW, "GET, HEAD".parse().unwrap());
         return private_response(response);
     }
-    if request.method() != Method::GET && !same_origin(&request) {
-        return private_response(reply(
-            &app,
-            StatusCode::FORBIDDEN,
-            "origin_required",
-            "Cross-origin requests are not allowed.",
-        ));
-    }
     private_response(next.run(request).await)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct VirusTotalKey {
-    key: String,
-}
-
-async fn save_virustotal_key(
-    State(app): State<App>,
-    payload: Result<Json<VirusTotalKey>, JsonRejection>,
-) -> Response {
-    let Ok(Json(payload)) = payload else {
-        return reply(
-            &app,
-            StatusCode::BAD_REQUEST,
-            "invalid_key",
-            "Enter a valid API key.",
-        );
-    };
-    if payload.key.trim().is_empty()
-        || payload.key.len() > 256
-        || !payload.key.is_ascii()
-        || payload.key.chars().any(char::is_control)
-    {
-        return reply(
-            &app,
-            StatusCode::BAD_REQUEST,
-            "invalid_key",
-            "Enter a valid API key.",
-        );
-    }
-    match app.worker.save_and_start(&payload.key) {
-        Ok(()) => axum::Json(app.worker.status()).into_response(),
-        Err(error) => {
-            eprintln!("VirusTotal setup failed: {error:#}");
-            reply(
-                &app,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "setup_failed",
-                "Could not save the key or start IoC Worker.",
-            )
-        }
-    }
 }
 
 fn private_response(mut response: Response) -> Response {
@@ -576,11 +507,9 @@ pub fn router(
 ) -> Router {
     let gui_dir = config.gui_dir.clone();
     let api_only = config.api_only;
-    let worker = Arc::new(WorkerControl::new(config.clone()));
     let app = App {
         config,
         reads: Arc::new(Semaphore::new(6)),
-        worker,
         cache,
         shared,
         startup: startup.map(Arc::from),
@@ -642,14 +571,6 @@ pub fn router(
         .route(
             "/indicators/{id}",
             detail("/indicators/{id}", ioc_reader::indicators),
-        )
-        .route(
-            "/virustotal/status",
-            get(|State(app): State<App>| async move { axum::Json(app.worker.status()) }),
-        )
-        .route(
-            "/virustotal/key",
-            post(save_virustotal_key).layer(DefaultBodyLimit::max(1024)),
         )
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(app.clone(), api_policy))
