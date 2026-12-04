@@ -327,7 +327,10 @@ export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly 
       hostAddresses.add(JSON.stringify([row.node_id, ns, canonicalIp(row.src_ip)]));
     }
     if (protocol === 'tcp' && String(row.state).toUpperCase() === 'LISTEN') {
-      if (local) listeners.add(JSON.stringify([row.node_id, ns, protocol, local]));
+      const bindIp = canonicalIp(row.src_ip);
+      if (bindIp && typeof row.src_port === 'number') {
+        listeners.add(JSON.stringify([row.node_id, ns, protocol, endpoint(bindIp, row.src_port)]));
+      }
       continue;
     }
     const pair = flowKeys(row.node_id, protocol, local, connectedEndpoint(row.dst_ip, row.dst_port));
@@ -344,14 +347,26 @@ export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly 
     if (!(status & seenReply) || !hasNetns(ns)) continue;
     const protocol = String(row.protocol).toLowerCase();
     const originalTarget = connectedEndpoint(row.orig_dst_ip, row.orig_dst_port);
+    const replyIp = canonicalIp(row.reply_src_ip);
     const replySource = connectedEndpoint(row.reply_src_ip, row.reply_src_port);
-    if (!originalTarget || !replySource) continue;
+    if (!originalTarget || !replyIp || !replySource) continue;
     const translated = destinationNat(row);
     if (!translated && originalTarget !== replySource) continue;
-    const pod = canonicalIp(row.reply_src_ip);
-    const reachesPod = translated && !!pod && podAddresses.has(pod);
-    const reachesListener = listeners.has(JSON.stringify([row.node_id, ns, protocol, replySource]));
+    const reachesPod = translated && podAddresses.has(replyIp);
+    const wildcard = endpoint(replyIp.includes(':') ? '::' : '0.0.0.0', row.reply_src_port);
+    const reachesListener = listeners.has(JSON.stringify([row.node_id, ns, protocol, replySource])) ||
+      (hostAddresses.has(JSON.stringify([row.node_id, ns, replyIp])) &&
+        listeners.has(JSON.stringify([row.node_id, ns, protocol, wildcard])));
     const { original, reply } = conntrackTuples(row);
+    // NAT can rewrite both endpoints, so the two local sockets need not be exact reverses.
+    if (translated && original && reply) {
+      const clientSocket = scopedFlow(original.key, ns);
+      const serverSocket = scopedFlow(reply.key, ns);
+      if (capturedFlows.has(clientSocket) && capturedFlows.has(serverSocket)) {
+        flows.add(clientSocket);
+        flows.add(serverSocket);
+      }
+    }
     const initiator = canonicalIp(row.orig_src_ip);
     if (original && (reachesPod || reachesListener)) {
       flows.add(scopedFlow(original.key, ns));
@@ -364,7 +379,7 @@ export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly 
     // For a direct Pod flow, require a matching host-local endpoint before treating its reply peer as internal.
     if (!translated && original && reply && reply.key === original.reverse &&
         hostAddresses.has(JSON.stringify([row.node_id, ns, initiator]))) {
-      const destinationNs = nodePodNamespaces.get(JSON.stringify([row.node_id, pod]));
+      const destinationNs = nodePodNamespaces.get(JSON.stringify([row.node_id, replyIp]));
       if (destinationNs != null) flows.add(scopedFlow(reply.key, destinationNs));
     }
   }

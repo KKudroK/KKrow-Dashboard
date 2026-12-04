@@ -55,6 +55,36 @@ test('a direct host-to-Pod connection identifies the Pod reply only in the recor
   assert.equal(socketScope(peer, noAddresses, internal), 'external_candidate');
 });
 
+test('conntrack links both local sockets through NAT without treating an inbound peer as local', () => {
+  const front = { ...client, netns_inum: 1, dst_ip: '10.96.0.1' };
+  const back = { ...peer, netns_inum: 1, src_ip: '192.168.76.10', src_port: 6443, dst_ip: '10.0.2.15', dst_port: 42009 };
+  const nat = { ...connection, orig_dst_ip: front.dst_ip, reply_src_ip: back.src_ip, reply_src_port: back.src_port,
+    reply_dst_ip: back.dst_ip, reply_dst_port: back.dst_port, status_bits: 446 };
+  const local = evidence([front, back], [nat]);
+  assert.equal(socketScope(back, noAddresses, local), 'cluster');
+  assert.equal(socketScope(front, noAddresses, local), 'cluster');
+  for (const incomplete of [
+    evidence([back], [nat]),
+    evidence([{ ...front, netns_inum: 22 }, back], [nat]),
+    evidence([front, back], [{ ...nat, reply_dst_port: 42010 }]),
+    evidence([front, back], [{ ...nat, status_bits: 0 }]),
+  ]) assert.equal(socketScope(back, noAddresses, incomplete), 'external_candidate');
+});
+
+test('a wildcard listener proves a local destination only for a matching host address, family and port', () => {
+  const accepted = { ...peer, netns_inum: 1 };
+  const listener = { ...accepted, state: 'LISTEN', src_ip: '0.0.0.0', dst_ip: null, dst_port: null };
+  const local = evidence([accepted, listener], [connection]);
+  assert.equal(externalConntrack(connection, noAddresses, local), false);
+  assert.equal(socketScope(accepted, noAddresses, local), 'external_candidate');
+  for (const incomplete of [
+    evidence([listener], [connection]),
+    evidence([accepted, { ...listener, src_ip: '::' }], [connection]),
+    evidence([accepted, { ...listener, src_port: listener.src_port + 1 }], [connection]),
+    evidence([accepted, { ...listener, netns_inum: 22 }], [connection]),
+  ]) assert.equal(externalConntrack(connection, noAddresses, incomplete), true);
+});
+
 test('address evidence still distinguishes known internal, external candidate, loopback and unknown peers', () => {
   const addresses = new Set([client.dst_ip]);
   const internal = evidence([]);
