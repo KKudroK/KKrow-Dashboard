@@ -1,5 +1,6 @@
 import { ChevronDown, Code2, Network } from 'lucide-react';
 import { Facts } from './ui';
+import { metricHelp } from './NetworkEvidenceHelp';
 import { field, rowKey, shown, tables, type Row } from './networkEvidenceV13';
 import './NetworkNeighbors.css';
 
@@ -16,11 +17,11 @@ export function NeighborSummary({ rows }: { rows: readonly Row[] }) {
   }
   const states = Array.from(counts);
   return <section className="panel neighbor-summary" aria-label="Neighbor state distribution">
-    <div className="neighbor-total"><span>ARP / NDP neighbors</span><strong>{rows.length}</strong></div>
+    <div className="neighbor-total"><span>ARP / NDP neighbors{metricHelp('ARP / NDP neighbors')}</span><strong>{rows.length}</strong></div>
     <div className="neighbor-distribution">
       <div className="neighbor-track" aria-hidden="true">{states.map(([state, count]) => count > 0 &&
         <i key={state} data-state={state} style={{flexGrow:count}}/>)}</div>
-      <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/><b>{count}</b></li>)}</ul>
+      <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/><b>{count}</b>{metricHelp(state)}</li>)}</ul>
     </div>
   </section>;
 }

@@ -6,7 +6,7 @@ import { LoadingRows } from './Skeleton';
 import FilterMenu from './FilterMenu';
 import V13PodDiff from './V13PodDiff';
 import { NeighborDetails, NeighborRows, NeighborSummary } from './NetworkNeighbors';
-import NetworkQueueMetrics from './NetworkQueueMetrics';
+import { metricHelp, panelHelp, unixGroupHelp } from './NetworkEvidenceHelp';
 import HelpTip from './live/HelpTip';
 import type { RouteParams, UrlParams } from './routeTypes';
 import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceSocketScope, evidenceTab, field, isTcp, isUnix, matchesPeer, networkFilters, relationDirection, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type ConnectionIndex, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
@@ -79,7 +79,8 @@ function SessionAddressSummary({ rows }: { rows: readonly Row[] }) {
     return total ? countLabel + ' (' + percentFormat.format(count / total) + ')' : countLabel;
   };
   return <section className="network-session-address-summary" aria-label="Address availability for selected records">
-    <p>Selected records <strong>{total.toLocaleString('en-US')}</strong></p>
+    <p>Selected records <strong>{total.toLocaleString('en-US')}</strong>
+      <HelpTip lang="ko" text="선택한 목록의 기록을 주소 유무로 나눕니다. 로컬 주소나 상대 주소 중 하나라도 남아 있으면 With an address에 포함됩니다. 비율은 이 목록 전체를 기준으로 계산합니다."/></p>
     <MiniBars max={Math.max(1, total)} items={[
       ['With an address', withAddress, displayCount(withAddress)],
       ['Without an address', total - withAddress, displayCount(total - withAddress)],
@@ -198,6 +199,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const filteredConntrack = useCollection<Row>(needsFilteredConntrack ? apiUrl('conntrack', {node: scope.node, ip:params.ip, port:params.port}) : undefined);
   const ctRows = !nodeEvidenceInScope ? emptyRows : needsFilteredConntrack ? filteredConntrack?.items || emptyRows : connectionRows;
   const isOverview = tab === 'overview';
+  const titleHelp = !isOverview && panelHelp[tab];
   const conntrackCount = useNetworkRead<Page>(isOverview && nodeEvidenceInScope ? apiUrl('conntrack', { node: scope.node, limit: 1 }) : undefined);
   const neighbors = useNetworkRead<Page>(isOverview && nodeEvidenceInScope ? apiUrl('neighbors', { node: scope.node, limit: 1 }) : undefined);
   const localRows = useMemo(() => {
@@ -317,11 +319,11 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
       </> : missingRelationPod ? <Empty>The owning pod could not be determined for this process.</Empty>
         : tab === 'diff' && !isRelations ? <V13PodDiff params={params} caseId={caseId} podName={diffPodName}/> : <>
         {tab === 'arp' && arp?.items && <NeighborSummary rows={arp.items}/>}
-        {tab === 'sessions' && <Metrics items={[[ 'Total records',sessions?.items?.length ?? '—' ],
+        {tab === 'sessions' && <Metrics labelExtra={metricHelp} items={[[ 'Total records',sessions?.items?.length ?? '—' ],
           ['HTTP family', protocolTotals?.http ?? '—'], ['TLS', protocolTotals?.tls ?? '—'], ['wire_payload', protocolTotals?.wire ?? '—']]}/>}
-        {tab === 'unix' && <Metrics items={[[ 'Unix sockets', unix.length ], ['Reciprocal peers', pairedUnix],
+        {tab === 'unix' && <Metrics labelExtra={metricHelp} items={[[ 'Unix sockets', unix.length ], ['Reciprocal peers', pairedUnix],
           ['Peer reference only', linkedUnix.length - pairedUnix], ['No peer reference', unix.length - linkedUnix.length]]}/>}
-        {tab === 'queues' && <NetworkQueueMetrics items={[[peer ? 'Peer sockets' : 'TCP sockets', localRows.length],
+        {tab === 'queues' && <Metrics labelExtra={metricHelp} items={[[peer ? 'Peer sockets' : 'TCP sockets', localRows.length],
           ...queueBars.map(([label, , display]) => [label, display] as const)]}/>}
         {peer && <section className="panel network-peer-summary"><div><small>Selected peer</small><h2 className="network-address">{endpoint(peer, params.peerPort)}</h2></div>
           <div className="network-actions">
@@ -330,9 +332,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
           </div></section>}
         <div className={tab === 'sessions' ? 'network-session-layout' + (requested ? ' showing-session-detail' : '') : tab === 'queues' ? 'network-queue-view' : 'network-record-layout'}>
         <div className={'network-evidence-grid' + (tab === 'arp' ? ' neighbor-grid' + (requested ? ' neighbor-selected' : '') : tab === 'sessions' ? ' network-evidence-distribution' : '')}>
-          <section className="panel"><PanelHead title={<>{title}{tab === 'queues' &&
-            <HelpTip lang="ko" text="캡처한 TCP 소켓의 송수신 대기량을 보여줍니다. 위 카드는 계산 가능한 소켓의 합계이고, 아래 표는 소켓별 값입니다. 소켓을 선택하면 계산에 쓰인 TCP 시퀀스 번호를 확인할 수 있습니다."/>}
-            {tab === 'arp' && <HelpTip lang="ko" text="캡처 당시 노드의 이웃 테이블에 남은 IP 주소와 MAC 주소를 보여줍니다. 같은 IP도 노드나 인터페이스에 따라 여러 번 나올 수 있습니다. 행을 선택하면 해당 항목의 상태와 원본 필드를 확인할 수 있습니다."/>}</>}
+          <section className="panel"><PanelHead title={<>{title}{titleHelp && <HelpTip lang="ko" text={titleHelp}/>}</>}
             sub={peer ? 'Peer address / ' + endpoint(peer, params.peerPort) : tab === 'arp' || isCtx ? 'Node-level kernel records' :
               isRelations ? diffPodName || relationPod || caseId : caseId}
             end={<div className="live-actions">{filters}{sockTable && !isRef && !needsNodeScope && <a className="btn" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>Search records</a>}</div>}/>
@@ -374,7 +374,8 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
               page={page} size={size} total={total} onChange={n => { location.hash=edit({page:n}); }}/>}
             <DataSource>analysis.db / {collection || (isRef ? 'open_files' : isCtx ? 'conntrack' : tab === 'arp' ? 'neighbors' : tab === 'sessions' ? 'sessions' : 'sockets')}</DataSource>
           </section>
-          <section className="panel"><PanelHead title={kind === 'timewait' ? 'TIME_WAIT Detail' : kind === 'external' ? 'Candidate Detail' : table.detail}
+          <section className="panel"><PanelHead title={<>{kind === 'timewait' ? 'TIME_WAIT Detail' : kind === 'external' ? 'Candidate Detail' : table.detail}
+            {tab === 'unix' && Object.hasOwn(unixGroupHelp, group) && <HelpTip lang="ko" text={unixGroupHelp[group]}/>}</>}
             end={requested && (tab === 'arp' ? <a className="btn neighbor-back" href={edit({})}>Back to neighbors</a> :
               tab === 'sessions' && <a className="btn network-session-back" href={edit({page})}>Sessions</a>)}/>
             {selected ? tab === 'arp' ? <NeighborDetails key={rowKey(selected, table)} row={selected}/> :
