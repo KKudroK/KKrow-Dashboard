@@ -276,3 +276,21 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
     overflow-wrap: anywhere;
   }
 }
+
+/* Browser zoom changes the available layout width. Keep a rem floor for each text role. */
+.workload-screen.live-screen:has(> .work-grid) {
+  container-type: inline-size;
+
+  & h1 { font-size: clamp(1.6875rem, 1.5rem + .9cqi, 2.25rem) }
+  & h2 { font-size: clamp(1.0625rem, 1rem + .23cqi, 1.1875rem) }
+  & h3 { font-size: clamp(1.3125rem, 1.1875rem + .45cqi, 1.5625rem) }
+  & .metric strong { font-size: clamp(1.3125rem, 1.0625rem + 1.13cqi, 2rem) }
+  & .node b { font-size: clamp(.875rem, .8125rem + .23cqi, 1rem) }
+  & :is(.facts, .detail-body > .muted) { font-size: clamp(.875rem, .8125rem + .15cqi, .9375rem) }
+  & :is(.btn, .facts dt, .empty, .live-state, .live-workload-empty, .workload-step-context) {
+    font-size: clamp(.8125rem, .75rem + .15cqi, .875rem);
+  }
+  & :is(.metric > span, .column-label, .panel-head small, .node small, .workload-identity small, .live-filter-control) {
+    font-size: clamp(.75rem, .6875rem + .15cqi, .8125rem);
+  }
+}

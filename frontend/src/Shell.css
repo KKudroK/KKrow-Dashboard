@@ -60,7 +60,7 @@
   width: 48px;
   height: 44px;
   background-color: currentColor;
-  mask: url('./assets/shell/kkudrok.png') center / 84% auto no-repeat;
+  mask: url('./assets/shell/1.svg') center / auto 108% no-repeat alpha;
 }
 
 .main-nav {
