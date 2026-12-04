@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href, type Fact } from '../ui';
 import { OutcomeCounts } from '../IndicatorDetails';
-import { pageSize, usePage, useApi, QueryState, PageNav, shown } from './api';
+import { pageSize, usePage, useApi, QueryState, shown } from './api';
 import type { Indicator, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams, UrlParams } from './contracts';
 import FilterMenu from './FilterMenu';
 import '../Indicators.css';
@@ -133,11 +133,13 @@ export default function Indicators({ params }: { params: UrlParams }) {
   }, 5000);
   const id = params.indicator_id || list.data?.items[0]?.id;
   const detail = useApi<IndicatorDetail>(id ? '/indicators/' + encodeURIComponent(id) : null, {}, 5000);
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.limit)) : 1;
 
   const link = (changes: RouteParams) => href('indicators', {
     kind, status, page: page > 1 ? page : null, ...changes
   });
   const updateFilter = (changes: RouteParams) => go('indicators', { kind, status, ...changes });
+  const changePage = (next: number) => updateFilter({ page: next > 1 ? next : null });
 
   if (full) {
     return <QueryState language="en" query={detail}>{item => <DetailPage item={item}
@@ -176,9 +178,13 @@ export default function Indicators({ params }: { params: UrlParams }) {
             })}
           </div> : <Empty>{kind || status ? 'No indicators match these filters.' : 'No IP addresses or domains were observed.'}</Empty>}
         </QueryState>
-        {list.data && (list.data.total > list.data.limit || page > 1) &&
-          <PageNav dragSelector=".indicators-list, .panel-head" page={page} data={list.data}
-            go={next => go('indicators', { kind, status, page: next > 1 ? next : null })}/>}
+        {list.data && (pages > 1 || page > 1) && <nav className="indicator-pagination" aria-label="Indicator pages">
+          <button className="btn" type="button" disabled={page <= 1}
+            onClick={() => changePage(Math.min(page - 1, pages))}>Previous</button>
+          <small>Page {page} of {pages}</small>
+          <button className="btn" type="button" disabled={page >= pages}
+            onClick={() => changePage(page + 1)}>Next</button>
+        </nav>}
       </section>
       <section className="panel">
         <PanelHead title="Selected Indicator" end={detail.data && <a className="btn"

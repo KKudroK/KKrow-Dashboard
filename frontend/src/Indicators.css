@@ -189,6 +189,20 @@
   scrollbar-color: #5f7790 #202831;
 }
 .live-indicators .indicators-list:focus-visible { outline-offset: -3px; }
+.live-indicators .panel:has(.indicator-pagination) .indicators-list {
+  max-height: clamp(260px, calc(var(--layout-dynamic-height) - 350px), 640px);
+}
+.indicator-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 19px;
+  border-top: 1px solid var(--subtle);
+}
+.live-indicators .indicator-pagination .btn { padding-inline: 12px; }
+.indicator-pagination .btn:disabled { opacity: .45; cursor: default; }
 .live-indicators .indicators-finding.live-finding-card:hover { border-color: var(--border); }
 .live-indicators .indicators-preview-title { min-height: 0; margin-bottom: 18px; }
 .live-indicators .indicator-namespace { display: block; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@ import Indicators, { useLookupQueue } from './Indicators';
 import IndicatorContext from './IndicatorContext';
 import { FunctionTabsProvider } from './RecoveredCode';
 import type { UrlParams } from './routeTypes';
-import { useRoute } from './ui';
+import { usePreventDrag, useRoute } from './ui';
 import Sidebar from './Sidebar';
 import './style.css';
 import './Shell.css';
@@ -29,9 +29,10 @@ function DemoView({ page, params, screen }: { page: string; params: UrlParams; s
 }
 
 function DashboardShell({ current, children }: { current: string; children: React.ReactNode }) {
+  const preventDrag = usePreventDrag(current === 'indicators');
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
   const english = current === 'network' || current === 'indicators';
-  return <div className="app" lang={english ? 'en' : undefined}>
+  return <div className="app" lang={english ? 'en' : undefined} {...preventDrag}>
     <a className="skip" href="#main" onClick={event => {
       event.preventDefault();
       document.getElementById('main')?.focus();

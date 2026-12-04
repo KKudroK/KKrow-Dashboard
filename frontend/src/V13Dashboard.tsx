@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Metrics, Pager, Title, href, useRoute, type Metric } from './ui';
+import { Metrics, Pager, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
 import Sidebar from './Sidebar';
 import { LoadingRows } from './Skeleton';
 import { useCollection } from './useCollection';
@@ -149,6 +149,7 @@ function Detail({ section, row, english }: { section: string; row: Row | undefin
 export default function V13Dashboard() {
   const { page: route, params: routeParams } = useRoute();
   const page = route === 'evidence' ? 'workload' : route;
+  const preventDrag = usePreventDrag(page === 'indicators');
   const params = route === 'evidence' ? {} : routeParams;
   const workload = page === 'workload' || (page === 'pods' && params.view !== 'records');
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };
@@ -264,7 +265,7 @@ export default function V13Dashboard() {
       {item.id === 'pods' ? 'Pods' : item.id === 'sockets' ? 'Sockets' : item.title}
     </a>)}
   </nav>;
-  return <div className={`app v13-app v13-${section.id}`} lang={english ? 'en' : undefined}>
+  return <div className={`app v13-app v13-${section.id}`} lang={english ? 'en' : undefined} {...preventDrag}>
     <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>{english ? 'Skip to main content' : '본문으로 이동'}</a>
     <Sidebar current={activeNav.screen}
       language={english ? 'en' : 'ko'}/>

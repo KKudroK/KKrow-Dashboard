@@ -43,6 +43,27 @@ export function Facts({ items }: { items: readonly Fact[] }) {
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty"><SearchX size={23}/><p>{children}</p></div>;
 }
+
+export function usePreventDrag(enabled: boolean) {
+  const canceledDrag = useRef(false);
+  if (!enabled) return;
+
+  return {
+    onPointerDownCapture: () => { canceledDrag.current = false; },
+    onDragStart: (event: React.DragEvent) => {
+      event.preventDefault();
+      canceledDrag.current = true;
+    },
+    onClickCapture: (event: React.MouseEvent) => {
+      // A canceled link drag may still be followed by a pointer click.
+      if (!canceledDrag.current || event.detail === 0) return;
+      canceledDrag.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+}
+
 const pageDragDistance = 48;
 
 export function Pager({ page, total, size, onChange, dragSelector, scopeSelector }: {
