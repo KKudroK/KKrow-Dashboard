@@ -1334,6 +1334,7 @@ dependencies = [
  "chrono",
  "clap",
  "hex",
+ "memchr",
  "rrudrok-ioc-candidates",
  "rrudrok-storage",
  "rusqlite",

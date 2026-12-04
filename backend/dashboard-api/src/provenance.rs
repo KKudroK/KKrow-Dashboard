@@ -8,8 +8,9 @@ use crate::{
     repository::{self, all, function_id, scoped_target_id, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
-use rrudrok_storage_v13::{ActivityView, ProcessView, QueryFilter};
-use rusqlite::params;
+mod index;
+pub(crate) use index::GraphIndex;
+use rrudrok_storage_v13::{read_blob_by_hex, ActivityView, ProcessView, QueryFilter};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -30,12 +31,29 @@ const CANONICAL_VERBS: &[&str] = &[
 const TEMPORAL_STATES: &[&str] = &["residual", "retained", "in_progress"];
 const PROVENANCE_SCOPES: &[&str] = &["focus", "memory_only", "all"];
 
-fn has_recovered_data(a: &ActivityView) -> bool {
-    a.content_sha256.is_some()
-        || a.data_bytes.is_some_and(|n| n > 0)
-        || a.data_preview
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
+fn file_position_basis(basis: &str) -> bool {
+    matches!(basis, "open_file_read_pos" | "open_file_write_pos" | "open_file_rw_pos"
+        | "open_file_rdonly_fpos_gt_0" | "open_file_wronly_fpos_gt_0" | "open_file_rdwr_cached_fpos_gt_0")
+}
+
+fn activity_certainty(a: &ActivityView) -> &str {
+    let inferred_unlink = a.verb == "delete"
+        && matches!(a.basis.as_str(), "unlinked_file_in_page_cache" | "unlinked_open_file")
+        && matches!(a.certainty.as_str(), "observed" | "confirmed");
+    if inferred_unlink
+        || (matches!(a.verb.as_str(), "read" | "write") && file_position_basis(&a.basis))
+    {
+        "derived"
+    } else {
+        &a.certainty
+    }
+}
+
+fn traffic_bytes(a: &ActivityView) -> Option<i64> {
+    match a.basis.as_str() {
+        "tcp_sock_bytes_received" | "tcp_sock_bytes_sent" => a.data_bytes,
+        _ => None,
+    }
 }
 
 /// Derive strictly objective, tool-independent memory-forensics-only highlight badges
@@ -45,25 +63,15 @@ fn objective_memory_badges(
     a: &ActivityView,
     evidence_tables: &BTreeSet<String>,
     runtime_family: Option<&str>,
+    has_payload: bool,
 ) -> Vec<&'static str> {
     let mut badges: Vec<&'static str> = Vec::new();
     let basis = a.basis.as_str();
 
-    if basis.contains("tls_decrypted")
-        || basis.contains("runtime_tls")
-        || a.detail_json
-            .get("decrypted")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            && basis.contains("tls")
-    {
+    let decrypted = a.detail_json.get("decrypted").and_then(Value::as_bool) == Some(true);
+    if basis.contains("tls_decrypted") || (decrypted && (basis.contains("tls") || basis.contains("https"))) {
         badges.push("TLS Decrypted");
-    } else if basis.contains("aead")
-        || a.detail_json
-            .get("decrypted")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    {
+    } else if basis.contains("aead") && (decrypted || basis.contains("decrypted")) {
         badges.push("AEAD Decrypted");
     }
 
@@ -75,6 +83,9 @@ fn objective_memory_badges(
     }
     if basis.starts_with("active_syscall:") || basis.starts_with("elf_thread_syscall:") {
         badges.push("Live Syscall");
+    }
+    if basis == "socket_sk_filter:cbpf" && evidence_tables.contains("socket_filters") {
+        badges.push("cBPF Socket Filter");
     }
     if basis.starts_with("socket_skb:")
         || basis.starts_with("pipe_")
@@ -99,10 +110,10 @@ fn objective_memory_badges(
     if basis == "residual_conntrack_flow" {
         badges.push("Residual Conntrack");
     }
-    if matches!(
-        basis,
-        "open_file_read_pos" | "open_file_write_pos" | "open_file_rw_pos"
-    ) && a.content_sha256.is_some()
+    if has_payload && (evidence_tables.contains("file_extents")
+        || (evidence_tables.contains("files") && file_position_basis(basis))
+        || matches!(basis, "open_file_read_pos" | "open_file_write_pos" | "open_file_rw_pos"
+            | "open_file_rdwr_cached_fpos_gt_0"))
     {
         badges.push("Page Cache");
     }
@@ -119,19 +130,11 @@ fn objective_memory_badges(
         badges.push("Native Stack");
     }
 
-    if a.temporal_state == "residual" && badges.is_empty() && has_recovered_data(a) {
+    if a.temporal_state == "residual" && badges.is_empty() && has_payload {
         badges.push("Residual Payload");
     }
 
     badges
-}
-
-fn node_entity_id(kind: &str, node_id: &str, raw_id: &str) -> String {
-    if kind == "unknown" {
-        format!("unknown:{node_id}")
-    } else {
-        format!("{kind}:{node_id}:{raw_id}")
-    }
 }
 
 fn format_utf8_preview(bytes: &[u8]) -> String {
@@ -218,10 +221,20 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         .collect();
 
     let ev_index = c.activity_ev_index();
+    let empty_evidence = (0, BTreeSet::new());
     let total_all = all_activities.len();
+    let index = &c.shared.provenance_index;
+    let mut payload_matches = HashMap::new();
+    let text_finder = search_q.as_deref().map(memchr::memmem::Finder::new);
+    struct NodeSummary<'a> {
+        count: usize,
+        pod: Option<&'a str>,
+        has_memory_evidence: bool,
+    }
+    let mut node_totals: HashMap<&str, NodeSummary<'_>> = HashMap::new();
 
-    let mut available_pods: BTreeMap<String, Value> = BTreeMap::new();
-    let mut available_procs: BTreeMap<String, Value> = BTreeMap::new();
+    let mut available_pods: BTreeMap<&str, Value> = BTreeMap::new();
+    let mut available_procs = HashMap::new();
     let mut temporal_totals = BTreeMap::from([
         ("residual", 0usize),
         ("retained", 0usize),
@@ -230,24 +243,31 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let mut verb_filter_total = 0usize;
     let mut with_data_total = 0usize;
     let mut memory_only_total = 0usize;
+    let mut without_data_filter = 0usize;
+    let mut without_memory_filter = 0usize;
 
     struct Enriched<'a> {
         act: &'a ActivityView,
+        source: &'a str,
+        target: &'a str,
         ev_count: usize,
-        ev_tables: Vec<String>,
+        ev_tables: &'a BTreeSet<String>,
         badges: Vec<&'static str>,
         has_data: bool,
-        runtime_family: Option<String>,
-        subj_pod_name: Option<String>,
-        obj_pod_name: Option<String>,
+        runtime_family: Option<&'a str>,
+        subj_pod_name: Option<&'a str>,
+        obj_pod_name: Option<&'a str>,
         subj_proc: Option<&'a ProcessView>,
         obj_proc: Option<&'a ProcessView>,
     }
 
     let mut scope_candidates: Vec<Enriched<'_>> = Vec::new();
 
-    for act in all_activities {
+    for (act, (source, target)) in all_activities.iter().zip(&index.endpoints) {
         if !c.matches_node(f, &act.node_id) {
+            continue;
+        }
+        if f.entity_id.as_ref().is_some_and(|id| id != source && id != target) {
             continue;
         }
         let subj_proc = if act.subject_kind == "process" {
@@ -271,39 +291,42 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             .or_else(|| obj_proc.and_then(|p| p.pod_uid.as_deref()));
         let subj_pod_name = subj_pod_uid
             .and_then(|u| pod_name_by_uid.get(u).copied())
-            .or_else(|| subj_proc.and_then(|p| p.pod_name.as_deref()))
-            .map(str::to_string);
+            .or_else(|| subj_proc.and_then(|p| p.pod_name.as_deref()));
         let obj_pod_name = obj_pod_uid
             .and_then(|u| pod_name_by_uid.get(u).copied())
-            .or_else(|| obj_proc.and_then(|p| p.pod_name.as_deref()))
-            .map(str::to_string);
+            .or_else(|| obj_proc.and_then(|p| p.pod_name.as_deref()));
 
         // Collect pod/process facet selectors before verb/temporal narrowings
         if let Some(uid) = subj_pod_uid {
-            available_pods.entry(uid.to_string()).or_insert_with(|| {
+            available_pods.entry(uid).or_insert_with(|| {
                 json!({
                     "pod_uid": uid,
-                    "pod_name": subj_pod_name.as_deref().unwrap_or(uid),
+                    "pod_name": subj_pod_name.unwrap_or(uid),
                     "node_id": act.node_id,
                     "node_name": c.node_name(&act.node_id)
                 })
             });
         }
         if let Some(uid) = obj_pod_uid {
-            available_pods.entry(uid.to_string()).or_insert_with(|| {
+            available_pods.entry(uid).or_insert_with(|| {
                 json!({
                     "pod_uid": uid,
-                    "pod_name": obj_pod_name.as_deref().unwrap_or(uid),
+                    "pod_name": obj_pod_name.unwrap_or(uid),
                     "node_id": dst_node,
                     "node_name": c.node_name(dst_node)
                 })
             });
         }
+        if let Some(ref wanted_pod) = f.pod_uid {
+            if subj_pod_uid != Some(wanted_pod.as_str()) && obj_pod_uid != Some(wanted_pod.as_str()) {
+                continue;
+            }
+        }
         for pm in [subj_proc, obj_proc].into_iter().flatten() {
-            let pid_hash = c.process_id(pm);
-            available_procs.entry(pid_hash.clone()).or_insert_with(|| {
+            let key = (c.node_id(&pm.node_id), pm.process_key.as_str());
+            available_procs.entry(key).or_insert_with(|| {
                 json!({
-                    "process_id": pid_hash,
+                    "process_id": c.process_id(pm),
                     "process_key": pm.process_key,
                     "comm": pm.comm,
                     "host_pid": pm.host_pid,
@@ -316,13 +339,6 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             });
         }
 
-        if let Some(ref wanted_pod) = f.pod_uid {
-            if subj_pod_uid != Some(wanted_pod.as_str())
-                && obj_pod_uid != Some(wanted_pod.as_str())
-            {
-                continue;
-            }
-        }
         if let Some(ref wp) = wanted_process {
             let matches_subj = subj_proc.is_some_and(|p| {
                 p.node_id == wp.node_id && p.process_key == wp.process_key
@@ -335,16 +351,12 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             }
         }
 
-        let (ev_count, ev_set) = ev_index
-            .get(&act.activity_id)
-            .map(|(n, s)| (*n, s.clone()))
-            .unwrap_or_else(|| (0, BTreeSet::new()));
+        let (ev_count, ev_set) = ev_index.get(&act.activity_id).unwrap_or(&empty_evidence);
         let rt_family = subj_proc
             .and_then(|p| p.runtime_family.as_deref())
-            .or_else(|| obj_proc.and_then(|p| p.runtime_family.as_deref()))
-            .map(str::to_string);
-        let badges = objective_memory_badges(act, &ev_set, rt_family.as_deref());
-        let has_data = has_recovered_data(act);
+            .or_else(|| obj_proc.and_then(|p| p.runtime_family.as_deref()));
+        let has_data = index.recovered_bytes(act).is_some_and(|n| n > 0);
+        let badges = objective_memory_badges(act, ev_set, rt_family, has_data);
 
         // Generic structural scope filter (zero scenario/pod/path hardcoding):
         // - `focus`: Pod-associated or data-bearing or memory-forensics-specific activities.
@@ -371,38 +383,44 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                     .data_preview
                     .as_deref()
                     .is_some_and(|s| s.to_ascii_lowercase().contains(q))
-                || subj_pod_name
-                    .as_deref()
-                    .is_some_and(|s| s.to_ascii_lowercase().contains(q))
-                || obj_pod_name
-                    .as_deref()
-                    .is_some_and(|s| s.to_ascii_lowercase().contains(q))
+                || subj_pod_name.is_some_and(|s| s.to_ascii_lowercase().contains(q))
+                || obj_pod_name.is_some_and(|s| s.to_ascii_lowercase().contains(q))
                 || badges.iter().any(|b| b.to_ascii_lowercase().contains(q));
             if !hit {
-                continue;
+                let Some(sha) = act.content_sha256.as_deref() else { continue };
+                let matched = match payload_matches.entry(sha) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let found = read_blob_by_hex(c.reader.connection(), sha)?.is_some_and(|(_, mut bytes)| {
+                            bytes.make_ascii_lowercase();
+                            text_finder.as_ref().is_some_and(|finder| finder.find(&bytes).is_some())
+                        });
+                        *entry.insert(found)
+                    }
+                };
+                if !matched { continue; }
             }
         }
 
-        // Keep the temporal and evidence facets available before narrowing the activity list.
-        if let Some(cnt) = temporal_totals.get_mut(act.temporal_state.as_str()) {
-            *cnt += 1;
-        }
-        if has_data {
-            with_data_total += 1;
-        }
-        if !badges.is_empty() {
-            memory_only_total += 1;
-        }
-
-        if let Some(ref ts) = f.temporal_state {
-            if &act.temporal_state != ts {
-                continue;
+        // Each facet varies its own dimension and respects all other selections.
+        let verb_ok = wanted_verbs.as_ref().is_none_or(|v| v.contains(&act.verb));
+        let state_ok = f.temporal_state.as_ref().is_none_or(|s| s == &act.temporal_state);
+        let data_ok = f.with_data_only != Some(true) || has_data;
+        let memory_ok = f.memory_only != Some(true) || !badges.is_empty();
+        if verb_ok && data_ok && memory_ok {
+            if let Some(cnt) = temporal_totals.get_mut(act.temporal_state.as_str()) {
+                *cnt += 1;
             }
         }
-        if f.with_data_only == Some(true) && !has_data {
-            continue;
+        if verb_ok && state_ok && memory_ok {
+            without_data_filter += 1;
+            with_data_total += usize::from(has_data);
         }
-        if f.memory_only == Some(true) && badges.is_empty() {
+        if verb_ok && state_ok && data_ok {
+            without_memory_filter += 1;
+            memory_only_total += usize::from(!badges.is_empty());
+        }
+        if !(state_ok && data_ok && memory_ok) {
             continue;
         }
 
@@ -411,16 +429,22 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if let Some(cnt) = verb_totals.get_mut(act.verb.as_str()) {
             *cnt += 1;
         }
-        if let Some(ref verbs) = wanted_verbs {
-            if !verbs.contains(&act.verb) {
-                continue;
-            }
+        if !verb_ok { continue; }
+        for (entity, pod, is_target) in [(source, subj_pod_uid, false), (target, obj_pod_uid, true)] {
+            let total = node_totals.entry(entity).or_insert(NodeSummary {
+                count: 0, pod, has_memory_evidence: false,
+            });
+            if !is_target || source != target { total.count += 1; }
+            if total.pod != pod { total.pod = None; }
+            total.has_memory_evidence |= !badges.is_empty();
         }
 
         scope_candidates.push(Enriched {
             act,
-            ev_count,
-            ev_tables: ev_set.into_iter().collect(),
+            source,
+            target,
+            ev_count: *ev_count,
+            ev_tables: ev_set,
             badges,
             has_data,
             runtime_family: rt_family,
@@ -431,43 +455,37 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         });
     }
 
-    // Prioritize high-signal evidence for clear graph presentation:
-    // 1. Temporal lane order: residual -> retained -> in_progress (or chronological within lane)
-    // 2. Activities with recovered payload + memory-only badges first within each lane
     let temporal_rank = |s: &str| match s {
         "residual" => 0u8,
         "retained" => 1u8,
         "in_progress" => 2u8,
         _ => 3u8,
     };
-    scope_candidates.sort_by(|a, b| {
-        let a_score = (
-            u8::from(!a.has_data),
-            u8::from(a.badges.is_empty()),
-            u8::from(a.act.subject_pod_uid.is_none() && a.act.object_pod_uid.is_none()),
-            temporal_rank(&a.act.temporal_state),
-            a.act.order_ns.unwrap_or(i64::MAX),
-            a.act.activity_id,
-        );
-        let b_score = (
-            u8::from(!b.has_data),
-            u8::from(b.badges.is_empty()),
-            u8::from(b.act.subject_pod_uid.is_none() && b.act.object_pod_uid.is_none()),
-            temporal_rank(&b.act.temporal_state),
-            b.act.order_ns.unwrap_or(i64::MAX),
-            b.act.activity_id,
-        );
-        a_score.cmp(&b_score)
-    });
+    let rank = |e: &Enriched<'_>| (
+        !e.has_data,
+        e.badges.is_empty(),
+        e.act.subject_pod_uid.is_none() && e.act.object_pod_uid.is_none(),
+        temporal_rank(&e.act.temporal_state),
+        e.act.order_ns.unwrap_or(i64::MAX),
+        e.act.activity_id,
+    );
 
     let total_matched = scope_candidates.len();
     let limit = f.limit.unwrap_or(120).min(500);
     let offset = f.offset.unwrap_or(0);
-    let slice: Vec<_> = scope_candidates
-        .into_iter()
-        .skip(offset)
-        .take(limit)
-        .collect();
+    let start = offset.min(total_matched);
+    let end = start.saturating_add(limit).min(total_matched);
+    // The unique activity ID breaks ties, so partitioning selects exactly the same page as a full sort.
+    if start < end {
+        if end < total_matched {
+            scope_candidates.select_nth_unstable_by_key(end, rank);
+        }
+        if start > 0 {
+            scope_candidates[..end].select_nth_unstable_by_key(start, rank);
+        }
+    }
+    let slice = &mut scope_candidates[start..end];
+    slice.sort_unstable_by_key(rank);
 
     let mut nodes_map: BTreeMap<String, Value> = BTreeMap::new();
     let mut edges: Vec<Value> = Vec::with_capacity(slice.len());
@@ -475,11 +493,11 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     for item in slice {
         let a = item.act;
         let dst_node = a.dst_node_id.as_deref().unwrap_or(&a.node_id);
-        let src_id = node_entity_id(&a.subject_kind, &a.node_id, &a.subject_id);
-        let dst_id = node_entity_id(&a.object_kind, dst_node, &a.object_id);
-        let is_mem_only = !item.badges.is_empty();
-
-        let src_entry = nodes_map.entry(src_id.clone()).or_insert_with(|| {
+        let src_id = item.source;
+        let dst_id = item.target;
+        let src = &node_totals[src_id];
+        let dst = &node_totals[dst_id];
+        nodes_map.entry(src_id.to_owned()).or_insert_with(|| {
             json!({
                 "id": src_id,
                 "kind": a.subject_kind,
@@ -487,21 +505,17 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                 "label": a.subject_label,
                 "node_id": a.node_id,
                 "node_name": c.node_name(&a.node_id),
-                "pod_uid": a.subject_pod_uid,
-                "pod_name": item.subj_pod_name,
+                "pod_uid": src.pod,
+                "pod_name": src.pod.and(item.subj_pod_name),
                 "process_id": item.subj_proc.map(|p| c.process_id(p)),
                 "runtime_family": item.subj_proc.and_then(|p| p.runtime_family.as_deref()),
                 "lifecycle": item.subj_proc.map(|p| p.lifecycle.as_str()),
-                "activity_count": 0u64,
-                "memory_only": false
+                "activity_count": src.count,
+                "memory_only": src.has_memory_evidence
             })
         });
-        src_entry["activity_count"] = json!(src_entry["activity_count"].as_u64().unwrap_or(0) + 1);
-        if is_mem_only {
-            src_entry["memory_only"] = json!(true);
-        }
 
-        let dst_entry = nodes_map.entry(dst_id.clone()).or_insert_with(|| {
+        nodes_map.entry(dst_id.to_owned()).or_insert_with(|| {
             json!({
                 "id": dst_id,
                 "kind": a.object_kind,
@@ -509,19 +523,15 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                 "label": a.object_label,
                 "node_id": dst_node,
                 "node_name": c.node_name(dst_node),
-                "pod_uid": a.object_pod_uid,
-                "pod_name": item.obj_pod_name,
+                "pod_uid": dst.pod,
+                "pod_name": dst.pod.and(item.obj_pod_name),
                 "process_id": item.obj_proc.map(|p| c.process_id(p)),
                 "runtime_family": item.obj_proc.and_then(|p| p.runtime_family.as_deref()),
                 "lifecycle": item.obj_proc.map(|p| p.lifecycle.as_str()),
-                "activity_count": 0u64,
-                "memory_only": false
+                "activity_count": dst.count,
+                "memory_only": dst.has_memory_evidence
             })
         });
-        dst_entry["activity_count"] = json!(dst_entry["activity_count"].as_u64().unwrap_or(0) + 1);
-        if is_mem_only {
-            dst_entry["memory_only"] = json!(true);
-        }
 
         edges.push(json!({
             "activity_id": a.activity_id,
@@ -539,7 +549,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "object_pod_uid": a.object_pod_uid,
             "object_pod_name": item.obj_pod_name,
             "temporal_state": a.temporal_state,
-            "certainty": a.certainty,
+            "certainty": activity_certainty(a),
             "basis": a.basis,
             "order_ns": a.order_ns,
             "time_basis": a.time_basis,
@@ -548,6 +558,9 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "dst_node_id": a.dst_node_id,
             "has_data": item.has_data,
             "data_bytes": a.data_bytes,
+            "recovered_bytes": index.recovered_bytes(a),
+            "traffic_bytes": traffic_bytes(a),
+            "file_position": a.detail_json.get("f_pos"),
             "data_preview": a.data_preview,
             "content_sha256": a.content_sha256,
             "session_id": a.session_id,
@@ -568,6 +581,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             .cmp(&b["pod_name"].is_null())
             .then_with(|| a["comm"].as_str().cmp(&b["comm"].as_str()))
             .then_with(|| a["host_pid"].as_i64().cmp(&b["host_pid"].as_i64()))
+            .then_with(|| a["process_id"].as_str().cmp(&b["process_id"].as_str()))
     });
 
     Ok(json!({
@@ -581,6 +595,8 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "verbs": verb_totals,
             "with_data_count": with_data_total,
             "memory_only_count": memory_only_total,
+            "without_data_filter": without_data_filter,
+            "without_memory_filter": without_memory_filter,
             "available_pods": pods_vec,
             "available_processes": procs_vec
         },
@@ -597,45 +613,9 @@ pub fn activity_detail(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult 
     let raw = repository::selected(id)?;
     let activity_id: i64 = raw.parse().map_err(|_| ApiError::Invalid)?;
 
-    let mut stmt = c.reader.connection().prepare(
-        "SELECT activity_id, node_id, dst_node_id, subject_kind, subject_id, subject_label,
-                subject_pod_uid, verb, object_kind, object_id, object_label, object_pod_uid,
-                temporal_state, certainty, basis, order_ns, time_basis, data_buffer_id,
-                session_id, content_sha256, data_bytes, data_preview, detail_json
-         FROM activities WHERE activity_id = ?1",
-    )?;
-    let act: ActivityView = stmt
-        .query_row([activity_id], |r| {
-            let sha_blob: Option<Vec<u8>> = r.get(19)?;
-            let detail_str: String = r.get(22)?;
-            Ok(ActivityView {
-                activity_id: r.get(0)?,
-                node_id: r.get(1)?,
-                dst_node_id: r.get(2)?,
-                subject_kind: r.get(3)?,
-                subject_id: r.get(4)?,
-                subject_label: r.get(5)?,
-                subject_pod_uid: r.get(6)?,
-                verb: r.get(7)?,
-                object_kind: r.get(8)?,
-                object_id: r.get(9)?,
-                object_label: r.get(10)?,
-                object_pod_uid: r.get(11)?,
-                temporal_state: r.get(12)?,
-                certainty: r.get(13)?,
-                basis: r.get(14)?,
-                order_ns: r.get(15)?,
-                time_basis: r.get(16)?,
-                data_buffer_id: r.get(17)?,
-                session_id: r.get(18)?,
-                content_sha256: sha_blob.map(hex::encode),
-                data_bytes: r.get(20)?,
-                data_preview: r.get(21)?,
-                detail_json: serde_json::from_str(&detail_str).unwrap_or_else(|_| json!({})),
-                evidence: Vec::new(),
-            })
-        })
-        .map_err(|_| ApiError::Missing)?;
+    let index = &c.shared.provenance_index;
+    let row = index.row_by_id.get(&activity_id).ok_or(ApiError::Missing)?;
+    let act = &c.activities()[*row];
 
     let evidence = c
         .reader
@@ -663,7 +643,9 @@ pub fn activity_detail(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult 
     let rt_family = subj_proc
         .and_then(|p| p.runtime_family.as_deref())
         .or_else(|| obj_proc.and_then(|p| p.runtime_family.as_deref()));
-    let badges = objective_memory_badges(&act, &ev_tables, rt_family);
+    let recovered_bytes = index.recovered_bytes(act);
+    let has_data = recovered_bytes.is_some_and(|n| n > 0);
+    let badges = objective_memory_badges(act, &ev_tables, rt_family, has_data);
 
     // Enrich `detail_json.evidence_chain.code_units` with clickable dashboard `function_id` & `target_id`
     let mut detail = act.detail_json.clone();
@@ -764,11 +746,14 @@ pub fn activity_detail(c: &Catalog, _: &Filters, id: Option<&str>) -> ApiResult 
         "object_process_id": obj_proc.map(|p| c.process_id(p)),
         "object_pod_uid": act.object_pod_uid,
         "temporal_state": act.temporal_state,
-        "certainty": act.certainty,
+        "certainty": activity_certainty(act),
         "basis": act.basis,
         "order_ns": act.order_ns,
         "time_basis": act.time_basis,
-        "has_data": has_recovered_data(&act),
+        "has_data": has_data,
+        "recovered_bytes": recovered_bytes,
+        "traffic_bytes": traffic_bytes(act),
+        "file_position": act.detail_json.get("f_pos"),
         "data_bytes": act.data_bytes,
         "data_preview": act.data_preview,
         "content_sha256": act.content_sha256,
@@ -869,14 +854,10 @@ pub fn activity(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     }))
 }
 
-#[allow(dead_code)]
-fn _keep_params_import() {
-    let _ = params![];
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::params;
 
     #[test]
     fn memory_badges_are_strictly_derived_from_objective_basis_and_evidence() {
@@ -911,7 +892,7 @@ mod tests {
             "code_units".to_string(),
             "sockets".to_string(),
         ]);
-        let badges = objective_memory_badges(&act, &tables, Some("go"));
+        let badges = objective_memory_badges(&act, &tables, Some("go"), true);
         assert!(badges.contains(&"TLS Decrypted"));
         assert!(badges.contains(&"Go Stack"));
     }
@@ -924,6 +905,98 @@ mod tests {
         assert!(!utf8.contains('\x1b'));
         let hex = format_hex_dump(sample, 0);
         assert!(hex.starts_with("00000000  47 45 54 20"));
+    }
+
+    fn legacy_activity(id: i64, verb: &str, kind: &str, basis: &str) -> ActivityView {
+        serde_json::from_value(json!({
+            "activity_id": id, "node_id": "n1", "subject_kind": "process",
+            "subject_id": "p", "subject_label": "worker", "verb": verb,
+            "object_kind": kind, "object_id": "/lib/shared.so", "object_label": "shared.so",
+            "temporal_state": "retained", "certainty": "observed", "basis": basis,
+            "detail_json": {}, "evidence": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn legacy_delete_and_socket_filter_keep_their_evidence_meaning() {
+        for basis in ["unlinked_file_in_page_cache", "unlinked_open_file"] {
+            let a = legacy_activity(1, "delete", "file", basis);
+            assert_eq!(activity_certainty(&a), "derived");
+        }
+        let active = legacy_activity(2, "delete", "file", "active_syscall:unlink");
+        assert_eq!(activity_certainty(&active), "observed");
+        let attach = legacy_activity(3, "attach", "socket", "socket_sk_filter:cbpf");
+        let mut tables = BTreeSet::from(["sockets".into()]);
+        assert!(objective_memory_badges(&attach, &tables, None, false).is_empty());
+        tables.insert("socket_filters".into());
+        assert_eq!(
+            objective_memory_badges(&attach, &tables, None, false),
+            ["cBPF Socket Filter"]
+        );
+    }
+
+    #[test]
+    fn legacy_loads_share_a_node_only_for_unambiguous_vma_evidence() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(rrudrok_storage_v13::SCHEMA_V13).unwrap();
+        // The current writer schema excludes legacy load activities. Supply the decoded views below.
+        db.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+        for (start, inode) in [(1u64, 80u64), (2, 80), (3, 90), (4, 0)] {
+            db.execute(
+                "INSERT INTO vmas(node_id,process_key,start_va_be,end_va_be,perms,path,inode_addr_be)
+                 VALUES ('n1','p',?1,?2,'r-xp','/lib/shared.so',?3)",
+                params![start.to_be_bytes(), (start + 1).to_be_bytes(), inode.to_be_bytes()],
+            )
+            .unwrap();
+        }
+        let evidence = [
+            (1, 0, 1u64), (2, 0, 2), (3, 0, 3),
+            (4, 0, 1), (4, 1, 3),  // conflicting inodes
+            (5, 0, 4),             // zero inode
+            (6, 0, 1), (6, 1, 99), // missing second mapping
+        ];
+        for (id, ordinal, start) in evidence {
+            db.execute(
+                "INSERT INTO activity_evidence(activity_id,ordinal,source_table,source_key,node_id,address_be)
+                 VALUES (?1,?2,'vmas','mapping','n1',?3)",
+                params![id, ordinal, start.to_be_bytes()],
+            )
+            .unwrap();
+        }
+        let activities: Vec<_> = (1..=7)
+            .map(|id| legacy_activity(id, "load", "library", "exec_file_vma"))
+            .collect();
+        let index = GraphIndex::load(&db, &activities).unwrap();
+        assert_eq!(index.endpoints[index.row_by_id[&1]].1, index.endpoints[index.row_by_id[&2]].1);
+        let targets: BTreeSet<_> = activities.iter()
+            .map(|a| &index.endpoints[index.row_by_id[&a.activity_id]].1)
+            .collect();
+        assert_eq!(targets.len(), 6);
+    }
+
+    #[test]
+    fn unknown_subjects_and_unresolved_files_keep_separate_identities() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(rrudrok_storage_v13::SCHEMA_V13).unwrap();
+        let activity = |id: i64, uid: &str| -> ActivityView {
+            serde_json::from_value(json!({
+                "activity_id": id, "node_id": "n1", "subject_kind": "unknown",
+                "subject_id": format!("pod:{uid}"), "subject_label": uid, "subject_pod_uid": uid,
+                "verb": "write", "object_kind": "file", "object_id": "/tmp/shared-name",
+                "object_label": "/tmp/shared-name", "object_pod_uid": uid,
+                "temporal_state": "retained", "basis": "open_file_wronly_fpos_gt_0",
+                "certainty": "observed", "data_bytes": 80, "data_preview": "metadata",
+                "detail_json": {"f_pos": 80}, "evidence": []
+            })).unwrap()
+        };
+        let activities = [activity(1, "a"), activity(2, "b"), activity(3, "a")];
+        let index = GraphIndex::load(&db, &activities).unwrap();
+        assert_ne!(index.endpoints[index.row_by_id[&1]].0, index.endpoints[index.row_by_id[&2]].0);
+        assert_eq!(index.endpoints[index.row_by_id[&1]].0, index.endpoints[index.row_by_id[&3]].0);
+        assert_ne!(index.endpoints[index.row_by_id[&1]].1, index.endpoints[index.row_by_id[&2]].1);
+        assert_eq!(index.recovered_bytes(&activities[0]), None);
+        assert_eq!(activity_certainty(&activities[0]), "derived");
     }
 
     #[test]
@@ -1028,6 +1101,17 @@ mod tests {
                 assert_eq!(g["status"], "available");
                 assert!(g["nodes"].is_array());
                 assert!(g["edges"].is_array());
+                if let Some(node) = g["nodes"].as_array().unwrap().first() {
+                    let focused = graph(&cat, &Filters {
+                        provenance_scope: Some(scope.into()),
+                        entity_id: Some(node["id"].as_str().unwrap().into()),
+                        limit: Some(1),
+                        ..Default::default()
+                    }, None).unwrap();
+                    assert_eq!(node["activity_count"], focused["total"]);
+                    let edge = &focused["edges"][0];
+                    assert!(edge["source"] == node["id"] || edge["target"] == node["id"]);
+                }
                 if scope == "focus" {
                     let edges = g["edges"].as_array().unwrap();
                     assert!(!edges.is_empty(), "expected non-empty focus graph for {}", dir.display());

@@ -11,6 +11,7 @@ axum = "0.8.8"
 chrono.workspace = true
 clap.workspace = true
 hex.workspace = true
+memchr = "2"
 rrudrok-ioc-candidates.workspace = true
 rrudrok-storage-v13.workspace = true
 rusqlite.workspace = true

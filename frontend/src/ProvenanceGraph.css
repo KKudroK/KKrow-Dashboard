@@ -119,7 +119,6 @@
   border-color: rgba(49, 130, 246, 0.55);
 }
 
-.pg-entity-card.is-dimmed { opacity: 0.34; }
 
 .pg-entity-top {
   display: flex;
@@ -213,7 +212,6 @@
   border-color: var(--blue);
 }
 
-.pg-action-pill.is-dimmed { opacity: 0.3; }
 
 /* Mobile Single-Column Vertical Flow List (Zero Horizontal Scroll) */
 .pg-mobile-list {

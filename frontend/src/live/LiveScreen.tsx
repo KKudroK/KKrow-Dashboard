@@ -58,11 +58,12 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   return <ProvenanceGraph activeCase={activeCase} params={params}/>;
 }
 
-export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
+export default function LiveScreen({ page, params, language }: { page: string; params: UrlParams; language: 'en' | 'ko' }) {
   const query = useApi<CaseSummary>('/case');
   const loadingLabel = page === 'indicators' ? 'Loading indicators'
+    : page === 'provenance' || page === 'activities' ? 'Loading provenance graph'
     : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;
-  return <QueryState query={query} language={loadingLabel ? 'en' : 'ko'}
+  return <QueryState query={query} language={language}
     fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>

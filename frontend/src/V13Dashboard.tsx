@@ -160,7 +160,13 @@ export default function V13Dashboard() {
   const containerId = containerScoped ? params.container_id : undefined;
   const initialSearch = (podRecords ? params.pod : params.ip) || '';
   const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
-  const english = page === 'indicators' || (workload && !params.evidence) || (!live && workloadRecords);
+  const english = page === 'indicators' || section.id === 'activities' || (workload && !params.evidence) || (!live && workloadRecords);
+  const language = english ? 'en' : 'ko';
+  useEffect(() => {
+    const original = document.documentElement.lang;
+    document.documentElement.lang = language;
+    return () => { document.documentElement.lang = original; };
+  }, [language]);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
   const pageSize = defaultPageSize;
@@ -271,7 +277,7 @@ export default function V13Dashboard() {
         </details>
       </header>
       <main id="main" tabIndex={-1}>
-        {live ? <LiveScreen page={workload ? 'workload' : page} params={params}/> : <div className="network-screen live-screen">
+        {live ? <LiveScreen page={workload ? 'workload' : page} params={params} language={language}/> : <div className="network-screen live-screen">
         <Title end={tabs}>{section.title}</Title>
         <div className="network-body">
         {summaryError && <div className="v13-error" role="alert">{english ? 'Could not open the analysis results.' : '분석 결과를 열 수 없습니다.'} {summaryError}</div>}
