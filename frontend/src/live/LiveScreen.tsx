@@ -28,7 +28,7 @@ function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: Url
     });
     return () => { current = false; };
   }, [key]);
-  if (key && resolved?.key !== key) return <LoadingRows/>;
+  if (key && resolved?.key !== key) return <LoadingRows label="Loading function"/>;
   return <Cfg activeCase={activeCase} params={{...params, target_id: scoped, function_id: params.function_id || (key ? resolved?.id : undefined),
     view: params.view === 'source' ? 'pseudocode' : params.view}}/>;
 }
@@ -62,7 +62,8 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 export default function LiveScreen({ page, params, language }: { page: string; params: UrlParams; language: 'en' | 'ko' }) {
   const query = useApi<CaseSummary>('/case');
   const provenance = page === 'provenance' || page === 'activities';
-  const loadingLabel = page === 'indicators' ? 'Loading indicators'
+  const loadingLabel = page === 'cfg' ? 'Loading CFG'
+    : page === 'indicators' ? 'Loading indicators'
     : page === 'network' ? 'Loading Network'
     : provenance ? '그래프를 불러오는 중입니다'
     : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;

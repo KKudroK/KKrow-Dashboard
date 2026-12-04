@@ -91,7 +91,7 @@
 .nav-item[aria-current] {
   /* Project the Figma handles and the 0%, 58%, 100% paint stops onto the 174 × 44 row. */
   background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
-  box-shadow: inset 0 0 0 1px var(--accent-selection), 0 0 10px color-mix(in srgb, var(--accent-selection) 18%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent-selection) 18%, transparent);
 }
 
 .nav-item[aria-current]::before {

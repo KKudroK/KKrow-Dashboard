@@ -1,5 +1,6 @@
 mod config;
 mod function_focus;
+mod function_flow;
 mod ioc_reader;
 mod memory;
 mod provenance;

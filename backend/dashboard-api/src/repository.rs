@@ -1,13 +1,14 @@
 use crate::{
     config::Config,
-    function_focus::FunctionFocus,
+    function_flow::{cfg_edges, has_cfg, listing, read_flow, source_payload, Formats},
+    function_focus::{FunctionFocus, Priority},
     ioc_reader,
     routes::{ApiError, ApiResult, Filters},
 };
 use chrono::{DateTime, Utc};
 use rrudrok_storage_v13::{
-    ActivityView, AnalysisReader, CaptureNodeView, CodeUnitView, PodView, ProcessView, QueryFilter,
-    RunSummaryView, SocketView, StoredFunctionFlow,
+    parse_hex_addr, ActivityView, AnalysisReader, CaptureNodeView, CodeUnitView, PodView,
+    ProcessView, QueryFilter, RunSummaryView, SocketView, StoredFunctionFlow,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,6 +17,22 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
+
+#[derive(Default, Clone, Copy)]
+struct CodeCounts {
+    units: usize,
+    graphs: usize,
+    sources: usize,
+    unreadable: usize,
+    cfg_focus: Option<Priority>,
+    source_focus: Option<Priority>,
+}
+
+struct CatalogFunction {
+    unit: CodeUnitView,
+    formats: Formats,
+    rank: Option<Priority>,
+}
 
 pub struct SharedCatalogData {
     pub summary: RunSummaryView,
@@ -26,9 +43,8 @@ pub struct SharedCatalogData {
     processes: Vec<ProcessView>,
     process_by_id: HashMap<String, usize>,
     pods: Vec<PodView>,
-    code_units: Vec<CodeUnitView>,
-    function_focus: FunctionFocus,
-    code_counts: HashMap<String, (usize, usize)>,
+    functions: Vec<CatalogFunction>,
+    code_counts: HashMap<String, CodeCounts>,
     code_unit_by_id: HashMap<String, usize>,
     code_units_by_target: HashMap<(String, String), Vec<usize>>,
     sockets: Vec<SocketView>,
@@ -72,15 +88,32 @@ impl SharedCatalogData {
         let code_units = reader
             .code_units(&all(), None, None, None, None, None, None)?
             .items;
-        let mut code_counts = HashMap::<String, (usize, usize)>::new();
+        let mut code_counts = HashMap::<String, CodeCounts>::new();
+        let mut formats_cache = HashMap::new();
         let function_focus = FunctionFocus::load(reader.connection(), &code_units, &processes)?;
         let mut code_unit_by_id = HashMap::with_capacity(code_units.len());
         let mut code_units_by_target = HashMap::<(String, String), Vec<usize>>::new();
-        for (idx, unit) in code_units.iter().enumerate() {
+        let mut functions = Vec::with_capacity(code_units.len());
+        for (idx, unit) in code_units.into_iter().enumerate() {
             let key = scoped_target_id(&unit.node_id, &unit.target_id);
-            let (functions, graphs) = code_counts.entry(key).or_default();
-            *functions += 1;
-            *graphs += usize::from(unit.detail_sha256.is_some());
+            let rank = function_focus.rank(&key, &unit.unit_id);
+            let counts = code_counts.entry(key).or_default();
+            counts.units += 1;
+            let formats = unit.detail_sha256.as_ref().map_or_else(Formats::default, |digest| {
+                let key = (digest.clone(), unit.start_addr.clone(), unit.end_addr.clone());
+                *formats_cache.entry(key).or_insert_with(|| {
+                    Formats::inspect(reader.connection(), digest, &unit.start_addr, &unit.end_addr)
+                })
+            });
+            if formats.cfg {
+                counts.graphs += 1;
+                counts.cfg_focus = counts.cfg_focus.into_iter().chain(rank).min();
+            }
+            if formats.source.is_some() {
+                counts.sources += 1;
+                counts.source_focus = counts.source_focus.into_iter().chain(rank).min();
+            }
+            counts.unreadable += usize::from(formats.unreadable);
             code_unit_by_id.insert(
                 function_id(&unit.node_id, &unit.target_id, &unit.unit_id),
                 idx,
@@ -89,6 +122,7 @@ impl SharedCatalogData {
                 .entry((unit.node_id.clone(), unit.target_id.clone()))
                 .or_default()
                 .push(idx);
+            functions.push(CatalogFunction { unit, formats, rank });
         }
         let sockets = reader
             .sockets(&all(), None, None, None, None, false, false, false)?
@@ -134,8 +168,7 @@ impl SharedCatalogData {
             processes,
             process_by_id,
             pods,
-            code_units,
-            function_focus,
+            functions,
             code_counts,
             code_unit_by_id,
             code_units_by_target,
@@ -216,15 +249,6 @@ impl<'a> Catalog<'a> {
         Ok(&self.shared.pods)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn code_units(&self) -> anyhow::Result<&[CodeUnitView]> {
-        Ok(&self.shared.code_units)
-    }
-
-    fn code_counts(&self) -> anyhow::Result<&HashMap<String, (usize, usize)>> {
-        Ok(&self.shared.code_counts)
-    }
-
     pub(crate) fn sockets(&self) -> anyhow::Result<&[SocketView]> {
         Ok(&self.shared.sockets)
     }
@@ -250,11 +274,10 @@ impl<'a> Catalog<'a> {
             .target_id
             .as_deref()
             .map(|t| scoped_target_id(&p.node_id, t));
-        let (code_units, cfg_units) = if let Some(ref target) = scoped_target {
-            self.code_counts()?.get(target).copied().unwrap_or_default()
-        } else {
-            (0, 0)
-        };
+        let counts = scoped_target.as_ref()
+            .and_then(|t| self.shared.code_counts.get(t))
+            .copied()
+            .unwrap_or_default();
         let node_name = self.node_name(&p.node_id);
         Ok(json!({
             "id": self.process_id(p),
@@ -274,8 +297,10 @@ impl<'a> Catalog<'a> {
             "namespace": p.pod_namespace,
             "container_id": p.container_id,
             "container_name": p.container_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-            "code_units": code_units,
-            "cfg_units": cfg_units,
+            "code_units": counts.units,
+            "cfg_units": counts.graphs,
+            "source_units": counts.sources,
+            "unreadable_units": counts.unreadable,
             "match_status": p.match_status,
             "runtime_family": p.runtime_family,
             "runtime_version": p.runtime_version,
@@ -391,7 +416,13 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         })
         .collect::<std::collections::HashSet<_>>()
         .len();
-    let reputation = ioc_reader::reputation_feature(c.reader.connection())?;
+    let reputation = match ioc_reader::reputation_feature(c.reader.connection()) {
+        Ok(feature) => feature,
+        Err(error) => {
+            eprintln!("Dashboard could not inspect ioc_reputation: {error:#}");
+            availability(false, "reputation_unreadable")
+        }
+    };
     Ok(json!({
         "overall_status": s.overall_status,
         "schema_version": s.schema_version,
@@ -411,7 +442,8 @@ pub fn case(c: &Catalog, _: &Filters, _: Option<&str>) -> ApiResult {
         },
         "features": {
             "workload": availability(true, ""),
-            "cfg": availability(s.counts.code_units > 0, "code_not_recovered"),
+            "cfg": availability(c.shared.code_counts.values().any(|c| c.graphs > 0),
+                if c.shared.code_counts.values().any(|c| c.unreadable > 0) { "function_detail_unreadable" } else { "code_not_recovered" }),
             "network": availability(true, ""),
             "indicators": availability(true, ""),
             "provenance": availability(s.counts.activities > 0, "activities_not_stored"),
@@ -723,12 +755,22 @@ pub fn processes(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         })
         .map(|p| c.process_row(p))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    if f.view.as_deref() == Some("cfg") {
+    if matches!(f.view.as_deref(), Some("cfg" | "pseudocode")) {
+        let graph_view = f.view.as_deref() == Some("cfg");
         rows.sort_by_key(|row| {
-            let order = if f.scope.as_deref() == Some("key") {
-                row["target_id"].as_str().map_or(2, |id| c.shared.function_focus.target_order(id))
-            } else { 0 };
-            (order, row["cfg_units"].as_u64().unwrap_or(0) == 0)
+            let counts = row["target_id"].as_str()
+                .and_then(|id| c.shared.code_counts.get(id)).copied().unwrap_or_default();
+            let (count, rank) = if graph_view {
+                (counts.graphs, counts.cfg_focus)
+            } else {
+                (counts.sources, counts.source_focus)
+            };
+            let order = match (f.scope.as_deref(), rank) {
+                (Some("key"), None) => 2,
+                (Some("key"), Some(Priority::ThreadPc)) => 1,
+                _ => 0,
+            };
+            (count == 0, count == 0 && counts.unreadable == 0 && counts.sources == 0, order)
         });
     }
     Ok(f.page(rows))
@@ -767,94 +809,71 @@ pub fn functions(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     if !exists {
         return Err(ApiError::Missing);
     }
-    let mut matched_units: Vec<&CodeUnitView> = if let Some(ref node) = wanted_node {
+    let mut matched_units: Vec<&CatalogFunction> = if let Some(ref node) = wanted_node {
         c.shared
             .code_units_by_target
             .get(&(node.clone(), raw_target.clone()))
             .map(|indices| {
                 indices
                     .iter()
-                    .filter_map(|&idx| c.shared.code_units.get(idx))
+                    .filter_map(|&idx| c.shared.functions.get(idx))
                     .collect()
             })
             .unwrap_or_default()
     } else {
         c.shared
-            .code_units
+            .functions
             .iter()
-            .filter(|u| u.target_id == raw_target)
+            .filter(|f| f.unit.target_id == raw_target)
             .collect()
     };
     if f.view.as_deref() == Some("investigation") {
         return investigation_page(c, f, &matched_units);
     }
-    if matches!(f.view.as_deref(), Some("cfg" | "pseudocode")) {
-        matched_units.retain(|u| u.detail_sha256.is_some());
+    let unreadable_total = matched_units.iter().filter(|u| u.formats.unreadable).count();
+    match f.view.as_deref() {
+        Some("cfg") => matched_units.retain(|u| u.formats.cfg),
+        Some("pseudocode") => matched_units.retain(|u| u.formats.source.is_some()),
+        _ => {}
     }
     Filters::require_values(f.scope.as_deref(), &["key", "all"])?;
     let unfiltered_total = matched_units.len();
-    let units = if f.scope.as_deref() == Some("key") {
-        c.shared.function_focus.select(&matched_units)
-    } else {
-        matched_units
-    };
-    let rows = units
-        .into_iter()
-        .map(|unit| {
-            let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
-            let mut reps = Vec::new();
-            if unit.detail_sha256.is_some() {
-                reps.push(format!("control_flow:{}", unit.status));
-                reps.push(format!("pseudocode:{}", unit.status));
-            }
-            json!({
-                "id": function_id(&unit.node_id, &unit.target_id, &unit.unit_id),
-                "node_id": unit.node_id,
-                "node_name": c.node_name(&unit.node_id),
-                "unit_id": unit.unit_id,
-                "target_id": scoped,
-                "name": unit.name,
-                "dialect": unit.dialect,
-                "start_addr": unit.start_addr,
-                "end_addr": unit.end_addr,
-                "source_file": unit.source_file,
-                "source_line": unit.source_line,
-                "representations": reps
-            })
-        })
-        .collect();
-    let mut page = f.page(rows);
-    page["unfiltered_total"] = json!(unfiltered_total);
-    Ok(page)
-}
-
-fn code_address(value: &str) -> Option<u64> {
-    let hex = value
-        .strip_prefix("0x")
-        .or_else(|| value.strip_prefix("0X"))
-        .unwrap_or(value);
-    u64::from_str_radix(hex, 16).ok()
-}
-
-fn parse_disassembly_lines(text: &str) -> BTreeMap<u64, (String, String)> {
-    let mut map = BTreeMap::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        let Some((addr_part, rest)) = trimmed.split_once(':') else {
-            continue;
-        };
-        let Some(pc) = code_address(addr_part.trim()) else {
-            continue;
-        };
-        let rest = rest.trim();
-        let mut parts = rest.splitn(2, char::is_whitespace);
-        let Some(mnemonic) = parts.next().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let operands = parts.next().unwrap_or("").trim().to_string();
-        map.insert(pc, (mnemonic.to_string(), operands));
+    if f.scope.as_deref() == Some("key") {
+        matched_units.retain(|u| u.rank.is_some());
+        matched_units.sort_by(|a, b| {
+            (a.rank, &a.unit.name, &a.unit.unit_id).cmp(&(b.rank, &b.unit.name, &b.unit.unit_id))
+        });
     }
-    map
+    let mut page = f.map_page(matched_units, |entry| {
+        let unit = &entry.unit;
+        let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
+        let mut reps = Vec::new();
+        let formats = entry.formats;
+        if formats.cfg {
+            let status = if formats.cfg_partial { "partial" } else { &unit.status };
+            reps.push(format!("control_flow:{status}"));
+        }
+        if let Some(kind) = formats.source {
+            reps.push(format!("{kind}:{}", unit.status));
+        }
+        json!({
+            "id": function_id(&unit.node_id, &unit.target_id, &unit.unit_id),
+            "node_id": unit.node_id,
+            "node_name": c.node_name(&unit.node_id),
+            "unit_id": unit.unit_id,
+            "target_id": scoped,
+            "name": unit.name,
+            "dialect": unit.dialect,
+            "start_addr": unit.start_addr,
+            "end_addr": unit.end_addr,
+            "source_file": unit.source_file,
+            "source_line": unit.source_line,
+            "representations": reps
+        })
+    });
+    page["unfiltered_total"] = json!(unfiltered_total);
+    page["unreadable_total"] = json!(unreadable_total);
+    Ok(page)
 }
 
 fn build_cfg_payload(
@@ -879,7 +898,7 @@ fn build_cfg_payload(
     let assembly = flow
         .disassembly_text
         .as_deref()
-        .map(parse_disassembly_lines)
+        .map(listing::instructions)
         .unwrap_or_default();
 
     let blocks: Vec<Value> = flow
@@ -892,8 +911,8 @@ fn build_cfg_payload(
                 "instructions": b.instructions,
                 "terminator": b.terminator
             });
-            if let Some(start) = code_address(&b.start) {
-                let last = code_address(&b.end)
+            if let Some(start) = parse_hex_addr(&b.start) {
+                let last = parse_hex_addr(&b.end)
                     .and_then(|e| e.checked_sub(1))
                     .unwrap_or(start);
                 if last >= start {
@@ -901,7 +920,7 @@ fn build_cfg_payload(
                         .range(start..=last)
                         .rev()
                         .take(2)
-                        .map(|(_, (m, op))| json!({"mnemonic": m, "operands": op}))
+                        .map(|(_, insn)| json!({"mnemonic": insn.mnemonic, "operands": insn.operands}))
                         .collect::<Vec<_>>();
                     if !snippet.is_empty() {
                         snippet.reverse();
@@ -920,18 +939,7 @@ fn build_cfg_payload(
         })
         .collect();
 
-    let edges: Vec<Value> = flow
-        .edges
-        .iter()
-        .map(|e| {
-            json!({
-                "source": e.source,
-                "target": e.target,
-                "kind": e.kind,
-                "status": e.status
-            })
-        })
-        .collect();
+    let (edges, closed) = cfg_edges(flow, &unit.start_addr, &unit.end_addr);
 
     let calls = saved_calls(flow);
 
@@ -939,91 +947,73 @@ fn build_cfg_payload(
         "blocks": blocks,
         "edges": edges,
         "calls": calls,
-        "cfg_closed": flow.cfg_closed,
+        "cfg_closed": closed,
         "record_id": unit.detail_sha256
     }))
 }
 
 fn saved_calls(flow: &StoredFunctionFlow) -> Vec<Value> {
+    #[derive(Serialize)]
+    struct Argument<'a> {
+        position: usize,
+        status: &'a str,
+        expression: Option<String>,
+    }
+
     flow.calls
         .iter()
         .map(|call| {
-            let args = if call.arguments.is_empty() {
-                call.legacy_arg_candidates
-                    .iter()
-                    .map(|v| json!(v))
-                    .collect::<Vec<_>>()
-            } else {
-                call.arguments
-                    .iter()
-                    .map(|arg| match (&arg.captured_text, &arg.value) {
-                        (Some(text), _) => json!(serde_json::to_string(text).unwrap_or_default()),
-                        (_, Some(value)) => json!(value),
-                        _ => Value::Null,
-                    })
-                    .collect()
-            };
-            json!({"pc":call.pc,"target":call.target,"target_name":call.target_name,"args":args})
+            let arguments: Vec<_> = call.arguments.iter().enumerate()
+                .map(|(index, arg)| Argument {
+                    position: arg.input_use.as_ref().map_or(index + 1, |input| input.slot),
+                    status: &arg.status,
+                    expression: match &arg.captured_text {
+                        Some(text) => Some(serde_json::to_string(text).expect("serializable string")),
+                        None => arg.value.clone(),
+                    },
+                })
+                .collect();
+            let args: Vec<_> = arguments.iter().map(|a| &a.expression).collect();
+            json!({
+                "pc":call.pc, "target":call.target, "target_name":call.target_name,
+                "args":args, "arg_status":call.arg_status, "arguments":arguments,
+                "arg_candidates":call.legacy_arg_candidates
+            })
         })
         .collect::<Vec<_>>()
 }
 
-fn source_payload(flow: &StoredFunctionFlow) -> Option<Value> {
-    if let Some(code) = flow.rust_like_text.as_deref().filter(|s| !s.is_empty()) {
-        Some(json!({
-            "code": code,
-            "mode": flow.rust_like_mode.as_deref().unwrap_or("rust_like"),
-            "literals": flow.literals, "line_map": flow.rust_like_line_map
-        }))
-    } else if let Some(code) = flow.pseudocode_text.as_deref().filter(|s| !s.is_empty()) {
-        Some(json!({
-            "code": code,
-            "mode": flow.pseudocode_mode.as_deref().unwrap_or("pseudocode"),
-            "literals": flow.literals, "line_map": flow.pseudocode_line_map
-        }))
-    } else {
-        flow.disassembly_text
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .map(|code| json!({ "code": code, "mode": "machine_listing", "literals": flow.literals, "line_map": [] }))
-    }
-}
-
 // Limit the combined saved representations, including unusually large recovered functions.
-fn investigation_page(c: &Catalog, f: &Filters, units: &[&CodeUnitView]) -> ApiResult {
+fn investigation_page(c: &Catalog, f: &Filters, units: &[&CatalogFunction]) -> ApiResult {
     const BUDGET: usize = 3 * 1024 * 1024;
     let eligible: Vec<_> = units
         .iter()
-        .copied()
-        .filter(|u| u.detail_sha256.is_some())
+        .filter_map(|entry| Some((&entry.unit, entry.unit.detail_sha256.as_deref()?)))
         .collect();
     let offset = f.offset.unwrap_or(0);
     let limit = f.limit.unwrap_or(100);
     let mut items = Vec::new();
     let mut bytes = 0;
-    for unit in eligible.iter().skip(offset).take(limit) {
-        let filter = QueryFilter {
-            node: Some(unit.node_id.clone()),
-            target_id: Some(unit.target_id.clone()),
-            ..Default::default()
-        };
-        let flow = c
-            .reader
-            .code_unit_detail(&filter, &unit.unit_id)
-            .ok()
-            .and_then(|d| d.flow);
+    for &(unit, digest) in eligible.iter().skip(offset).take(limit) {
+        let flow = read_flow(c.reader.connection(), digest);
         let mut item = json!({ "id":function_id(&unit.node_id,&unit.target_id,&unit.unit_id),
             "target_id":scoped_target_id(&unit.node_id,&unit.target_id), "name":unit.name,
             "start_addr":unit.start_addr, "end_addr":unit.end_addr,
-            "complete":flow.is_some(), "pseudocode":null, "cfg":null });
-        if let Some(flow) = flow {
+            "complete":flow.is_ok(), "pseudocode":null, "cfg":null });
+        if let Ok(flow) = flow {
             item["pseudocode"] = json!(source_payload(&flow));
-            let calls = saved_calls(&flow);
-            item["cfg"] = json!({"calls":calls, "blocks":flow.blocks, "edges":flow.edges, "cfg_closed":flow.cfg_closed});
+            if has_cfg(&flow) || !flow.calls.is_empty() {
+                let calls = saved_calls(&flow);
+                let (edges, closed) = cfg_edges(&flow, &unit.start_addr, &unit.end_addr);
+                item["cfg"] = json!({"calls":calls, "blocks":flow.blocks, "edges":edges, "cfg_closed":closed});
+            }
+        } else {
+            item["reason"] = json!("function_detail_unreadable");
         }
         let mut size = serde_json::to_vec(&item)?.len() + 1;
         if size > BUDGET {
             item["complete"] = json!(false);
+            item["reason"] = json!("function_detail_too_large");
             item["cfg"] = Value::Null;
             item["pseudocode"] = Value::Null;
             size = serde_json::to_vec(&item)?.len() + 1;
@@ -1045,7 +1035,7 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
         .shared
         .code_unit_by_id
         .get(id)
-        .and_then(|&idx| c.shared.code_units.get(idx))
+        .and_then(|&idx| c.shared.functions.get(idx).map(|entry| &entry.unit))
         .ok_or(ApiError::Missing)?;
     let scoped = scoped_target_id(&unit.node_id, &unit.target_id);
     if f.target_id
@@ -1060,18 +1050,12 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
             return Err(ApiError::Missing);
         }
     }
-    let detail_filter = QueryFilter {
-        node: Some(unit.node_id.clone()),
-        target_id: Some(unit.target_id.clone()),
-        ..Default::default()
-    };
-    let detail = c
-        .reader
-        .code_unit_detail(&detail_filter, &unit.unit_id)
-        .ok();
-    let content = match detail.and_then(|d| d.flow) {
+    let flow = unit.detail_sha256.as_deref()
+        .map(|digest| read_flow(c.reader.connection(), digest))
+        .transpose()?;
+    let content = match flow {
         Some(flow) if view == "cfg" => {
-            if flow.blocks.is_empty() && flow.edges.is_empty() {
+            if !has_cfg(&flow) {
                 None
             } else {
                 Some(build_cfg_payload(c, unit, &flow)?)
@@ -1098,6 +1082,45 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_pagination_renders_only_the_requested_rows() {
+        for (offset, expected) in [(1, vec![1, 2]), (3, vec![3]), (4, vec![])] {
+            let filters = Filters {
+                limit: Some(2),
+                offset: Some(offset),
+                ..Default::default()
+            };
+            let mut rendered = Vec::new();
+            let page = filters.map_page(vec![0, 1, 2, 3], |row| {
+                rendered.push(row);
+                json!(row)
+            });
+            assert_eq!(rendered, expected);
+            assert_eq!(
+                page,
+                json!({"items": expected, "total": 4, "limit": 2, "offset": offset})
+            );
+        }
+    }
+
+    #[test]
+    fn cfg_preview_extracts_the_mnemonic_and_preserves_operand_spacing() {
+        let map = listing::instructions(
+            "0x40100b:  4885c0                 test rax,rax\n0x40100e:  7402  je short 0x401012\n\
+             0x401010:  c3  ret\n0x401011: fadd st(0), st(1)\n0x401013: add eax, 2\n0x401016: 7402\n\
+             0x401018: f00fb111  lock cmpxchg [rcx],edx\n0x40101c: xacquire lock add [rax],ecx",
+        );
+        let fields = |pc| (map[&pc].mnemonic, map[&pc].operands);
+        assert_eq!(fields(0x40100b), ("test", "rax,rax"));
+        assert_eq!(fields(0x40100e), ("je", "short 0x401012"));
+        assert_eq!(fields(0x401010), ("ret", ""));
+        assert_eq!(fields(0x401011), ("fadd", "st(0), st(1)"));
+        assert_eq!(fields(0x401013), ("add", "eax, 2"));
+        assert!(!map.contains_key(&0x401016));
+        assert_eq!(fields(0x401018), ("lock cmpxchg", "[rcx],edx"));
+        assert_eq!(fields(0x40101c), ("xacquire lock add", "[rax],ecx"));
+    }
 
     #[test]
     fn workload_container_names_require_unambiguous_inventory_or_direct_evidence() {

@@ -15,15 +15,6 @@
 .skeleton-rows { display: grid; gap: 0; padding: 18px 21px; }
 .skeleton-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); align-items: center; gap: 14px; min-height: 52px; border-bottom: 1px solid var(--subtle); }
 .skeleton-row .skeleton-line { max-width: 310px; }
-.skeleton-detail-body { display: flex; flex: 1; flex-direction: column; padding: 22px 20px; min-height: 0; }
-.skeleton-detail-body > .skeleton-medium { margin-top: 13px; }
-.skeleton-heading { width: min(80%, 190px); height: 24px; }
-.skeleton-detail-body .skeleton-rows { padding-inline: 0; margin-top: 20px; }
-.skeleton-button { height: 42px; margin-top: auto; }
-.skeleton-cfg-graph { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: space-around; gap: 20px; min-height: 400px; padding: 32px; }
-.skeleton-cfg-node { display: grid; align-content: center; gap: 13px; width: min(100%, 230px); height: 90px; padding: 16px; border: 1px solid var(--subtle); border-radius: 9px; background: #29323c; }
-.skeleton-cfg-branches { display: flex; justify-content: space-around; gap: 20px; width: 100%; }
-.skeleton-cfg-branches .skeleton-cfg-node { width: min(45%, 230px); }
 .skeleton-scope { display: grid; align-content: start; gap: 14px; }
 .skeleton-scope > .skeleton-medium { max-width: 310px; }
 .skeleton-scope-bar { height: 14px; }
@@ -33,5 +24,4 @@
 @media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } }
 @media (max-width: 736px) {
   .skeleton-scope-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .skeleton-cfg-graph { min-height: 300px; padding: 18px; }
 }

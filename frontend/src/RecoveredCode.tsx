@@ -127,11 +127,11 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
   return <div className={'recovered' + (controls ? ' recovered-live' : '')}>
     <header className="recovered-heading">
       <h1>{assembly ? 'Assembly Listing' : 'Recovered Pseudocode'}</h1>
-      <BackLink to={graphLink}>함수 제어 흐름도</BackLink>
+      <BackLink to={graphLink}>Control Flow Graph</BackLink>
     </header>
-    <section className="recovered-editor" aria-label={assembly ? '어셈블리 목록 편집기' : '복원 의사코드 편집기'}>
-      <nav className="function-explorer" aria-label="함수 탐색기">
-        <div className="explorer-summary"><span>탐색기</span><span>{total}</span></div>
+    <section className="recovered-editor" aria-label={assembly ? 'Assembly listing viewer' : 'Recovered pseudocode viewer'}>
+      <nav className="function-explorer" aria-label="Function explorer">
+        <div className="explorer-summary"><span>Explorer</span><span>{total}</span></div>
         <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join('　/　')}</div>
         {controls}
         <div className="explorer-items">{entries.map(item =>
@@ -141,15 +141,15 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         )}</div>
       </nav>
       <div className="recovered-document" ref={editor}>
-        {!!tabs.length && <div className="function-tabs" role="tablist" aria-label="열린 함수">
+        {!!tabs.length && <div className="function-tabs" role="tablist" aria-label="Open functions">
           {tabs.map((item, index) => <div className="function-tab" role="presentation" key={item.id}>
             <a id={'tab-' + item.id} role="tab" aria-controls="recovered-source" title={item.name}
               aria-selected={item.id === selectedId} tabIndex={item.id === current?.id || (!current && index === 0) ? 0 : -1}
               href={codeLink(item.id)} onKeyDown={moveTab}>
               <FunctionLabel name={item.name}/>
             </a>
-            <button className="function-tab-close" type="button" aria-label={item.name + ' 탭 닫기'}
-              title={item.name + ' 탭 닫기'} onClick={() => closeTab(index)}>
+            <button className="function-tab-close" type="button" aria-label={'Close tab for ' + item.name}
+              title={'Close tab for ' + item.name} onClick={() => closeTab(index)}>
               <X size={14} aria-hidden="true"/>
             </button>
           </div>)}
@@ -158,10 +158,10 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         <div key={selectedId} id="recovered-source" role="tabpanel"
           aria-labelledby={current && 'tab-' + current.id}
           className="recovered-source" tabIndex={0}>
-          {body ?? state ?? <Empty>탐색기에서 함수를 선택하세요.</Empty>}
+          {body ?? state ?? <Empty>Select a function in the explorer.</Empty>}
         </div>
       </div>
-      <footer className="source-status">{source && <><span>{current?.address || '—'}</span><span>/</span><span>{source.length}줄</span></>}</footer>
+      <footer className="source-status">{source && <><span>{current?.address || '—'}</span><span>/</span><span>{source.length} {source.length === 1 ? 'line' : 'lines'}</span></>}</footer>
     </section>
   </div>;
 }

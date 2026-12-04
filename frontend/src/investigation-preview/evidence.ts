@@ -1,25 +1,9 @@
-import type { Process, RecoveredPseudocode } from '../live/contracts';
+import type { RecoveredPseudocode } from '../live/contracts';
 import { addressKey, recoveredCalls, type CallArgument, type CallFlow, type CallSite, type RecoveredLiteral } from './calls.ts';
 
-export type AnalysisProcess = Process & { process_key?: string };
 export type Pseudocode = RecoveredPseudocode & {
   literals?: RecoveredLiteral[];
 };
-
-export interface FileRecord {
-  id: string;
-  fd: number;
-  path: string;
-  database: string;
-  inode_address: string | null;
-  unlinked: boolean | number | null;
-  json_pointer: string | null;
-}
-
-export interface FileEvidence {
-  status: 'available' | 'partial' | 'unavailable';
-  by_process: Record<string, FileRecord[]>;
-}
 
 type CodeLocation = { line: number; pcs: string[] };
 export type EvidenceSource = { kind: 'code'; location?: CodeLocation; call?: CallSite; argument?: CallArgument };
@@ -59,16 +43,16 @@ function argumentClue(call: CallSite, argument: CallArgument): [string, string, 
   const name = call.targetName ?? '';
   const route = name.match(routeTarget);
   if (absolutePath.test(value) && route && argument.position === (route[1] ? 2 : 1)) {
-    return ['핸들러 등록 경로 인자', displayValue];
+    return ['Handler registration path argument', displayValue];
   }
   if (absolutePath.test(value) && fileTarget.test(name) && argument.position === 1) {
-    return tokenPath.test(value) ? ['토큰 파일 접근 호출의 경로 인자', displayValue, 'path'] : ['파일 접근 호출의 경로 인자', displayValue];
+    return tokenPath.test(value) ? ['Token path argument to a file call', displayValue, 'path'] : ['Path argument to a file call', displayValue];
   }
-  if (networkUrl.test(value)) return ['호출에 전달된 URL 인자', displayValue];
-  if (apiPath.test(value)) return ['호출에 전달된 API 경로 인자', displayValue];
-  if (tokenPath.test(value)) return ['호출에 전달된 토큰 경로 인자', displayValue, 'path'];
-  if (methodText.test(value)) return ['HTTP 메서드 형태의 인자', displayValue];
-  if (absolutePath.test(value) && argument.reference) return ['호출에 전달된 경로 인자', displayValue];
+  if (networkUrl.test(value)) return ['URL argument', displayValue];
+  if (apiPath.test(value)) return ['API path argument', displayValue];
+  if (tokenPath.test(value)) return ['Token path argument', displayValue, 'path'];
+  if (methodText.test(value)) return ['HTTP method argument', displayValue];
+  if (absolutePath.test(value) && argument.reference) return ['Path argument', displayValue];
 }
 
 export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
@@ -110,12 +94,14 @@ export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
       const quotedValue = argument.text === undefined ? undefined : argument.expression.slice(1, -1);
       const matchingLines = mapped.filter(line => inspected[line - 1]?.strings.some(item => item.value === quotedValue));
       const line = mapped.length === 1 ? mapped[0] : matchingLines.length === 1 ? matchingLines[0] : undefined;
-      if (line && quotedValue !== undefined) {
+      if (!argument.candidate && line && quotedValue !== undefined) {
         const matched = confirmedArgumentsByLine.get(line) ?? new Set<string>();
         matched.add(quotedValue);
         confirmedArgumentsByLine.set(line, matched);
       }
-      add(title, value, { kind: 'code', location: line ? location(line) : undefined, call, argument }, credential);
+      add(argument.candidate ? 'Candidate call argument' : title, value,
+        { kind: 'code', location: line ? location(line) : undefined, call, argument },
+        argument.candidate ? undefined : credential);
     }
   }
 
@@ -124,13 +110,13 @@ export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
     for (const { value, index: start } of strings) {
       if (confirmedArgumentsByLine.get(index + 1)?.has(value)) continue;
       if (tokenAssignment.test(syntax.slice(0, start)) && value.length >= 8 && value.length <= 256) {
-        add('인증 관련 변수의 문자열 상수', value, origin, 'literal');
+        add('String literal in a credential-related variable', value, origin, 'literal');
       } else if (tokenPath.test(value)) {
-        add('토큰 파일 경로 상수', value, origin, 'path');
+        add('Token file path literal', value, origin, 'path');
       } else if (networkUrl.test(value)) {
-        add('코드에 있는 URL', value, origin);
+        add('URL in code', value, origin);
       } else if (apiPath.test(value)) {
-        add('코드에 있는 API 경로', value, origin);
+        add('API path in code', value, origin);
       }
     }
   });
@@ -138,21 +124,6 @@ export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
   return results;
 }
 
-export function processFiles(process: AnalysisProcess, files: FileEvidence | undefined): FileRecord[] {
-  const prefix = process.node_name + ':';
-  const matchingFiles = process.process_key ? files?.by_process[JSON.stringify([process.node_name, process.process_key])] : undefined;
-  // The cluster index can prepend the node to the same process key stored in a node DB.
-  const nodeFiles = process.process_key?.startsWith(prefix)
-    ? files?.by_process[JSON.stringify([process.node_name, process.process_key.slice(prefix.length)])] : undefined;
-  return matchingFiles ?? nodeFiles ?? [];
-}
-
-export function matchingOpenFiles(item: Evidence, records: FileRecord[]): FileRecord[] {
-  const path = item.source.argument?.reference?.recoveredText ?? item.value;
-  if (!path.startsWith('/') || (item.credential !== 'path' && item.title !== '파일 접근 호출의 경로 인자')) return [];
-  return records.filter(record => record.path === path);
-}
-
 export function evidenceLocation(source: EvidenceSource): string {
-  return [source.location && source.location.line + '행', ...(source.call ? [source.call.pc] : source.location?.pcs ?? [])].filter(Boolean).join(' / ');
+  return [source.location && 'Line ' + source.location.line, ...(source.call ? [source.call.pc] : source.location?.pcs ?? [])].filter(Boolean).join(' / ');
 }

@@ -43,10 +43,10 @@ const sections: Section[] = [
     { key: 'pod_name', title: 'Pod' }, { key: 'lifecycle', title: 'Lifecycle' },
     { key: 'exe_path', title: 'Executable Path' },
   ] },
-  { id: 'code', title: 'CFG', searchKey: 'name', searchHint: '함수 이름', fields: [
-    { key: 'name', title: '함수' }, { key: 'module_path', title: '모듈' },
-    { key: 'comm', title: '프로세스' }, { key: 'start_addr', title: '주소' },
-    { key: 'outgoing_edge_count', title: '호출' }, { key: 'status', title: '상태' },
+  { id: 'code', title: 'CFG', searchKey: 'name', searchHint: 'Function name', fields: [
+    { key: 'name', title: 'Function' }, { key: 'module_path', title: 'Module' },
+    { key: 'comm', title: 'Process' }, { key: 'start_addr', title: 'Address' },
+    { key: 'outgoing_edge_count', title: 'Calls' }, { key: 'status', title: 'Status' },
   ] },
   { id: 'sockets', title: 'Network', searchKey: 'ip', searchHint: 'IP address', fields: [
     { key: 'protocol', title: 'Protocol' }, { key: 'src_ip', title: 'Source IP' },
@@ -133,13 +133,13 @@ function Detail({ section, row, english }: { section: string; row: Row | undefin
       </div>)}
     </dl>
     {section === 'code' && <section className="v13-code-detail">
-            <a className="btn primary" href={href('cfg', { node: String(row.node_id), target_id: String(row.target_id), unit: String(row.unit_id) })}>함수 흐름 보기</a>
-      <h3>저장된 CFG와 호출 관계</h3>
+            <a className="btn primary" href={href('cfg', { node: String(row.node_id), target_id: String(row.target_id), unit: String(row.unit_id) })}>View Control Flow Graph</a>
+      <h3>Saved CFG and call relationships</h3>
       {error && <p role="alert">{error}</p>}
-      {!detail && !error && <p>함수 상세를 불러오는 중입니다.</p>}
+      {!detail && !error && <p>Loading function details…</p>}
       {detail && <>
-        <p>나가는 호출 {Array.isArray(detail.outgoing_edges) ? detail.outgoing_edges.length : 0}개,
-          들어오는 호출 {Array.isArray(detail.incoming_edges) ? detail.incoming_edges.length : 0}개</p>
+        <p>Outgoing calls: {Array.isArray(detail.outgoing_edges) ? detail.outgoing_edges.length : 0},
+          incoming calls: {Array.isArray(detail.incoming_edges) ? detail.incoming_edges.length : 0}</p>
         <pre>{JSON.stringify({ flow: detail.flow, outgoing_edges: detail.outgoing_edges, incoming_edges: detail.incoming_edges }, null, 2)}</pre>
       </>}
     </section>}
@@ -163,7 +163,8 @@ export default function V13Dashboard() {
   const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
-  const english = networkRecords || page === 'indicators' || section.id === 'activities' || (workload && !params.evidence) || (!live && workloadRecords);
+  const english = section.id === 'code' || networkRecords || page === 'indicators' || section.id === 'activities'
+    || (workload && !params.evidence) || (!live && workloadRecords);
   const language = english ? 'en' : 'ko';
   useEffect(() => {
     const original = document.documentElement.lang;
@@ -249,7 +250,7 @@ export default function V13Dashboard() {
   };
   const visibleMetrics: Metric[] = metricOrder[section.id].map(index => [metrics[index][0], metrics[index][1] ?? '—']);
   const detailHeading = section.id === 'pods' ? 'Pod Details' : section.id === 'processes' ? 'Process Details'
-    : section.id === 'code' ? '함수 상세' : section.id === 'indicators' ? '선택한 지표' : networkRecords ? section.title + ' details' : `${section.title} 상세`;
+    : section.id === 'code' ? 'Function Details' : section.id === 'indicators' ? '선택한 지표' : networkRecords ? section.title + ' details' : `${section.title} 상세`;
   // An automatically previewed first row must not change an unfiltered list's scope.
   const selectedPod = podRecords && (selectedKey || (search && recordTotal === 1)) ? selected : undefined;
   const processesScope = {
@@ -287,7 +288,7 @@ export default function V13Dashboard() {
         <div className="network-evidence-grid">
           <section className="panel v13-list">
             <header className="panel-head">
-              <div><h2>{({ pods: 'Pod Observations', processes: 'Process List', activities: '활동 그래프', indicators: '관측 지표', sockets: 'Sockets', conntrack: 'Conntrack', code: '함수 탐색' } as Record<string, string>)[section.id] || section.title + ' 목록'}</h2></div>
+              <div><h2>{({ pods: 'Pod Observations', processes: 'Process List', activities: '활동 그래프', indicators: '관측 지표', sockets: 'Sockets', conntrack: 'Conntrack', code: 'Function Explorer' } as Record<string, string>)[section.id] || section.title + ' 목록'}</h2></div>
               <small>{recordTotal != null && (podRecords ? `${recordTotal} node ${recordTotal === 1 ? 'observation' : 'observations'}`
                 : english ? `${recordTotal} ${recordTotal === 1 ? 'record' : 'records'}` : recordTotal + '개')}</small>
             </header>

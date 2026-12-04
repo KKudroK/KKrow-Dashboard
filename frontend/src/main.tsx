@@ -31,7 +31,14 @@ function DemoView({ page, params, screen }: { page: string; params: UrlParams; s
 function DashboardShell({ current, children }: { current: string; children: React.ReactNode }) {
   const preventDrag = usePreventDrag(current === 'indicators');
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
-  const english = current === 'network' || current === 'indicators';
+  const cfg = current === 'cfg';
+  const english = cfg || current === 'network' || current === 'indicators';
+  useLayoutEffect(() => {
+    if (!cfg) return;
+    const previous = document.documentElement.lang;
+    document.documentElement.lang = 'en';
+    return () => { document.documentElement.lang = previous; };
+  }, [cfg]);
   return <div className="app" lang={english ? 'en' : undefined} {...preventDrag}>
     <a className="skip" href="#main" onClick={event => {
       event.preventDefault();

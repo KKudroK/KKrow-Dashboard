@@ -16,36 +16,6 @@ function ListPanel({ title, count = 5, className = '' }: { title: string; count?
   </section>;
 }
 
-function DetailPanel({ title }: { title: string }) {
-  return <section className="panel skeleton-panel skeleton-detail-panel">
-    <PanelHead title={title}/>
-    <div className="skeleton-detail-body">
-      <span className="skeleton-line skeleton-heading"/><Line size="medium"/>
-      <Rows count={5}/><span className="skeleton-line skeleton-button"/>
-    </div>
-  </section>;
-}
-
-export function CfgSkeleton() {
-  return <div className="cfg-screen live-screen skeleton-screen" role="status" aria-label="CFG를 불러오는 중입니다" aria-busy="true">
-    <Title>CFG</Title>
-    <div className="cfg-layout">
-      <section className="panel cfg-flow-panel skeleton-panel">
-        <PanelHead title="함수 제어 흐름도"/>
-        <div className="skeleton-cfg-graph">
-          <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-          <div className="skeleton-cfg-branches">
-            <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-            <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-          </div>
-          <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-        </div>
-      </section>
-      <DetailPanel title="블록 상세"/>
-    </div>
-  </div>;
-}
-
 export function NetworkSkeleton() {
   return <div className="network-screen live-screen skeleton-screen" role="status" aria-label="Loading Network" aria-busy="true">
     <Title>Network</Title>
@@ -71,15 +41,15 @@ export function LoadingRows({ label = '목록을 불러오는 중입니다' }: {
 
 export function InvestigationSkeleton() {
   return <div className="cfg-screen live-screen ci-general ci-embedded skeleton-screen skeleton-investigation"
-    role="status" aria-label="조사 단서를 불러오는 중입니다" aria-busy="true">
-    <Title>조사 단서</Title>
+    role="status" aria-label="Loading investigation clues" aria-busy="true">
+    <Title>Investigation Clues</Title>
     <div className="ci-workspace">
       <section className="ci-panel skeleton-investigation-list">
-        <div className="ci-panel-head"><h2>조사 대상</h2></div>
+        <div className="ci-panel-head"><h2>Clues</h2></div>
         <div className="skeleton-investigation-content"><Line size="wide"/><Line size="medium"/><Rows count={6}/></div>
       </section>
       <section className="ci-panel skeleton-investigation-detail">
-        <div className="ci-panel-head"><h2>주요 단서</h2></div>
+        <div className="ci-panel-head"><h2>Source evidence</h2></div>
         <div className="skeleton-investigation-content"><Line size="medium"/><Rows count={5}/></div>
       </section>
     </div>

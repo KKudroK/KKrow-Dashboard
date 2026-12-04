@@ -4,7 +4,7 @@ import EvidencePanels from '../investigation-preview/EvidencePanels';
 import { groupProcesses, hasCode, ProcessPicker } from '../investigation-preview/ProcessPicker';
 import { readJson } from '../investigation-preview/api';
 import type { CallFlow } from '../investigation-preview/calls';
-import { isInvestigationClue, type ClueAvailability, type CodeIndex } from '../investigation-preview/code-index';
+import type { ClueAvailability, CodeIndex } from '../investigation-preview/code-index';
 import { codeEvidence, type Pseudocode } from '../investigation-preview/evidence';
 import { Empty, Title, go, href } from '../ui';
 import { QueryState, useApi, type LiveScreenProps } from './api';
@@ -46,11 +46,11 @@ async function readCluePage(target: string, activeCase: CaseRef, current: ScanSt
   if (page.case_id !== activeCase.case_id || page.run_id !== activeCase.run_id || page.offset !== current.offset
       || (current.offset > 0 && page.total !== current.index.total)
       || (offset < page.total && !page.items.length) || page.items.some(unit => unit.target_id !== target)) {
-    throw new Error('분석 대상이 변경되었습니다.');
+    throw new Error('The analysis target changed.');
   }
   signal.throwIfAborted();
   const functions = page.items.flatMap(({ pseudocode, cfg, complete, ...fn }) => {
-    const evidence = codeEvidence(pseudocode ?? undefined, cfg ?? undefined).filter(isInvestigationClue);
+    const evidence = codeEvidence(pseudocode ?? undefined, cfg ?? undefined);
     const source = pseudocode && { code: pseudocode.code, mode: pseudocode.mode };
     return evidence.length ? [{ ...fn, evidence, source: source ?? undefined }] : [];
   });
@@ -75,7 +75,7 @@ function loadCluePage(key: string, target: string, activeCase: CaseRef, current:
   return request;
 }
 
-export async function preloadClues(target: string, activeCase: CaseRef) {
+async function preloadClues(target: string, activeCase: CaseRef) {
   const key = scanKey(target, activeCase);
   const saved = cachedScans.get(key);
   if (preloading || saved?.done) return;
@@ -129,8 +129,6 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
   process: Process; activeCase: CaseRef; preferredFunction: string;
   onAnalyzed: (target: string, hasClues: boolean) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState('');
   const hasStoredRecords = process.code_units !== 0 || hasCode(process);
   const target = hasStoredRecords ? process.target_id : null;
   const { scan, retry } = useClues(target, activeCase);
@@ -141,17 +139,16 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
     if (process.target_id && (found || complete)) onAnalyzed(process.target_id, found);
   }, [process.target_id, found, complete, onAnalyzed]);
   const scanning = !!target && !done && !error;
-  const status = scanning ? (index.total ? `함수 ${offset} / ${index.total}개 확인 중` : '복원 기록을 읽는 중')
-    : done && !complete ? `함수 ${index.total - index.checked}개의 복원 기록을 읽을 수 없습니다.` : '';
+  const status = scanning ? (index.total ? `Checking functions (${offset} of ${index.total})` : 'Reading recovered records')
+    : done && !complete ? `Unreadable function records: ${index.total - index.checked}.` : '';
   return <>
     {error && <div className="cfg-investigation-state" role="alert">
-      <span>복원 기록을 불러오지 못했습니다.</span>
-      <button type="button" className="btn" onClick={retry}>다시 불러오기</button>
+      <span>Could not load the recovered records.</span>
+      <button type="button" className="btn" onClick={retry}>Retry</button>
     </div>}
     <div className="ci-workspace">
-      <EvidencePanels process={process} openFiles={[]} index={index} preferredFunction={preferredFunction}
-        sourceMode="live" scopeStatus={status} emptyLabel={scanning ? '이 프로세스의 조사 단서를 찾는 중입니다.' : undefined}
-        query={query} onQuery={setQuery} selected={selected} onSelect={setSelected}/>
+      <EvidencePanels index={index} preferredFunction={preferredFunction} scopeStatus={status}
+        emptyLabel={scanning ? 'Searching this process for clues.' : undefined}/>
     </div>
   </>;
 }
@@ -184,14 +181,14 @@ export default function CfgInvestigation({ params, activeCase }: LiveScreenProps
           if (selected) go('cfg', { view: 'investigation', process_id: selected.id, target_id: selected.target_id });
         }}/>}
         <a className="btn" href={href('cfg', { ...params, view: null, empty: null })}>
-          <ArrowLeft size={16} aria-hidden="true"/>CFG로 돌아가기
+          <ArrowLeft size={16} aria-hidden="true"/>Back to CFG
         </a>
-      </div>}>조사 단서</Title>
-    {mismatch ? <Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
+      </div>}>Investigation Clues</Title>
+    {mismatch ? <Empty>The selected process belongs to a different target.</Empty>
       : process ? <InvestigationBoard key={JSON.stringify([activeCase.case_id, activeCase.run_id, process.id])} process={process} activeCase={activeCase}
         preferredFunction={params.function_id || ''} onAnalyzed={recordClues}/>
-      : exact.error ? <QueryState query={exact}>{() => null}</QueryState>
-      : list.error ? <QueryState query={list}>{() => null}</QueryState>
-      : <Empty>해당 프로세스를 찾을 수 없습니다.</Empty>}
+      : exact.error ? <QueryState language="en" query={exact}>{() => null}</QueryState>
+      : list.error ? <QueryState language="en" query={list}>{() => null}</QueryState>
+      : <Empty>Process not found.</Empty>}
   </div>;
 }

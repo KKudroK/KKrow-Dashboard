@@ -234,13 +234,7 @@ impl Bootstrap<'_> {
             return;
         };
         let Some(id) = array(&functions["items"])
-            .iter()
-            .find(|row| {
-                array(&row["representations"])
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .any(|kind| kind.starts_with("control_flow:"))
-            })
+            .first()
             .and_then(|row| row["id"].as_str())
         else {
             return;
