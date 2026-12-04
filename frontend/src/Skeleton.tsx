@@ -41,15 +41,15 @@ export function LoadingRows({ label = '목록을 불러오는 중입니다' }: {
 
 export function InvestigationSkeleton() {
   return <div className="cfg-screen live-screen ci-general ci-embedded skeleton-screen skeleton-investigation"
-    role="status" aria-label="조사 단서를 불러오는 중입니다" aria-busy="true">
-    <Title>조사 단서</Title>
+    role="status" aria-label="Loading investigation clues" aria-busy="true">
+    <Title>Investigation Clues</Title>
     <div className="ci-workspace">
       <section className="ci-panel skeleton-investigation-list">
-        <div className="ci-panel-head"><h2>조사 대상</h2></div>
+        <div className="ci-panel-head"><h2>Clues</h2></div>
         <div className="skeleton-investigation-content"><Line size="wide"/><Line size="medium"/><Rows count={6}/></div>
       </section>
       <section className="ci-panel skeleton-investigation-detail">
-        <div className="ci-panel-head"><h2>주요 단서</h2></div>
+        <div className="ci-panel-head"><h2>Source evidence</h2></div>
         <div className="skeleton-investigation-content"><Line size="medium"/><Rows count={5}/></div>
       </section>
     </div>

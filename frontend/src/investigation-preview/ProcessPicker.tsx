@@ -3,9 +3,9 @@ import type { ClueAvailability } from './code-index';
 import type { Process } from '../live/contracts';
 
 const groupLabels = {
-  clues: '조사 단서 있음',
-  unknown: '단서 유무 미확인',
-  empty: '표시할 단서 없음',
+  clues: 'Clues found',
+  unknown: 'Not yet checked',
+  empty: 'No clues to display',
 };
 type Group = keyof typeof groupLabels;
 const groupOrder: Group[] = ['clues', 'unknown', 'empty'];
@@ -75,11 +75,11 @@ export function ProcessPicker({ groups, selected, onSelect, onPreview }: {
           close();
         }
       }}>
-      <summary ref={trigger} aria-label={'프로세스 변경, 현재 ' + label}>
-        <span>프로세스 변경</span><span className="ci-process-arrow" aria-hidden="true">▾</span>
+      <summary ref={trigger} aria-label={'Change process, currently ' + label}>
+        <span>Change process</span><span className="ci-process-arrow" aria-hidden="true">▾</span>
       </summary>
       <div className="ci-process-popover">
-        <input ref={searchInput} type="search" aria-label="프로세스 검색" placeholder="이름, PID, 노드 검색"
+        <input ref={searchInput} type="search" aria-label="Search processes" placeholder="Search by name, PID, or node"
           value={query} onChange={event => setQuery(event.target.value)}/>
         <div className="ci-process-list">
           {visible.map(({ group, rows }) => <section className={'ci-process-group ' + group} key={group} aria-label={groupLabels[group]}>
@@ -91,7 +91,7 @@ export function ProcessPicker({ groups, selected, onSelect, onPreview }: {
               {processLabel(row)}
             </button>)}
           </section>)}
-          {!visible.length && <p>검색 결과가 없습니다.</p>}
+          {!visible.length && <p>No matches found.</p>}
         </div>
       </div>
     </details>;

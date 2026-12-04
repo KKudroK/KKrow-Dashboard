@@ -16,22 +16,22 @@ type OccurrencePicker = { options: EvidenceCard[]; select: (item: EvidenceCard) 
 const cardPageSize = 60;
 
 const shortTitles: Record<string, string> = {
-  '핸들러 등록 경로 인자': '핸들러 등록 경로',
-  '토큰 파일 접근 호출의 경로 인자': '토큰 파일 경로',
-  '호출에 전달된 토큰 경로 인자': '토큰 파일 경로',
-  '토큰 파일 경로 상수': '토큰 파일 경로',
-  '파일 접근 호출의 경로 인자': '파일 경로',
-  '호출에 전달된 URL 인자': 'URL',
-  '코드에 있는 URL': 'URL',
-  '호출에 전달된 API 경로 인자': 'API 경로',
-  '코드에 있는 API 경로': 'API 경로',
-  'HTTP 메서드 형태의 인자': 'HTTP 메서드 문자열',
-  '호출에 전달된 경로 인자': '경로 문자열',
+  'Handler registration path argument': 'Handler registration path',
+  'Token path argument to a file call': 'Token file path',
+  'Token path argument': 'Token file path',
+  'Token file path literal': 'Token file path',
+  'Path argument to a file call': 'File path',
+  'URL argument': 'URL',
+  'URL in code': 'URL',
+  'API path argument': 'API path',
+  'API path in code': 'API path',
+  'HTTP method argument': 'HTTP method string',
+  'Path argument': 'Path string',
 };
 
 function cardTitle(item: Evidence) {
   if (!item.source.argument?.candidate && item.source.call?.targetName === 'os/exec.Command' && item.source.argument?.position === 1
-    && (item.source.argument.text || item.source.argument.reference?.recoveredText)) return '실행 명령';
+    && (item.source.argument.text || item.source.argument.reference?.recoveredText)) return 'Command argument';
   return shortTitles[item.title] ?? item.title;
 }
 
@@ -90,17 +90,17 @@ export default function EvidencePanels({ index, preferredFunction, scopeStatus, 
   const functionCount = index.functions.length;
 
   return <>
-    <section className="ci-panel ci-findings" aria-label="증거 목록">
+    <section className="ci-panel ci-findings" aria-label="Evidence list">
       <div className="ci-findings-head">
         <div className="ci-findings-title">
-          <h2>단서 목록</h2>
-          <span aria-live="polite">{search ? `검색 ${filtered.length}건 / 전체 ${all.length}건` : `${all.length}건`}</span>
+          <h2>Clues</h2>
+          <span aria-live="polite">{search ? `${filtered.length} of ${all.length}` : all.length}</span>
         </div>
-        <p className="ci-findings-scope">{functionCount > 0 ? `함수 ${functionCount}개의 복원 코드에서 발견` : '복원 코드 기준'}</p>
+        <p className="ci-findings-scope">{functionCount > 0 ? `Found in ${functionCount} recovered ${functionCount === 1 ? 'function' : 'functions'}` : 'From recovered code'}</p>
         {scopeStatus && <p className="ci-read-status" role="status">{scopeStatus}</p>}
         <label className="ci-search-field">
           <Search size={16} aria-hidden="true"/>
-          <input type="search" aria-label="증거 검색" placeholder="값, 함수 이름, 주소 검색" value={query}
+          <input type="search" aria-label="Search clues" placeholder="Search by value, function, or address" value={query}
             onChange={event => { setQuery(event.target.value); setVisibleCount(cardPageSize); }}/>
         </label>
       </div>
@@ -109,8 +109,8 @@ export default function EvidencePanels({ index, preferredFunction, scopeStatus, 
           const currentGroup = group === activeGroup;
           const item = group.occurrences.find(matchesSearch) ?? group.first;
           const line = lineOf(item.source);
-          const location = group.occurrences.length > 1 ? group.occurrences.length + '곳'
-            : line ? line + '행' : evidenceLocation(item.source);
+          const location = group.occurrences.length > 1 ? group.occurrences.length + ' locations'
+            : line ? 'Line ' + line : evidenceLocation(item.source);
           const functionName = item.function.name;
           return <button type="button" key={group.first.id} onClick={() => selectCard(item)} aria-pressed={currentGroup}
             className={'ci-finding-card' + (currentGroup ? ' active' : '')}>
@@ -120,12 +120,12 @@ export default function EvidencePanels({ index, preferredFunction, scopeStatus, 
           </button>;
         })}
         {filtered.length > visibleCount && <button type="button" className="ci-findings-more"
-          onClick={() => setVisibleCount(count => count + cardPageSize)}>단서 더 보기</button>}
-        {!filtered.length && <p className="ci-muted-pad">{all.length ? '검색 조건에 맞는 단서가 없습니다.' : emptyLabel || '현재 표시할 단서가 없습니다.'}</p>}
+          onClick={() => setVisibleCount(count => count + cardPageSize)}>Show more clues</button>}
+        {!filtered.length && <p className="ci-muted-pad">{all.length ? 'No clues match your search.' : emptyLabel || 'No clues to display.'}</p>}
       </div>
     </section>
     {active ? <IndexedDetail key={active.function.id} fn={active.function} active={active} occurrences={occurrencePicker}/>
-      : <EvidenceDetail extracted={[]} codeStatus={all.length && !filtered.length ? '검색 조건에 맞는 단서가 없습니다.' : ''}/>}
+      : <EvidenceDetail extracted={[]} codeStatus={all.length && !filtered.length ? 'No clues match your search.' : ''}/>}
   </>;
 }
 
@@ -142,7 +142,7 @@ function IndexedDetail({ fn, active, occurrences }: {
   const result = useRead(load);
   const source = fn.source ?? valueOf(result);
   return <EvidenceDetail current={fn} active={active} source={source} extracted={fn.evidence} occurrences={occurrences}
-    codeStatus={source ? '' : failed(result) ? '함수 원문 조회 실패' : !result ? '함수 원문 조회 중' : '저장된 함수 원문 없음'}/>;
+    codeStatus={source ? '' : failed(result) ? 'Could not load the function source.' : !result ? 'Loading function source…' : 'No function source was saved.'}/>;
 }
 
 function EvidenceDetail({ current, source, active, extracted, codeStatus, occurrences }: {
@@ -165,36 +165,36 @@ function EvidenceDetail({ current, source, active, extracted, codeStatus, occurr
     list.scrollTop = row ? Math.max(0, row.offsetTop - 65) : 0;
   }, [activeLine, showAll, recordView, body.length]);
 
-  return <section className="ci-panel ci-document" aria-label="원본 근거">
+  return <section className="ci-panel ci-document" aria-label="Source evidence">
     <div className="ci-document-head">
       <div className="ci-document-info">
-        {(recordView || current) && <span className="ci-document-label">{recordView ? '호출 근거' : '함수 원문'}</span>}
-        <h2>{recordView ? cardTitle(active) : current?.name || '함수 원문'}</h2>
+        {(recordView || current) && <span className="ci-document-label">{recordView ? 'Call evidence' : 'Function source'}</span>}
+        <h2>{recordView ? cardTitle(active) : current?.name || 'Function source'}</h2>
         {source && !recordView && <p>
-          {source.mode === 'machine_listing' ? '어셈블리 목록' : '복원 의사코드'} {body.length}행
-          {activeLine && <span>선택한 줄 {activeLine}행</span>}
+          {source.mode === 'machine_listing' ? 'Assembly Listing' : 'Recovered pseudocode'} ({body.length} {body.length === 1 ? 'line' : 'lines'})
+          {activeLine && <span>Selected line {activeLine}</span>}
         </p>}
       </div>
-      {!recordView && body.length > 0 && <div className="ci-view-switch" role="group" aria-label="원문 표시 범위">
-        <button aria-pressed={!showAll} type="button" onClick={() => setShowAll(false)}>관련 줄 보기</button>
-        <button aria-pressed={showAll} type="button" onClick={() => setShowAll(true)}>전체 보기</button>
+      {!recordView && body.length > 0 && <div className="ci-view-switch" role="group" aria-label="Source display">
+        <button aria-pressed={!showAll} type="button" onClick={() => setShowAll(false)}>Related lines</button>
+        <button aria-pressed={showAll} type="button" onClick={() => setShowAll(true)}>All lines</button>
       </div>}
     </div>
     {callEvidence && <CallDetails source={callEvidence}/>}
-    {occurrences && <div className="ci-occurrences" role="group" aria-label="발견 위치">
-      <span>발견 위치</span>
+    {occurrences && <div className="ci-occurrences" role="group" aria-label="Occurrences">
+      <span>Occurrences</span>
       {occurrences.options.map(item => {
         const line = lineOf(item.source);
         const distinct = line && occurrences.options.filter(option => lineOf(option.source) === line).length === 1;
         return <button key={item.id} type="button" aria-pressed={item.id === active?.id} onClick={() => occurrences.select(item)}>
-          {distinct ? line + '행' : evidenceLocation(item.source)}
+          {distinct ? 'Line ' + line : evidenceLocation(item.source)}
         </button>;
       })}
     </div>}
     {recordView ? null
       : <>
-        <div className="ci-code-scroll" ref={codeArea} role="region" aria-label="원문 줄 목록" tabIndex={0}>
-          {first > 1 && <div className="ci-gap">앞 {first - 1}행 생략</div>}
+        <div className="ci-code-scroll" ref={codeArea} role="region" aria-label="Source lines" tabIndex={0}>
+          {first > 1 && <div className="ci-gap">{first - 1} earlier {first === 2 ? 'line' : 'lines'} omitted</div>}
           {body.slice(first - 1, last).map((line, index) => {
             const number = first + index;
             const state = number === activeLine ? ' active' : evidenceLines.has(number) ? ' relevant' : '';
@@ -202,12 +202,12 @@ function EvidenceDetail({ current, source, active, extracted, codeStatus, occurr
               <span className="ci-line-number">{number}</span><code>{highlight(line)}</code>
             </div>;
           })}
-          {last < body.length && <div className="ci-gap">뒤 {body.length - last}행 생략</div>}
-          {!body.length && <p className="ci-muted-pad">{codeStatus || '표시할 함수 원문이 없습니다.'}</p>}
+          {last < body.length && <div className="ci-gap">{body.length - last} later {body.length - last === 1 ? 'line' : 'lines'} omitted</div>}
+          {!body.length && <p className="ci-muted-pad">{codeStatus || 'No function source to display.'}</p>}
         </div>
-        {active && !callEvidence && <div className="ci-document-foot">{active.credential === 'path' ? '토큰 경로가 있는 코드입니다. 토큰 값은 이 단서로 확인할 수 없습니다.'
-          : active.credential === 'literal' ? '복원 코드에서 인증 관련 이름의 변수에 들어간 문자열입니다. 실제 사용 여부는 별도 근거가 필요합니다.'
-            : '정적 복원 결과입니다. 접근이나 호출 실행을 확인하려면 실행 기록이 필요합니다.'}</div>}
+        {active && !callEvidence && <div className="ci-document-foot">{active.credential === 'path' ? 'The recovered code contains a token path. A token value requires separate evidence.'
+          : active.credential === 'literal' ? 'The recovered code assigns this string to a credential-related variable. Actual use requires runtime evidence.'
+            : 'This clue comes from recovered code. Confirm access or execution against runtime records.'}</div>}
       </>}
   </section>;
 }
@@ -216,21 +216,21 @@ function CallDetails({ source }: { source: EvidenceSource }) {
   const { call, argument } = source;
   if (!call) return null;
   const ref = argument?.reference;
-  const addressLabel = argument?.candidate || ref?.basis === 'block_value' || ref?.basis === 'block_prefix' ? '문자열 주소 후보' : '문자열 주소';
+  const addressLabel = argument?.candidate || ref?.basis === 'block_value' || ref?.basis === 'block_prefix' ? 'Candidate string address' : 'String address';
   return <details className="ci-record ci-call-record">
     <summary>
-      <span>호출 대상 <strong>{call.targetName || call.target || '대상 미복원'}</strong></span>
-      <span className="ci-call-more">주소와 근거</span>
+      <span>Call target <strong>{call.targetName || call.target || 'Unknown target'}</strong></span>
+      <span className="ci-call-more">Addresses and evidence</span>
     </summary>
     <dl>
-      <dt>호출 명령 주소</dt><dd>{call.pc}</dd>
-      {call.target && <><dt>대상 주소</dt><dd>{call.target}</dd></>}
-      {argument && <><dt>{argument.candidate ? '인자 후보 값' : '인자 ' + argument.position}</dt><dd>{argument.expression}</dd></>}
-      {argument?.candidate && call.argumentStatus && <><dt>인자 복원 상태</dt><dd>{call.argumentStatus}</dd></>}
+      <dt>Call instruction address</dt><dd>{call.pc}</dd>
+      {call.target && <><dt>Target address</dt><dd>{call.target}</dd></>}
+      {argument && <><dt>{argument.candidate ? 'Candidate argument value' : 'Argument ' + argument.position}</dt><dd>{argument.expression}</dd></>}
+      {argument?.candidate && call.argumentStatus && <><dt>Argument recovery status</dt><dd>{call.argumentStatus}</dd></>}
       {ref && <>
         <dt>{addressLabel}</dt><dd>{ref.address}</dd>
-        {ref.recoveredText && <><dt>주소에서 복원한 값</dt><dd>{ref.recoveredText}</dd></>}
-        {ref.pc && <><dt>참조 명령 주소</dt><dd>{ref.pc}</dd></>}
+        {ref.recoveredText && <><dt>Value recovered from address</dt><dd>{ref.recoveredText}</dd></>}
+        {ref.pc && <><dt>Referencing instruction address</dt><dd>{ref.pc}</dd></>}
       </>}
     </dl>
   </details>;

@@ -47,23 +47,23 @@ export type DemoBlock = {
 
 export const blocks: DemoBlock[] = [
   {
-    id: 'B0', address: '0x47a120', endAddress: '0x47a12f', label: '진입 블록',
+    id: 'B0', address: '0x47a120', endAddress: '0x47a12f', label: 'Entry block',
     asm: ['TESTQ   AX, AX', 'JE      0x47a150'], next: 'B1, B2', goid: 27,
     pseudo: 'if arg0 == 0 { goto loc_47a150 }'
   },
   {
-    id: 'B1', address: '0x47a130', endAddress: '0x47a14f', label: '전송 블록',
+    id: 'B1', address: '0x47a130', endAddress: '0x47a14f', label: 'Send block',
     asm: ['MOVQ    0x18(SP), AX', 'CALL    main.sendRequest'], next: 'B3', call: 'main.sendRequest',
     pseudo: 'rax = main.sendRequest(arg_18)\ngoto loc_47a170'
   },
   {
-    id: 'B2', address: '0x47a150', endAddress: '0x47a16f', label: '오류 블록', tone: 'amber',
+    id: 'B2', address: '0x47a150', endAddress: '0x47a16f', label: 'Error block', tone: 'amber',
     asm: ['MOVQ    $0x01, CX', 'CALL    main.recordError'], next: 'B3', call: 'main.recordError',
     pseudo: 'rax = main.recordError(rax, rbx, 1)\ngoto loc_47a170'
   },
   {
-    id: 'B3', address: '0x47a170', label: '반환 블록',
-    asm: ['RET'], next: '함수 종료', pseudo: 'return rax'
+    id: 'B3', address: '0x47a170', label: 'Return block',
+    asm: ['RET'], next: 'Function return', pseudo: 'return rax'
   }
 ];
 export type DemoFunction = { name: string; address: string; text: string[] };

@@ -24,10 +24,10 @@ test('legacy candidates stay candidates and preserve the independent source lite
   ]) {
     const evidence = clues(fields);
     const candidate = evidence.find(item => item.source.call);
-    assert.equal(candidate.title, '호출 인자 후보');
+    assert.equal(candidate.title, 'Candidate call argument');
     assert.equal(candidate.source.argument.candidate, true);
     assert.equal(candidate.credential, undefined);
-    assert.ok(evidence.some(item => item.title === '토큰 파일 경로 상수'));
+    assert.ok(evidence.some(item => item.title === 'Token file path literal'));
   }
 });
 
@@ -36,7 +36,7 @@ test('a recovered argument in a partial call keeps its position and evidence', (
     arguments: [{ position: 1, status: 'constant', expression }, { position: 2, status: 'unknown', expression: null }],
     arg_candidates: [expression] });
   assert.equal(evidence.length, 1);
-  assert.equal(evidence[0].title, '토큰 파일 접근 호출의 경로 인자');
+  assert.equal(evidence[0].title, 'Token path argument to a file call');
   assert.equal(evidence[0].source.argument.position, 1);
   assert.equal(evidence[0].source.argument.candidate, false);
 });
@@ -45,5 +45,5 @@ test('a recovered input slot keeps its original number when earlier slots are ab
   const evidence = clues({ arg_status: 'partial', args: [expression],
     arguments: [{ position: 2, status: 'constant', expression }] });
   assert.equal(evidence[0].source.argument.position, 2);
-  assert.equal(evidence[0].title, '호출에 전달된 토큰 경로 인자');
+  assert.equal(evidence[0].title, 'Token path argument');
 });

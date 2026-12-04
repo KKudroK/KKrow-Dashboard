@@ -23,10 +23,10 @@ function branchLabel(kind: FlowEdge['kind']) {
 }
 
 function edgeStatusLabel(edge: FlowEdge, hasBlock: boolean) {
-  if (!edge.target) return '미해결';
-  if (edge.status === 'unresolved') return edge.target_scope === 'internal' ? '함수 내부 미해결' : '미해결';
-  if (edge.target_scope === 'external' || edge.status === 'external' || edge.kind === 'tail_call') return '함수 외부';
-  if (!hasBlock) return edge.target_scope === 'internal' ? '함수 내부 미해결' : '미해결';
+  if (!edge.target) return 'Unresolved';
+  if (edge.status === 'unresolved') return edge.target_scope === 'internal' ? 'Unresolved in function' : 'Unresolved';
+  if (edge.target_scope === 'external' || edge.status === 'external' || edge.kind === 'tail_call') return 'Outside function';
+  if (!hasBlock) return edge.target_scope === 'internal' ? 'Unresolved in function' : 'Unresolved';
 }
 
 function layout(cfg: ControlFlow) {
@@ -77,7 +77,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
   const { positions, height } = useMemo(() => layout(cfg), [cfg]);
   const arrow = useId();
   const lookup = new Map(positions.map(item => [item.block.start, item]));
-  if (!positions.length) return <Empty>저장된 기본 블록이 없습니다.</Empty>;
+  if (!positions.length) return <Empty>No basic blocks were saved.</Empty>;
   const connections = (cfg.edges || []).flatMap((edge, index) => {
     const a = lookup.get(edge.source), b = edge.target ? lookup.get(edge.target) : undefined;
     if (!a) return [];
@@ -99,7 +99,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     return [{ index, path, color, label, x, y: y + 4, status }];
   });
 
-  return <div className="cfg-canvas-scroll live-cfg-graph" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
+  return <div className="cfg-canvas-scroll live-cfg-graph" role="region" aria-label="Function control flow graph" tabIndex={0}>
     <div className="cfg-canvas" style={{ height }}>
       <svg className="cfg-edges" viewBox={'0 0 ' + canvasWidth + ' ' + height} preserveAspectRatio="none" aria-hidden="true">
         <defs>
@@ -158,37 +158,37 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
   const edges = (cfg?.edges || []).filter(edge => edge.source === start);
   const calls = block ? (cfg?.calls || []).filter(call => inBlock(call.pc, block.start, block.end)) : [];
   return <section className="panel cfg-inspector">
-    <PanelHead title="블록 상세"/>
+    <PanelHead title="Block Details"/>
     {block ? <div className="cfg-detail-content">
       <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
       <small className="mono cfg-range">{[block.start, block.end].filter(Boolean).join(' – ')}</small>
       <Facts items={[
-        ['호출 함수', calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
-        ['후속 블록', edges.length ? edges.map((edge, index) => {
+        ['Called functions', calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
+        ['Successors', edges.length ? edges.map((edge, index) => {
           const next = blocks.findIndex(item => item.start === edge.target);
           const side = branchLabel(edge.kind);
           const status = edgeStatusLabel(edge, next !== -1);
           return <React.Fragment key={index}>{index > 0 && ', '}{side && side + ' '}{status
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
-        }) : block.terminator === 'trap' ? '트랩 명령' : block.terminator === 'return' ? '함수 종료' : '—'],
-        ...(block.goroutine_ids?.length ? [['고루틴', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
-        ['원본 레코드', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+        }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : '—'],
+        ...(block.goroutine_ids?.length ? [['Goroutines', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
+        ['Source record', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
       ]}/>
       <div className="cfg-snippet">
-        <h4>복원 의사코드</h4>
-        <QueryState query={source}>{detail => {
+        <h4>Recovered pseudocode</h4>
+        <QueryState language="en" query={source}>{detail => {
           if (detail.available && detail.view === 'pseudocode' && detail.pseudocode.mode === 'machine_listing') {
-            return <pre>이 함수에는 어셈블리 목록이 저장되어 있습니다.</pre>;
+            return <pre>This function was recovered as an assembly listing.</pre>;
           }
           const code = detail.available && detail.view === 'pseudocode' && blockPseudocode(detail.pseudocode, block.start, block.end);
           return <pre tabIndex={code ? 0 : undefined}>{code ? code.split(/\r?\n/).map((line, index) =>
             <React.Fragment key={index}>{index > 0 && '\n'}<CodeLine text={line}/></React.Fragment>
-          ) : '이 블록에 대응하는 의사코드가 없습니다.'}</pre>;
+          ) : 'No pseudocode maps to this block.'}</pre>;
         }}</QueryState>
       </div>
-      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>소속 프로세스</a>}
-    </div> : <Empty>{cfg?.blocks?.length ? '저장된 블록을 선택하세요.' : '표시할 블록이 없습니다.'}</Empty>}
+      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>View Process</a>}
+    </div> : <Empty>{cfg?.blocks?.length ? 'Select a block to inspect it.' : 'No blocks to display.'}</Empty>}
   </section>;
 }
 
@@ -236,9 +236,9 @@ function CfgGraph({ params }: LiveScreenProps) {
   const link = (changes: RouteParams) => href('cfg', { ...params, target_id: target, ...changes });
   const selectFunction = (id?: string) => link({ function_id: id, unit: null, block: null, empty: id ? null : 1 });
   const scopeLink = (all: boolean) => link({ functions: all ? 'all' : null, page: null, unit: null, function_id: null, empty: null, block: null });
-  const scopeSwitch = <div className="cfg-function-scope" role="group" aria-label="함수 표시 범위">
-    <a href={scopeLink(false)} aria-current={!allFunctions ? 'true' : undefined}>주요 함수</a>
-    <a href={scopeLink(true)} aria-current={allFunctions ? 'true' : undefined}>전체 함수</a>
+  const scopeSwitch = <div className="cfg-function-scope" role="group" aria-label="Function scope">
+    <a href={scopeLink(false)} aria-current={!allFunctions ? 'true' : undefined}>Key functions</a>
+    <a href={scopeLink(true)} aria-current={allFunctions ? 'true' : undefined}>All functions</a>
   </div>;
   const cfg = currentDetail?.available && currentDetail.view === 'cfg' ? currentDetail.cfg : undefined;
   const selected = cfg?.blocks?.find(block => block.start === params.block)?.start || cfg?.blocks?.[0]?.start;
@@ -246,7 +246,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     view: 'pseudocode', target_id: functionOnly ? undefined : target
   });
   if (scopeConflict) return <div className="cfg-screen live-screen">
-    <Title>CFG</Title><Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
+    <Title>CFG</Title><Empty>The selected process belongs to a different target.</Empty>
   </div>;
   const sourceDetail = view === 'pseudocode' ? currentDetail : blockSource.data;
   const storedText = sourceDetail?.available && sourceDetail.view === 'pseudocode' && sourceDetail.target_id === target
@@ -265,21 +265,21 @@ function CfgGraph({ params }: LiveScreenProps) {
     activeProcess.node_name
   ].filter(nonempty).join(' / ');
   const unreadable = functions.data?.unreadable_total ?? 0;
-  const readNotice = unreadable > 0 && <span role="status">이 대상의 함수 상세 기록 {unreadable}개를 읽을 수 없습니다.</span>;
+  const readNotice = unreadable > 0 && <span role="status">Unreadable function records for this target: {unreadable}.</span>;
   const sourceStatus = <>{!emptyEditor && !id && !targets.loading && !functions.loading && !process.error && !detail.error && !targets.error && !functions.error &&
-    <Empty>{target && !allFunctions && functions.data?.unfiltered_total ? <>주요 함수 기준에 맞는 함수가 없습니다. <a className="cfg-all-functions" href={scopeLink(true)}>전체 함수 보기</a></> :
-      unreadable ? readNotice : target ? view === 'cfg' ? '선택한 대상에 저장된 CFG가 없습니다.' : '선택한 대상에 저장된 함수 원문이 없습니다.'
-      : view === 'cfg' ? '저장된 CFG 복원 결과가 없습니다.' : '저장된 의사코드가 없습니다.'}</Empty>}
-    {!!targets.error && <QueryState query={targets}>{() => null}</QueryState>}
-    {!!process.error && <QueryState query={process}>{() => null}</QueryState>}
-    {!!functions.error && <QueryState query={functions}>{() => null}</QueryState>}
-    <QueryState query={detail}>{unit => unit.target_id !== target
-      ? <Empty>선택한 분석 대상의 함수로 확인되지 않았습니다.</Empty>
-      : !unit.available && <Empty>해당 복원 결과가 저장되지 않았습니다.</Empty>}</QueryState></>;
-  const targetFilter = <QueryState query={targets}>{data => <div>
+    <Empty>{target && !allFunctions && functions.data?.unfiltered_total ? <>No functions match the key function filter. <a className="cfg-all-functions" href={scopeLink(true)}>View all functions</a></> :
+      unreadable ? readNotice : target ? view === 'cfg' ? 'No CFG was saved for this target.' : 'No function source was saved for this target.'
+      : view === 'cfg' ? 'No control flow graphs were recovered.' : 'No pseudocode was saved.'}</Empty>}
+    {!!targets.error && <QueryState language="en" query={targets}>{() => null}</QueryState>}
+    {!!process.error && <QueryState language="en" query={process}>{() => null}</QueryState>}
+    {!!functions.error && <QueryState language="en" query={functions}>{() => null}</QueryState>}
+    <QueryState language="en" query={detail}>{unit => unit.target_id !== target
+      ? <Empty>This function could not be matched to the selected target.</Empty>
+      : !unit.available && <Empty>No recovered data was saved for this view.</Empty>}</QueryState></>;
+  const targetFilter = <QueryState language="en" query={targets}>{data => <div>
     <div className="live-filter">
-      <select aria-label="분석 대상" value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
-        {!target && <option value="">대상 선택</option>}
+      <select aria-label="Analysis target" value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
+        {!target && <option value="">Select a target</option>}
         {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
         {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
           {p.comm} / PID {p.pid} / {p.node_name}
@@ -289,7 +289,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     {data.total > data.limit && <PageNav dragSelector=".live-filter" page={targetPage} data={data}
       go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
   </div>}</QueryState>;
-  const functionPager = (dragSelector: string, scopeSelector?: string) => <QueryState query={functions}>{data =>
+  const functionPager = (dragSelector: string, scopeSelector?: string) => <QueryState language="en" query={functions}>{data =>
     data.total > data.limit ? <PageNav dragSelector={dragSelector} scopeSelector={scopeSelector} page={page} data={data}
       go={next => go('cfg', {
         ...params, target_id: target, page: next,
@@ -323,8 +323,8 @@ function CfgGraph({ params }: LiveScreenProps) {
     pickerRef.current.open = false;
     pickerRef.current.querySelector<HTMLElement>(':scope > summary')?.focus();
   };
-  const cfgTargetFilter = <QueryState query={targets}>{data => <div>
-    <FilterMenu name="분석 대상" options={targetOptions} selected={target || undefined} allLabel="대상 선택" includeAll={false}
+  const cfgTargetFilter = <QueryState language="en" query={targets}>{data => <div>
+    <FilterMenu language="en" name="Analysis target" options={targetOptions} selected={target || undefined} allLabel="Select a target" includeAll={false}
       onChange={value => {
         closePicker();
         go('cfg', { target_id: value, view, functions: params.functions, target_page: targetPage });
@@ -339,13 +339,13 @@ function CfgGraph({ params }: LiveScreenProps) {
         closePicker();
       }
     }}>
-    <summary className="btn">함수 탐색</summary>
+    <summary className="btn">Browse functions</summary>
     <div className="live-cfg-options">
       {scopeSwitch}
       {cfgTargetFilter}
       <div>
-        <QueryState query={functions}>{() => <FilterMenu name="함수" options={functionOptions}
-          selected={selectedFunction} allLabel="함수 선택" includeAll={false} onChange={value => {
+        <QueryState language="en" query={functions}>{() => <FilterMenu language="en" name="Function" options={functionOptions}
+          selected={selectedFunction} allLabel="Select a function" includeAll={false} onChange={value => {
             closePicker();
             go('cfg', { ...params, target_id: target, function_id: value, block: null });
           }}/>}</QueryState>
@@ -360,7 +360,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     const current = entries.find(item => item.id === id) ?? (currentDetail && {
       id: currentDetail.id, name: currentDetail.name, address: currentDetail.start_addr ?? null
     });
-    return <RecoveredEditor processName={activeProcess?.comm || '함수 탐색'} targetId={target}
+    return <RecoveredEditor processName={activeProcess?.comm || 'Browse functions'} targetId={target}
       entries={entries} selectedId={id} selected={current}
       total={functions.data?.total ?? entries.length} source={source} assembly={assembly}
       state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined : sourceStatus}
@@ -373,13 +373,13 @@ function CfgGraph({ params }: LiveScreenProps) {
   return <div className="cfg-screen live-screen cfg-graph-screen">
     <Title sub={header} end={sourceLink && <div className="cfg-page-actions">
       <a className="btn primary cfg-code-link" href={sourceLink}>
-        <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : storedText ? '함수별 의사코드' : '함수 원문 보기'}
+        <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? 'Assembly Listing' : storedText ? 'View Pseudocode' : 'View Function Source'}
       </a>
     </div>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">
-        <PanelHead title={cfg?.blocks?.length ? currentDetail?.name || '함수 제어 흐름도' : '함수 제어 흐름도'}
-          sub={[runtime, cfg?.cfg_closed === false && '미해결 분기 있음'].filter(Boolean).join(' / ')}
+        <PanelHead title={cfg?.blocks?.length ? currentDetail?.name || 'Control Flow Graph' : 'Control Flow Graph'}
+          sub={[runtime, cfg?.cfg_closed === false && 'Unresolved branches'].filter(Boolean).join(' / ')}
           end={functionPicker}/>
         <div className="live-cfg-flow">
           {cfg ? <Graph cfg={cfg} selected={selected} select={block => go('cfg', {

@@ -38,7 +38,7 @@ function ControlFlow({ process, selected, select }: {
 }) {
   return <section className="panel cfg-flow-panel">
     <PanelHead title={functions[0].name} sub={[process.name, process.runtime, 'linux-amd64'].join(' / ')}/>
-    <div className="cfg-canvas-scroll" role="region" aria-label="함수 제어 흐름도 그래프" tabIndex={0}>
+    <div className="cfg-canvas-scroll" role="region" aria-label="Function control flow graph" tabIndex={0}>
       <div className="cfg-canvas">
         <BlockEdges/>
         <span className="cfg-branch-label" aria-hidden="true" style={{ left: 100 * 191 / graphWidth + '%', top: 100 * 208 / graphHeight + '%' }}>true</span>
@@ -75,20 +75,20 @@ function BlockDetails({ block, pid, codeLink }: {
   const range = block.endAddress ? block.address + ' – ' + block.endAddress : block.address;
   const called = block.call ? <a className={block.tone} href={codeLink(block.call)}>{block.call}</a> : '—';
   return <section className="panel cfg-inspector">
-    <PanelHead title="블록 상세"/>
+    <PanelHead title="Block Details"/>
     <div className="cfg-detail-content">
       <h3 className={block.tone ? 'mono ' + block.tone : 'mono'}>{block.id}<span>{block.address}</span></h3>
       <small className="mono cfg-range">{range}</small>
       <Facts items={[
-        ['호출 함수', called], ['후속 블록', block.next],
-        ...(block.goid != null ? [['고루틴', 'goid ' + block.goid] as const] : []),
-        ['원본 레코드', 'CFG-01 / ' + block.id]
+        ['Called functions', called], ['Successors', block.next],
+        ...(block.goid != null ? [['Goroutines', 'goid ' + block.goid] as const] : []),
+        ['Source record', 'CFG-01 / ' + block.id]
       ]}/>
       <div className="cfg-snippet">
-        <h4>복원 의사코드</h4>
+        <h4>Recovered pseudocode</h4>
         <pre>{block.pseudo}</pre>
       </div>
-      <a className="btn cfg-process-link" href={href('workload', { pid })}>소속 프로세스</a>
+      <a className="btn cfg-process-link" href={href('workload', { pid })}>View Process</a>
     </div>
   </section>;
 }
@@ -109,7 +109,7 @@ export default function Cfg({ params }: { params: UrlParams }) {
   return <div className="cfg-screen">
     <Title sub={[pod.name, container.name, process.name + ' (PID ' + process.pid + ')'].join(' / ')}
       end={supported && <a className="btn primary cfg-code-link" href={codeLink(functions[0].name)}>
-        <img src={codeIcon} width="17" height="17" alt=""/>함수별 의사코드
+        <img src={codeIcon} width="17" height="17" alt=""/>View Pseudocode
       </a>}>
       {code ? 'Recovered Pseudocode' : 'CFG'}
     </Title>
@@ -118,8 +118,8 @@ export default function Cfg({ params }: { params: UrlParams }) {
       <BlockDetails block={block} pid={process.pid} codeLink={codeLink}/>
     </div> : <section className="panel">
       <PanelHead title={process.name}/>
-      <Empty>이 프로세스의 예시 덤프에는 복원된 함수 블록이 없습니다.</Empty>
-      <div className="pad"><BackLink to={href('workload', base)}>소속 프로세스</BackLink></div>
+      <Empty>No function blocks were recovered for this process in the demo capture.</Empty>
+      <div className="pad"><BackLink to={href('workload', base)}>View Process</BackLink></div>
     </section>}
   </div>;
 }

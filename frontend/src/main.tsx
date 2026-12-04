@@ -30,16 +30,23 @@ function DemoView({ page, params, screen }: { page: string; params: UrlParams; s
 
 function DashboardShell({ current, children }: { current: string; children: React.ReactNode }) {
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
-  return <div className="app">
+  const cfg = current === 'cfg';
+  useLayoutEffect(() => {
+    if (!cfg) return;
+    const previous = document.documentElement.lang;
+    document.documentElement.lang = 'en';
+    return () => { document.documentElement.lang = previous; };
+  }, [cfg]);
+  return <div className="app" lang={cfg ? 'en' : undefined}>
     <a className="skip" href="#main" onClick={event => {
       event.preventDefault();
       document.getElementById('main')?.focus();
-    }}>본문으로 이동</a>
-    <Sidebar current={current}/>
+    }}>{cfg ? 'Skip to main content' : '본문으로 이동'}</a>
+    <Sidebar current={current} language={cfg ? 'en' : 'ko'}/>
     <div className="workspace">
       <header className="topbar">
         <span>Dashboard</span>
-        <span className="case-id"><span aria-hidden="true">/  </span>K-024 / 데모</span>
+        <span className="case-id"><span aria-hidden="true">/  </span>K-024 / {cfg ? 'Demo' : '데모'}</span>
       </header>
       <main id="main" tabIndex={-1}>{children}</main>
     </div>

@@ -29,7 +29,7 @@ function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: Url
     });
     return () => { current = false; };
   }, [key]);
-  if (key && resolved?.key !== key) return <LoadingRows/>;
+  if (key && resolved?.key !== key) return <LoadingRows label="Loading function"/>;
   return <Cfg activeCase={activeCase} params={{...params, target_id: scoped, function_id: params.function_id || (key ? resolved?.id : undefined),
     view: params.view === 'source' ? 'pseudocode' : params.view}}/>;
 }
@@ -63,8 +63,9 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
   const query = useApi<CaseSummary>('/case');
   const workloadGraph = page === 'workload' && !params.evidence;
-  return <QueryState query={query} language={workloadGraph ? 'en' : 'ko'}
-    fallback={<LoadingRows label={workloadGraph ? 'Loading workloads' : undefined}/>}>{activeCase =>
+  const loadingLabel = page === 'cfg' ? 'Loading CFG' : workloadGraph ? 'Loading workloads' : undefined;
+  return <QueryState query={query} language={loadingLabel ? 'en' : 'ko'}
+    fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>
     </CaseApiCache>}</QueryState>;
