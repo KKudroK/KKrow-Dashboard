@@ -463,7 +463,7 @@ fn workload(
     }
 }
 
-fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Workload {
+fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Vec<Workload> {
     let observation_ids = observations
         .iter()
         .map(|group| group.row["id"].clone())
@@ -473,7 +473,18 @@ fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Workload {
         .enumerate()
         .filter(|(_, group)| group.has_node_evidence())
         .map(|(index, _)| index);
-    let owner = owners.next().filter(|_| owners.next().is_none());
+    let owner = owners.next();
+    if owners.next().is_some() {
+        let conflict_id = id("pod", uid);
+        return observations
+            .into_iter()
+            .filter(Workload::has_node_evidence)
+            .map(|mut group| {
+                group.row["conflict_id"] = json!(conflict_id);
+                group
+            })
+            .collect();
+    }
     let mut group = if let Some(index) = owner {
         observations.swap_remove(index)
     } else {
@@ -510,20 +521,83 @@ fn resolve_pod(uid: &str, mut observations: Vec<Workload>) -> Workload {
             .filter(|id| id != &group.row["id"])
             .collect(),
     );
-    group
+    vec![group]
 }
 
-fn workload_container(pod_id: &Value, container_id: &str, processes: Vec<Value>) -> Value {
+fn pod_sandbox_id(
+    pause_pid: Option<i64>,
+    containers: &BTreeMap<String, Vec<Value>>,
+) -> Option<&str> {
+    let pause_pid = pause_pid.filter(|pid| *pid > 0)?;
+    let mut matches = containers.iter().filter(|(_, processes)| {
+        processes.iter().any(|process| {
+            process["lifecycle"] == "live"
+                && process["host_pid"].as_i64() == Some(pause_pid)
+                && (process["comm"] == "pause"
+                    || process["exe_path"]
+                        .as_str()
+                        .is_some_and(|path| path.ends_with("/pause")))
+        })
+    });
+    let (container_id, _) = matches.next()?;
+    matches.next().is_none().then_some(container_id.as_str())
+}
+
+fn single_app_name<'a>(
+    inventory: &'a Value,
+    containers: &BTreeMap<String, Vec<Value>>,
+    sandbox: Option<&str>,
+) -> Option<&'a str> {
+    // The flat inventory mixes IDs and names without pairing them.
+    if sandbox.is_none() || containers.len() != 2 {
+        return None;
+    }
+    let fields = inventory.as_array()?;
+    if fields.len() != 3
+        || !containers.keys().all(|id| {
+            fields
+                .iter()
+                .any(|field| field.as_str() == Some(id.as_str()))
+        })
+    {
+        return None;
+    }
+    let name = fields
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|field| !containers.contains_key(*field))?;
+    let valid = !name.is_empty()
+        && name.len() <= 63
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    valid.then_some(name)
+}
+
+fn workload_container(
+    pod_id: &Value,
+    container_id: &str,
+    processes: &[Value],
+    is_pod_sandbox: bool,
+    inventory_name: Option<&str>,
+) -> Value {
     let mut names = processes
         .iter()
         .filter_map(|p| p["container_name"].as_str());
-    let name = names
-        .next()
-        .filter(|first| names.all(|other| other == *first));
+    let recorded_name = names.next();
+    let name = match recorded_name {
+        Some(first) => names.all(|other| other == first).then_some(first),
+        None if !is_pod_sandbox => inventory_name,
+        None => None,
+    };
     json!({
         "id": id("container", (pod_id, container_id)),
         "container_id": container_id,
         "container_name": name,
+        "name_from_pod_inventory": recorded_name.is_none() && name.is_some(),
+        "is_pod_sandbox": is_pod_sandbox,
         "processes": processes
     })
 }
@@ -535,23 +609,27 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             .as_deref()
             .is_none_or(|filter| Some(filter) == uid)
     };
+    let mut pod_inventory = BTreeMap::new();
     for pod in c.pods()? {
-        let uid = stored_pod_uid(Some(&pod.pod_uid));
-        if uid.is_some() && matches_pod(uid) {
-            let mut group = workload(
-                c,
-                &pod.node_id,
-                uid,
-                pod.pod_name.as_deref(),
-                pod.pod_namespace.as_deref(),
-            );
-            group.row["pod_ip"] = json!(pod.pod_ip);
-            group.row["state"] = json!(pod.state);
-            group.inventory_has_runtime = pod.live_proc_count > 0
-                || pod.target_count > 0
-                || pod.pause_pid.is_some_and(|pid| pid > 0);
-            groups.insert((uid, pod.node_id.as_str()), group);
-        }
+        let Some(uid) = stored_pod_uid(Some(&pod.pod_uid)).filter(|uid| matches_pod(Some(uid)))
+        else {
+            continue;
+        };
+        let node = pod.node_id.as_str();
+        let mut group = workload(
+            c,
+            node,
+            Some(uid),
+            pod.pod_name.as_deref(),
+            pod.pod_namespace.as_deref(),
+        );
+        group.row["pod_ip"] = json!(pod.pod_ip);
+        group.row["state"] = json!(pod.state);
+        group.inventory_has_runtime = pod.live_proc_count > 0
+            || pod.target_count > 0
+            || pod.pause_pid.is_some_and(|pid| pid > 0);
+        groups.insert((Some(uid), node), group);
+        pod_inventory.insert((uid, node), pod);
     }
     for p in c.processes()? {
         let uid = stored_pod_uid(p.pod_uid.as_deref());
@@ -586,7 +664,7 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     ordered.extend(
         by_uid
             .into_iter()
-            .map(|(uid, groups)| resolve_pod(uid, groups)),
+            .flat_map(|(uid, groups)| resolve_pod(uid, groups)),
     );
     ordered.retain(|group| {
         f.node.as_deref().is_none_or(|node| {
@@ -603,9 +681,24 @@ pub fn workloads(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         ..
     } in ordered
     {
+        let inventory = row["pod_uid"]
+            .as_str()
+            .zip(row["node_id"].as_str())
+            .and_then(|key| pod_inventory.get(&key));
+        let sandbox = pod_sandbox_id(inventory.and_then(|pod| pod.pause_pid), &containers);
+        let inventory_name =
+            inventory.and_then(|pod| single_app_name(&pod.containers, &containers, sandbox));
         row["containers"] = json!(containers
-            .into_iter()
-            .map(|(cid, processes)| workload_container(&row["id"], &cid, processes))
+            .iter()
+            .map(|(cid, processes)| {
+                workload_container(
+                    &row["id"],
+                    cid,
+                    processes,
+                    sandbox == Some(cid.as_str()),
+                    inventory_name,
+                )
+            })
             .collect::<Vec<_>>());
         row["processes_unattributed"] = json!(unattributed);
         rows.push(row);
@@ -1004,6 +1097,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn workload_container_names_require_unambiguous_inventory_or_direct_evidence() {
+        let pod = json!("pod-id");
+        let containers = BTreeMap::from([
+            (
+                "sandbox-id".to_owned(),
+                vec![json!({"host_pid": 20, "lifecycle": "live", "comm": "pause"})],
+            ),
+            (
+                "app-id".to_owned(),
+                vec![json!({"host_pid": 21, "lifecycle": "live", "comm": "event-collector"})],
+            ),
+        ]);
+        let inventory = json!(["app-id", "collector", "sandbox-id"]);
+        let sandbox = pod_sandbox_id(Some(20), &containers);
+        let name = single_app_name(&inventory, &containers, sandbox);
+        assert_eq!(sandbox, Some("sandbox-id"));
+        assert_eq!(name, Some("collector"));
+        let app = workload_container(&pod, "app-id", &containers["app-id"], false, name);
+        assert_eq!(app["container_name"], "collector");
+        assert_eq!(app["name_from_pod_inventory"], true);
+        let sandbox_row =
+            workload_container(&pod, "sandbox-id", &containers["sandbox-id"], true, name);
+        assert_eq!(sandbox_row["container_name"], Value::Null);
+        assert_eq!(sandbox_row["is_pod_sandbox"], true);
+        assert_eq!(pod_sandbox_id(Some(21), &containers), None);
+        assert_eq!(single_app_name(&inventory, &containers, None), None);
+        assert_eq!(
+            single_app_name(
+                &json!(["sandbox-id", "unknown-id", "collector"]),
+                &containers,
+                sandbox
+            ),
+            None
+        );
+        assert_eq!(
+            single_app_name(
+                &json!(["app-id", "collector", "sandbox-id", "sidecar"]),
+                &containers,
+                sandbox
+            ),
+            None
+        );
+        let direct = json!({"container_name": "recorded-name"});
+        let row = workload_container(&pod, "app-id", std::slice::from_ref(&direct), false, name);
+        assert_eq!(row["container_name"], "recorded-name");
+        assert_eq!(row["name_from_pod_inventory"], false);
+        let conflict = workload_container(
+            &pod,
+            "app-id",
+            &[direct, json!({"container_name": "other-name"})],
+            false,
+            name,
+        );
+        assert_eq!(conflict["container_name"], Value::Null);
+    }
+
+    #[test]
     fn workload_priority_keeps_process_groups_above_pods_without_processes() {
         let group = |name, pod_uid: Option<&str>, has_container, has_unattributed| Workload {
             row: json!({ "id": name, "pod_uid": pod_uid }),
@@ -1053,18 +1203,54 @@ mod tests {
             unattributed: process.into_iter().map(|id| json!({"id": id})).collect(),
             inventory_has_runtime: has_runtime,
         };
-        let confirmed = resolve_pod(
+        let mut resolved = resolve_pod(
             "uid",
             vec![
                 observation("control", false, None),
                 observation("worker", false, Some("process-worker")),
             ],
         );
+        assert_eq!(resolved.len(), 1);
+        let confirmed = resolved.remove(0);
         assert_eq!(confirmed.row["node_id"], "worker");
         assert_eq!(confirmed.row["observation_ids"], json!(["control"]));
         assert_eq!(
             confirmed.unattributed,
             vec![json!({"id": "process-worker"})]
         );
+    }
+
+    #[test]
+    fn shared_pod_uid_preserves_children_per_node_when_runtime_evidence_conflicts() {
+        let observation = |node: &str, processes: Vec<Value>, unattributed: Vec<Value>| Workload {
+            row: json!({"id": node, "node_id": node, "pod_uid": "uid"}),
+            containers: if processes.is_empty() {
+                BTreeMap::new()
+            } else {
+                BTreeMap::from([("same-container-id".to_owned(), processes)])
+            },
+            unattributed,
+            inventory_has_runtime: false,
+        };
+        let process_a = json!({"id": "process-a"});
+        let process_b = json!({"id": "process-b"});
+        let unattributed = json!({"id": "unattributed-b"});
+        let resolved = resolve_pod(
+            "uid",
+            vec![
+                observation("node-a", vec![process_a.clone()], Vec::new()),
+                observation("node-b", vec![process_b.clone()], vec![unattributed.clone()]),
+                observation("inventory-only", Vec::new(), Vec::new()),
+            ],
+        );
+        assert_eq!(resolved.len(), 2);
+        assert_eq!(resolved[0].row["node_id"], "node-a");
+        assert_eq!(resolved[0].containers["same-container-id"], [process_a]);
+        assert!(resolved[0].unattributed.is_empty());
+        assert_eq!(resolved[1].row["node_id"], "node-b");
+        assert_eq!(resolved[1].containers["same-container-id"], [process_b]);
+        assert_eq!(resolved[1].unattributed, [unattributed]);
+        assert_eq!(resolved[0].row["conflict_id"], json!(id("pod", "uid")));
+        assert_eq!(resolved[0].row["conflict_id"], resolved[1].row["conflict_id"]);
     }
 }

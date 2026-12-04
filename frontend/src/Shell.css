@@ -50,23 +50,17 @@
 .brand {
   display: flex;
   align-items: center;
+  justify-content: center;
   height: 44px;
-  margin: 17px 10px 0 19px;
-  gap: 8px;
-  font: 700 23px/28px var(--font-family);
-  white-space: nowrap;
+  margin: 17px 10px 0;
 }
 
-.brand img {
-  display: block;
+.brand-mark {
   flex: none;
-  margin-top: -2px;
-}
-
-.brand strong {
-  position: relative;
-  top: -1px;
-  font-weight: inherit;
+  width: 48px;
+  height: 44px;
+  background-color: currentColor;
+  mask: url('./assets/shell/1.svg') center / auto 108% no-repeat alpha;
 }
 
 .main-nav {
@@ -136,7 +130,6 @@
 }
 
 @media (max-width: 1024px) {
-  .brand { margin-left: 13px; }
   .main-nav { padding-inline: 10px; }
   .nav-item { gap: 8px; }
   .nav-item span { min-width: 0; white-space: normal; }
@@ -144,8 +137,7 @@
 }
 
 @media (max-width: 896px) {
-  .brand { justify-content: center; margin-inline: 0; }
-  .brand strong, .nav-item span { display: none; }
+  .nav-item span { display: none; }
   .nav-item { justify-content: center; padding-inline: 0; }
   .sidebar::after { inset-inline: 8px; }
 }
@@ -158,9 +150,9 @@
   :root { --sidebar: 0px }
   .sidebar { position: static; width: 100%; border-right: none; overflow-y: visible; }
   .sidebar::after { content: none; }
-  .brand { height: 50px; margin: 0; padding: 0 15px; justify-content: flex-start; gap: 7px; font-size: 19px; }
-  .brand img { width: 29px; height: 29px; margin: 0; }
-  .brand strong, .nav-item span { display: inline; }
+  .brand { height: 50px; margin: 0; }
+  .brand-mark { width: 29px; height: 29px; }
+  .nav-item span { display: inline; }
   .main-nav { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; gap: 4px; padding: 6px 8px; }
   .nav-item { flex: 1 0 auto; min-width: 49px; flex-direction: column; gap: 2px; padding: 4px; font-size: 10px; }
   .nav-item span { white-space: nowrap; }

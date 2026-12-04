@@ -1,18 +1,8 @@
-import type { CSSProperties } from 'react';
 import { PanelHead, Title } from './ui';
 import './Skeleton.css';
 
 function Line({ size = 'full' }: { size?: 'full' | 'wide' | 'medium' | 'short' }) {
   return <span className={'skeleton-line skeleton-' + size}/>;
-}
-
-function MetricSkeleton({ count }: { count: number }) {
-  const style = { '--count': count } as CSSProperties;
-  return <div className="metrics skeleton-metrics" style={style}>
-    {Array.from({ length: count }, (_, index) => <div className="metric" key={index}>
-      <Line size="short"/><span className="skeleton-value skeleton-line"/>
-    </div>)}
-  </div>;
 }
 
 function Rows({ count = 5 }: { count?: number }) {
@@ -34,25 +24,6 @@ function DetailPanel({ title }: { title: string }) {
       <Rows count={5}/><span className="skeleton-line skeleton-button"/>
     </div>
   </section>;
-}
-
-export function WorkloadSkeleton() {
-  return <div className="workload-screen live-screen skeleton-screen" role="status" aria-label="워크로드를 불러오는 중입니다" aria-busy="true">
-    <Title>Workload Relation</Title><MetricSkeleton count={3}/>
-    <div className="work-grid">
-      <section className="panel graph-panel skeleton-panel">
-        <PanelHead title="워크로드 탐색"/>
-        <div className="graph-scroll skeleton-work-graph">
-          {['POD', 'CONTAINER', 'PROCESS'].map((label, index) => <div key={label}>
-            <span className="skeleton-column-label">{label}</span>
-            {Array.from({ length: index === 0 ? 2 : 3 }, (_, row) =>
-              <div className="skeleton-work-node" key={row}><Line size="medium"/><Line size="short"/></div>)}
-          </div>)}
-        </div>
-      </section>
-      <DetailPanel title="프로세스 상세"/>
-    </div>
-  </div>;
 }
 
 export function CfgSkeleton() {
@@ -94,8 +65,8 @@ export function NetworkSkeleton() {
   </div>;
 }
 
-export function LoadingRows() {
-  return <div className="skeleton-screen" role="status" aria-label="목록을 불러오는 중입니다" aria-busy="true"><Rows/></div>;
+export function LoadingRows({ label = '목록을 불러오는 중입니다' }: { label?: string } = {}) {
+  return <div className="skeleton-screen" role="status" aria-label={label} aria-busy="true"><Rows/></div>;
 }
 
 export function InvestigationSkeleton() {

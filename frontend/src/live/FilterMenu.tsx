@@ -11,6 +11,7 @@ export default function FilterMenu({
   includeAll = true,
   disabled = false,
   align = 'right',
+  language = 'ko',
 }: {
   name: string;
   options: readonly { id: string; name: string; muted?: boolean }[];
@@ -21,11 +22,13 @@ export default function FilterMenu({
   includeAll?: boolean;
   disabled?: boolean;
   align?: 'left' | 'right';
+  language?: 'en' | 'ko';
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   const activeOption = options.find(option => option.id === selected);
   const label = activeOption?.name ?? allLabel;
+  const english = language === 'en';
 
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
@@ -58,20 +61,20 @@ export default function FilterMenu({
       <summary
         className="btn live-filter-trigger"
         ref={trigger}
-        aria-label={`${name} 선택, ${label}`}
+        aria-label={english ? `Select ${name.toLowerCase()}, ${label}` : `${name} 선택, ${label}`}
         aria-disabled={disabled || undefined}
         onClick={event => { if (disabled) event.preventDefault(); }}
       >
         <span title={label}>{label}</span><ChevronDown size={14} aria-hidden="true"/>
       </summary>
       {!disabled && (
-        <div className="live-filter-options" role="group" aria-label={name + ' 필터'} tabIndex={-1}>
+        <div className="live-filter-options" role="group" aria-label={name + (english ? ' filter' : ' 필터')} tabIndex={-1}>
           {list.map((option, index) => {
             const active = option.id === (activeOption?.id ?? (includeAll ? '' : undefined));
             const mutedStart = option.muted && !list[index - 1]?.muted;
             return <button type="button" key={option.id}
               className={[option.muted && 'muted-option', mutedStart && 'muted-start'].filter(Boolean).join(' ') || undefined}
-              aria-label={option.muted ? option.name + ', 저장된 CFG 없음' : undefined}
+              aria-label={option.muted ? option.name + (english ? ', no saved CFG' : ', 저장된 CFG 없음') : undefined}
               aria-pressed={active} onClick={() => {
               close();
               if (!active) onChange(option.id);
@@ -79,7 +82,7 @@ export default function FilterMenu({
               <span>{option.name}</span>{active && <Check size={15} aria-hidden="true"/>}
             </button>;
           })}
-          {!list.length && <p className="live-filter-empty">선택할 항목이 없습니다.</p>}
+          {!list.length && <p className="live-filter-empty">{english ? 'No options available.' : '선택할 항목이 없습니다.'}</p>}
         </div>
       )}
     </details>

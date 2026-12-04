@@ -6,7 +6,7 @@ import { LoadingRows } from './Skeleton';
 import FilterMenu from './FilterMenu';
 import V13PodDiff from './V13PodDiff';
 import type { RouteParams, UrlParams } from './routeTypes';
-import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceTab, field, isTcp, isUnix, matchesPeer, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
+import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceTab, field, isTcp, isUnix, matchesPeer, networkFilters, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
 
 type Page = { total: number; items: Row[] };
 
@@ -39,14 +39,14 @@ function SocketOwners({ row, preview = false }: { row: Row; preview?: boolean })
   </span>;
   return <ul className="network-socket-owners">{owners.map((owner, index) => <li key={index}>{owner}</li>)}</ul>;
 }
-type Props = { params: UrlParams; sockets: readonly Row[]; unmatched: Row[]; addresses: ReadonlySet<string>; internal: InternalSocketEvidence; connectionRows: readonly Row[]; caseId: string; nodes: {node_id: string; node_name: string}[] };
+type Props = { params: UrlParams; sockets: readonly Row[]; unmatched: Row[]; addresses: ReadonlySet<string>; internal: InternalSocketEvidence; connectionRows: readonly Row[]; caseId: string; nodes: {node_id: string; node_name: string}[]; scopeLabel?: string; emptySocketsLabel?: string; diffPodName?: string };
 const size = 8;
 const socketGroups = [['socket', 'TCP 소켓'], ['timewait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']];
 const unixGroups = [['sockets', 'Unix 소켓'], ['calls', '복원된 호출'], ['runtime', '런타임 CRI 기록']];
 const sessionGroups = [['http', 'HTTP'], ['tls', 'TLS'], ['all', '전체 세션']];
 const diffGroups = [['diff', 'Pod 차이'], ['relations', 'Pod 통신 관계']];
 const emptyRows: Row[] = [];
-const clearEvidenceScope = { pid: null, process_id: null, pod: null, pod_uid: null, peerIp: null, peerPort: null, queue_socket: null };
+const clearEvidenceScope = { pid: null, process_id: null, pod: null, pod_uid: null, workload_pod: null, peerIp: null, peerPort: null, queue_socket: null };
 const percentFormat = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 1 });
 
 function sessionProtocolTotals(rows: Row[]) {
@@ -142,9 +142,10 @@ function Details({ row, table, tab, scope, sockets, params }: {
   </div>;
 }
 
-export default function V13NetworkEvidence({ params, sockets, unmatched, addresses, internal, connectionRows, caseId, nodes }: Props) {
+export default function V13NetworkEvidence({ params, sockets, unmatched, addresses, internal, connectionRows, caseId, nodes, scopeLabel, emptySocketsLabel, diffPodName }: Props) {
   const tab = evidenceTab(params);
-  const scope = { node: params.node, pod: params.pod || params.pod_uid, pid: params.pid };
+  const queryScope = networkFilters(params);
+  const scope = { ...queryScope, workload_pod: params.workload_pod };
   const group = params.group || (tab === 'sessions' ? 'http' : tab === 'unix' ? 'sockets' : 'diff');
   const kind = params.kind || 'socket';
   const socketFilter = params.scope || (kind === 'external' ? 'external_candidate' : undefined);
@@ -173,7 +174,7 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
   if (isCalls) query.kind = group === 'runtime' ? 'go_cri_object' : 'control_socket_call';
   if (tab === 'diff' && !isRelations && params.stem) query.name = params.stem;
   const paged = useNetworkRead<Page>(collection ? apiUrl(collection, query) : undefined);
-  const sessions = useCollection<Row>(tab === 'sessions' ? apiUrl('sessions',{...scope,kind:params.source,value:params.search}) : undefined);
+  const sessions = useCollection<Row>(tab === 'sessions' ? apiUrl('sessions',{...queryScope,kind:params.source,value:params.search}) : undefined);
   const protocolTotals = useMemo(() => sessions?.items && sessionProtocolTotals(sessions.items), [sessions]);
   const arp = useCollection<Row>(tab === 'arp' && nodeEvidenceInScope ? apiUrl('neighbors', {node: scope.node}) : undefined);
   const needsFilteredConntrack = nodeEvidenceInScope && isCtx && Boolean(params.ip || params.port);
@@ -265,10 +266,10 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
     {params.scope && <a className="btn" href={edit({scope:null, queue_socket:null})}>통신 범위 해제</a>}
     {params.socket_group && <a className="btn" href={edit({socket_group:null, queue_socket:null})}>소켓 유형 해제</a>}
     {scope.pod && <a className="btn" href={edit({pod:null, pod_uid:null, queue_socket:null})}>Pod 필터 해제</a>}
-    {scope.pid && <a className="btn" href={edit({pid:null, process_id:null, queue_socket:null})}>프로세스 필터 해제</a>}
+    {scope.pid && <a className="btn" href={edit({pid:null, process_id:null, workload_pod:null, queue_socket:null})}>프로세스 필터 해제</a>}
   </>;
   return <div className="network-screen live-screen">
-    <Title end={<nav className="tabs network-tabs" aria-label="네트워크 탭">
+    <Title sub={tab === 'diff' ? undefined : scopeLabel} end={<nav className="tabs network-tabs" aria-label="네트워크 탭">
       <a href={href('network', scope)}>통계</a>
       {([['overview', 'Overview'], ...evidenceSections.map(([id, label]) => [id, label])]).map(([id, label]) =>
         <a key={id} className={id === tab ? 'active' : undefined} aria-current={id === tab ? 'page' : undefined} href={navLink(id)}>{label}</a>)}
@@ -279,7 +280,7 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
         {neighbors?.error && <p className="v13-error" role="alert">{neighbors.error}</p>}
         <NetworkEvidenceOverview source={caseId} stateSource="analysis.db" nodes={nodes.filter(n => !scope.node || n.node_id === scope.node).map(n => n.node_name || n.node_id).join(' / ')}
           tcpCount={stats.length} tcpStates={states} sectionLink={navLink} indicatorsLink={href('indicators')}/>
-      </> : tab === 'diff' && !isRelations ? <V13PodDiff params={params} caseId={caseId}/> : <>
+      </> : tab === 'diff' && !isRelations ? <V13PodDiff params={params} caseId={caseId} podName={diffPodName}/> : <>
         {tab === 'arp' && <Metrics items={[[ 'ARP / NDP', arp?.items?.length ?? '—'], ...arpBars.map(([label,count]) => [label, arp?.items ? count : '—'] as const)]}/>}
         {tab === 'sessions' && <Metrics items={[[ '전체 조회 기록',sessions?.items?.length ?? '—' ],
           ['HTTP 계열', protocolTotals?.http ?? '—'], ['TLS', protocolTotals?.tls ?? '—'], ['wire_payload', protocolTotals?.wire ?? '—']]}/>}
@@ -296,7 +297,7 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
         <div className={'network-evidence-grid' + (tab === 'arp' || tab === 'sessions' ? ' network-evidence-distribution' : '')}>
           <section className="panel"><PanelHead title={title}
             sub={peer ? '상대 주소 / ' + endpoint(peer, params.peerPort) : tab === 'arp' || isCtx ? '노드 단위 커널 기록' : caseId}
-            end={<div className="live-actions">{filters}{sockTable && !isRef && !needsNodeScope && <a className="btn" href={href(isCtx?'conntrack':'sockets',{...scope,ip:peer || params.ip,port:params.peerPort || params.port})}>기록 검색</a>}</div>}/>
+            end={<div className="live-actions">{filters}{sockTable && !isRef && !needsNodeScope && <a className="btn" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>기록 검색</a>}</div>}/>
             <div className="network-records">
               {!!options.length && <nav className="network-categories" aria-label={sockTable ? '소켓 유형' : '기록 유형'}>{options.map(([id, name]) =>
                 <a className="btn" key={id} aria-current={(externalCt ? 'external' : sockTable ? kind : group) === id ? 'page' : undefined}
@@ -313,7 +314,9 @@ export default function V13NetworkEvidence({ params, sockets, unmatched, address
               {needsNodeScope ? <div className="network-scope-empty">
                 <Empty>{isCtx ? 'Conntrack' : 'ARP / NDP'} 기록은 노드 단위로 조회합니다.</Empty>
                 <a className="btn" href={edit(clearEvidenceScope)}>노드 범위로 보기</a>
-              </div> : loading ? <LoadingRows/> : error ? <p className="v13-error" role="alert">{error}</p> : !rows.length ? <Empty>이 조건에 저장된 기록이 없습니다.</Empty> :
+              </div> : loading ? <LoadingRows/> : error ? <p className="v13-error" role="alert">{error}</p> : !rows.length ? <Empty>
+                {(sockTable && !isRef && !isCtx && emptySocketsLabel) || '이 조건에 저장된 기록이 없습니다.'}
+              </Empty> :
                 <div ref={tableWrap} className={scrollRecords ? 'table-wrap network-scroll-list' : 'table-wrap'}
                   role="region" aria-label="저장된 통신 기록" tabIndex={0}>
                   <table className={'network-record-table' + tableLayout}>

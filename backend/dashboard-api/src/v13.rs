@@ -1,5 +1,5 @@
 use crate::{config::Config, routes::ApiError};
-use rrudrok_storage_v13::{AnalysisReader, QueryFilter};
+use rrudrok_storage_v13::{reader::Page, AnalysisReader, QueryFilter};
 use serde::Deserialize;
 use serde_json::{json, to_value, Value};
 
@@ -8,6 +8,8 @@ use serde_json::{json, to_value, Value};
 pub struct Query {
     pub node: Option<String>,
     pub pod: Option<String>,
+    pub container_id: Option<String>,
+    pub workload_scope: bool,
     pub pid: Option<i64>,
     pub target_id: Option<String>,
     pub limit: Option<usize>,
@@ -39,6 +41,7 @@ impl Query {
             || [
                 &self.node,
                 &self.pod,
+                &self.container_id,
                 &self.target_id,
                 &self.namespace,
                 &self.state,
@@ -105,15 +108,39 @@ pub fn read(
         ("pods", None) => {
             to_value(reader.pods(&filter, query.namespace.as_deref(), query.state.as_deref())?)?
         }
-        ("processes", None) => to_value(reader.processes(
-            &filter,
-            query.lifecycle.as_deref(),
-            None,
-            query.comm.as_deref(),
-            query.runtime.as_deref(),
-            false,
-            false,
-        )?)?,
+        ("processes", None) => {
+            let mut process_filter = filter.clone();
+            if query.workload_scope {
+                if query.node.is_none() {
+                    return Err(ApiError::Invalid);
+                }
+                // Apply exact workload membership before paginating the matching rows.
+                process_filter.limit = Some(0);
+                process_filter.offset = 0;
+            }
+            let page = reader.processes(
+                &process_filter,
+                query.lifecycle.as_deref(),
+                None,
+                query.comm.as_deref(),
+                query.runtime.as_deref(),
+                false,
+                false,
+            )?;
+            if query.workload_scope {
+                let mut items = page.items;
+                items.retain(|p| {
+                    p.pod_uid.as_deref().filter(|uid| !uid.is_empty()) == query.pod.as_deref()
+                        && p.container_id == query.container_id
+                });
+                let total = items.len() as i64;
+                let limit = query.limit.unwrap_or(50);
+                let items = items.into_iter().skip(query.offset).take(limit).collect();
+                to_value(Page::new(items, total, query.offset, limit))?
+            } else {
+                to_value(page)?
+            }
+        }
         ("sockets", None) => to_value(reader.sockets(
             &filter,
             query.protocol.as_deref(),

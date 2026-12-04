@@ -4,6 +4,8 @@ import Sidebar from './Sidebar';
 import { LoadingRows } from './Skeleton';
 import { useCollection } from './useCollection';
 import LiveScreen from './live/LiveScreen';
+import { shortContainerId, useApi } from './live/api';
+import type { CaseSummary } from './live/contracts';
 import './V13Dashboard.css';
 
 type Row = Record<string, unknown>;
@@ -31,15 +33,15 @@ type Section = {
 };
 
 const sections: Section[] = [
-  { id: 'pods', title: 'Workload Relation', searchKey: 'pod', searchHint: 'Pod 이름 또는 UID', fields: [
+  { id: 'pods', title: 'Workload Relation', searchKey: 'pod', searchHint: 'Pod name or UID', fields: [
     { key: 'pod_name', title: 'Pod' }, { key: 'pod_namespace', title: 'Namespace' },
-    { key: 'node_id', title: 'Node' }, { key: 'state', title: '상태' },
-    { key: 'live_proc_count', title: '프로세스' }, { key: 'activity_count', title: '활동' },
+    { key: 'node_id', title: 'Node' }, { key: 'state', title: 'Status' },
+    { key: 'live_proc_count', title: 'Processes' }, { key: 'activity_count', title: 'Activities' },
   ] },
-  { id: 'processes', title: 'Processes', searchKey: 'comm', searchHint: '프로세스 이름', fields: [
-    { key: 'comm', title: '프로세스' }, { key: 'host_pid', title: 'PID' },
-    { key: 'pod_name', title: 'Pod' }, { key: 'lifecycle', title: '생명주기' },
-    { key: 'exe_path', title: '실행 경로' },
+  { id: 'processes', title: 'Processes', searchKey: 'comm', searchHint: 'Process name', fields: [
+    { key: 'comm', title: 'Process' }, { key: 'host_pid', title: 'PID' },
+    { key: 'pod_name', title: 'Pod' }, { key: 'lifecycle', title: 'Lifecycle' },
+    { key: 'exe_path', title: 'Executable Path' },
   ] },
   { id: 'code', title: 'CFG', searchKey: 'name', searchHint: '함수 이름', fields: [
     { key: 'name', title: '함수' }, { key: 'module_path', title: '모듈' },
@@ -86,11 +88,11 @@ async function load<T>(url: string, signal?: AbortSignal): Promise<Envelope<T>> 
   return body;
 }
 
-function cell(value: unknown): string {
+function cell(value: unknown, english = false): string {
   if (value == null || value === '') return '—';
-  if (typeof value === 'boolean') return value ? '예' : '아니요';
-  if (Array.isArray(value)) return `${value.length}개`;
-  if (typeof value === 'object') return '상세 보기';
+  if (typeof value === 'boolean') return english ? (value ? 'Yes' : 'No') : (value ? '예' : '아니요');
+  if (Array.isArray(value)) return english ? String(value.length) : `${value.length}개`;
+  if (typeof value === 'object') return english ? 'View details' : '상세 보기';
   return String(value);
 }
 
@@ -104,7 +106,7 @@ function rowKey(row: Row, section: string): string {
   return `${cell(row.node_id)}:${cell(row.target_id)}:${cell(row[key])}`;
 }
 
-function Detail({ section, row }: { section: string; row: Row | undefined }) {
+function Detail({ section, row, english }: { section: string; row: Row | undefined; english: boolean }) {
   const [detail, setDetail] = useState<Row | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -118,14 +120,16 @@ function Detail({ section, row }: { section: string; row: Row | undefined }) {
       .catch(cause => { if (!controller.signal.aborted) setError(String(cause)); });
     return () => controller.abort();
   }, [section, row]);
-  if (!row) return <div className="v13-empty">행을 선택하면 저장된 증거와 필드를 볼 수 있습니다.</div>;
-  const title = row.pod_name ?? row.comm ?? row.name ?? row.indicator_value ?? row.subject_label ?? row.orig_src_ip ?? row.src_ip;
-  return <div className="network-detail v13-detail-body" tabIndex={0} aria-label="선택한 기록 상세">
+  if (!row) return <div className="v13-empty">{english ? 'Select a row to view its details.' : '행을 선택하면 저장된 증거와 필드를 볼 수 있습니다.'}</div>;
+  const title = section === 'processes'
+    ? [row.comm, row.host_pid == null ? null : 'PID ' + cell(row.host_pid)].filter(Boolean).join(' / ')
+    : row.pod_name ?? row.comm ?? row.name ?? row.indicator_value ?? row.subject_label ?? row.orig_src_ip ?? row.src_ip;
+  return <div className="network-detail v13-detail-body" tabIndex={0} aria-label={english ? 'Selected record details' : '선택한 기록 상세'}>
     {title != null && <h3 className="v13-detail-title">{cell(title)}</h3>}
     <dl className="facts">
       {Object.entries(row).map(([key, value]) => <div key={key}>
         <dt>{key}</dt><dd>{typeof value === 'object' && value !== null ?
-          <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : cell(value)}</dd>
+          <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : cell(value, english)}</dd>
       </div>)}
     </dl>
     {section === 'code' && <section className="v13-code-detail">
@@ -148,13 +152,20 @@ export default function V13Dashboard() {
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };
   const collection = aliases[page] || page;
   const section = sections.find(item => item.id === collection) || sections[0];
+  const podRecords = section.id === 'pods';
+  const workloadRecords = podRecords || section.id === 'processes';
+  const containerScoped = section.id === 'processes' && params.workload_scope === 'true';
+  const containerId = containerScoped ? params.container_id : undefined;
+  const initialSearch = (podRecords ? params.pod : params.ip) || '';
   const live = workload || ['cfg','network','provenance','activities','indicators','evidence'].includes(page);
+  const english = (workload && !params.evidence) || (!live && workloadRecords);
+  const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
   const pageSize = defaultPageSize;
   const activeNav = navigation.find(item => item.sections.includes(section.id)) || navigation[0];
   const sectionTabs = activeNav.sections.map(id => sections.find(item => item.id === id)!);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [caseId, setCaseId] = useState('분석 결과');
+  const [caseId, setCaseId] = useState('');
   const [summaryError, setSummaryError] = useState('');
   const [node, setNode] = useState('');
   const [pod, setPod] = useState('');
@@ -164,6 +175,8 @@ export default function V13Dashboard() {
   const [loadedPage, setLoadedPage] = useState<{ key: string; data: Page } | null>(null);
   const [rowsError, setRowsError] = useState('');
   const [selectedKey, setSelectedKey] = useState('');
+  const requestNode = containerScoped ? params.node : node;
+  const requestPod = containerScoped ? params.pod : pod;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,8 +187,8 @@ export default function V13Dashboard() {
   }, []);
 
   useEffect(() => {
-    setNode(params.node || ''); setPod(params.pod || ''); setDraft(params.ip || ''); setSearch(params.ip || ''); setPageNumber(1); setSelectedKey(''); setLoadedPage(null);
-  }, [section.id, params.node, params.pod, params.ip, workload]);
+    setNode(params.node || ''); setPod(params.pod || ''); setDraft(initialSearch); setSearch(initialSearch); setPageNumber(1); setSelectedKey(''); setLoadedPage(null);
+  }, [section.id, params.node, params.pod, initialSearch, workload, containerScoped, containerId]);
 
   const { pid: routePid, target_id: routeTarget, port: routePort } = params;
   const query = useMemo(() => {
@@ -184,14 +197,16 @@ export default function V13Dashboard() {
       params.set('limit', String(pageSize));
       params.set('offset', String((pageNumber - 1) * pageSize));
     }
-    if (node) params.set('node', node);
-    if (pod && section.id !== 'conntrack') params.set('pod', pod);
+    if (requestNode) params.set('node', requestNode);
+    if (requestPod && !podRecords && section.id !== 'conntrack') params.set('pod', requestPod);
+    if (containerScoped) params.set('workload_scope', 'true');
+    if (containerId) params.set('container_id', containerId);
     if (routePort && networkRecords) params.set('port', routePort);
     if (routePid && section.id === 'sockets') params.set('pid', routePid);
     if (routeTarget && section.id === 'code') params.set('target_id', routeTarget);
     if (search) params.set(section.searchKey, search);
     return params.toString();
-  }, [node, pod, pageNumber, pageSize, search, section.id, section.searchKey, routePid, routeTarget, routePort, networkRecords]);
+  }, [requestNode, requestPod, pageNumber, pageSize, search, section.id, section.searchKey, routePid, routeTarget, routePort, networkRecords, podRecords, containerScoped, containerId]);
   const requestKey = section.id + '?' + query;
   const rows = loadedPage?.key === requestKey ? loadedPage.data : null;
   const networkRows = useCollection<Row>(!live && networkRecords ? `${apiRoot}/${requestKey}` : undefined);
@@ -205,17 +220,18 @@ export default function V13Dashboard() {
     if (networkRecords) return;
     const controller = new AbortController();
     load<Page>(`${apiRoot}/${section.id}?${query}`, controller.signal)
-      .then(result => { if (controller.signal.aborted) return; setLoadedPage({key: requestKey, data: result.data}); setSelectedKey(result.data.items[0] ? rowKey(result.data.items[0], section.id) : ''); })
+      .then(result => { if (!controller.signal.aborted) setLoadedPage({key: requestKey, data: result.data}); })
       .catch(cause => { if (!controller.signal.aborted) setRowsError(String(cause)); });
     return () => controller.abort();
   }, [section.id, query, live, page, networkRecords]);
 
-  const selected = items?.find(row => rowKey(row, section.id) === selectedKey) ?? (networkRecords ? items?.[0] : undefined);
+  const selected = items?.find(row => rowKey(row, section.id) === selectedKey) ?? items?.[0];
   const totals = summary?.counts;
   const metrics: Metric[] = [
-    ['노드', summary?.total_nodes], ['Pod', summary?.total_pods],
-    ['프로세스', summary?.total_processes], ['코드 함수', totals?.code_units],
-    ['소켓', totals?.sockets], ['지표', totals?.indicators], ['활동', summary?.total_activities],
+    ['노드', summary?.total_nodes],
+    ['Pod', workloadRecords ? workloadSummary?.counts.pods : summary?.total_pods],
+    [english ? 'Processes' : '프로세스', summary?.total_processes], [english ? 'Functions' : '코드 함수', totals?.code_units],
+    ['소켓', totals?.sockets], ['지표', totals?.indicators], [english ? 'Activities' : '활동', summary?.total_activities],
   ];
   const metricOrder: Record<string, number[]> = {
     pods: [1, 2, 6], processes: [2, 1, 3], code: [3, 2, 1],
@@ -223,49 +239,70 @@ export default function V13Dashboard() {
     indicators: [5, 1, 2, 6], activities: [6, 2, 1],
   };
   const visibleMetrics: Metric[] = metricOrder[section.id].map(index => [metrics[index][0], metrics[index][1] ?? '—']);
-  const detailHeading = section.id === 'pods' ? 'Pod 상세' : section.id === 'processes' ? '프로세스 상세'
+  const detailHeading = section.id === 'pods' ? 'Pod Details' : section.id === 'processes' ? 'Process Details'
     : section.id === 'code' ? '함수 상세' : section.id === 'indicators' ? '선택한 지표' : `${section.title} 상세`;
-  const tabs = sectionTabs.length > 1 && <nav className="tabs network-tabs" aria-label={activeNav.title + ' 화면'}>
+  // An automatically previewed first row must not change an unfiltered list's scope.
+  const selectedPod = podRecords && (selectedKey || (search && recordTotal === 1)) ? selected : undefined;
+  const processesScope = {
+    node: requestNode || (typeof selectedPod?.node_id === 'string' ? selectedPod.node_id : undefined),
+    pod: typeof selectedPod?.pod_uid === 'string' ? selectedPod.pod_uid : search,
+  };
+  const tabs = sectionTabs.length > 1 && <nav className="tabs network-tabs" aria-label={activeNav.title + (english ? ' views' : ' 화면')}>
     {networkRecords && <a href={href('network', {view:'evidence', tab:'overview',node:params.node,pod:params.pod,pid:params.pid})}>Evidence</a>}
-    {sectionTabs.map(item => <a key={item.id} href={href(item.id, { node: params.node, pod: params.pod, view: item.id === 'pods' ? 'records' : undefined })}
+    {sectionTabs.map(item => <a key={item.id} href={workloadRecords && section.id === item.id ? href(page, params) :
+      href(item.id, item.id === 'processes' ? processesScope : item.id === 'pods'
+        ? { node: requestNode, pod: requestPod, view: 'records' } : { node: params.node, pod: params.pod })}
       className={section.id === item.id ? 'active' : undefined} aria-current={section.id === item.id ? 'page' : undefined}>
       {item.id === 'pods' ? 'Pods' : item.id === 'sockets' ? 'Sockets' : item.title}
     </a>)}
   </nav>;
-  return <div className={`app v13-app v13-${section.id}`}>
-    <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>본문으로 이동</a>
-    <Sidebar current={page === 'evidence' ? 'evidence' : activeNav.screen} showEvidence/>
+  return <div className={`app v13-app v13-${section.id}`} lang={english ? 'en' : undefined}>
+    <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>{english ? 'Skip to main content' : '본문으로 이동'}</a>
+    <Sidebar current={page === 'evidence' ? 'evidence' : activeNav.screen} showEvidence
+      language={english ? 'en' : 'ko'}/>
     <div className="workspace">
       <header className="topbar"><span>Dashboard</span>
-        <details className="case-info"><summary className="case-id"><span aria-hidden="true">/  </span>{caseId}</summary>
-          <div>{summary ? <><b>{summary.run_id}</b><span>스키마 {summary.schema_version}</span>
-            <span>분석 상태 {summary.overall_status} / 뷰 {summary.view_state}</span></> : '분석 결과를 불러오는 중입니다.'}</div>
+        <details className="case-info"><summary className="case-id"><span aria-hidden="true">/  </span>{caseId || (english ? 'Analysis Results' : '분석 결과')}</summary>
+          <div>{summary ? <><b>{summary.run_id}</b><span>{english ? 'Schema' : '스키마'} {summary.schema_version}</span>
+            <span>{english ? 'Analysis status' : '분석 상태'} {summary.overall_status} / {english ? 'View' : '뷰'} {summary.view_state}</span></>
+            : english ? 'Loading analysis results.' : '분석 결과를 불러오는 중입니다.'}</div>
         </details>
       </header>
       <main id="main" tabIndex={-1}>
         {live ? <LiveScreen page={workload ? 'workload' : page} params={params}/> : <div className="network-screen live-screen">
         <Title end={tabs}>{section.title}</Title>
         <div className="network-body">
-        {summaryError && <div className="v13-error" role="alert">분석 결과를 열 수 없습니다. {summaryError}</div>}
+        {summaryError && <div className="v13-error" role="alert">{english ? 'Could not open the analysis results.' : '분석 결과를 열 수 없습니다.'} {summaryError}</div>}
         <Metrics items={visibleMetrics}/>
 
         <div className="network-evidence-grid">
           <section className="panel v13-list">
-            <header className="panel-head"><div><h2>{({ activities: '활동 그래프', indicators: '관측 지표', sockets: 'Sockets', conntrack: 'Conntrack', code: '함수 탐색' } as Record<string, string>)[section.id] || section.title + ' 목록'}</h2></div><small>{recordTotal != null ? recordTotal + '개' : ''}</small></header>
+            <header className="panel-head">
+              <div><h2>{({ pods: 'Pod Observations', processes: 'Process List', activities: '활동 그래프', indicators: '관측 지표', sockets: 'Sockets', conntrack: 'Conntrack', code: '함수 탐색' } as Record<string, string>)[section.id] || section.title + ' 목록'}</h2></div>
+              <small>{recordTotal != null && (podRecords ? `${recordTotal} node ${recordTotal === 1 ? 'observation' : 'observations'}`
+                : english ? `${recordTotal} ${recordTotal === 1 ? 'record' : 'records'}` : recordTotal + '개')}</small>
+            </header>
             <div id="record-filters" className="filters v13-toolbar">
-          <label>노드 <select value={node} onChange={event => { setNode(event.target.value); setPageNumber(1); }}>
-            <option value="">전체 노드</option>{summary?.nodes.map(item => <option key={item.node_id} value={item.node_id}>{item.node_name || item.node_id}</option>)}
+          <label>{english ? 'Node' : '노드'} <select value={requestNode || ''} disabled={containerScoped} onChange={event => { setNode(event.target.value); setPageNumber(1); }}>
+            <option value="">{english ? 'All Nodes' : '전체 노드'}</option>{summary?.nodes.map(item => <option key={item.node_id} value={item.node_id}>{item.node_name || item.node_id}</option>)}
           </select></label>
-          {section.id !== 'conntrack' && <label>Pod <input value={pod} onChange={event => { setPod(event.target.value); setPageNumber(1); }} placeholder="이름 또는 UID"/></label>}
+          {!podRecords && section.id !== 'conntrack' && !containerScoped && <label>Pod <input value={pod} onChange={event => { setPod(event.target.value); setPageNumber(1); }} placeholder={english ? 'Name or UID' : '이름 또는 UID'}/></label>}
+          {containerScoped && <>
+            <span title={containerId}>{containerId ? 'Container ID ' + shortContainerId(containerId) : 'Unknown container'}</span>
+            <a className="btn" href={href('processes',{node:params.node,pod:params.pod})}>Clear Container Filter</a>
+          </>}
           <form onSubmit={event => { event.preventDefault(); setSearch(draft.trim()); setPageNumber(1); }}>
-            <input aria-label="검색" value={draft} onChange={event => setDraft(event.target.value)} placeholder={section.searchHint}/>
-            <button className="btn primary" type="submit">검색</button>
-            {search && <button className="btn" type="button" onClick={() => { setDraft(params.ip || ''); setSearch(params.ip || ''); setPageNumber(1); }}>초기화</button>}
+            <input aria-label={english ? 'Search' : '검색'} value={draft} onChange={event => setDraft(event.target.value)} placeholder={section.searchHint}/>
+            <button className="btn primary" type="submit">{english ? 'Search' : '검색'}</button>
+            {search && <button className="btn" type="button" onClick={() => {
+              const reset = podRecords ? '' : initialSearch;
+              setDraft(reset); setSearch(reset); setPageNumber(1);
+            }}>{english ? 'Reset' : '초기화'}</button>}
           </form>
             </div>
-            {recordsError ? <div className="v13-error" role="alert">목록을 읽지 못했습니다. {recordsError}</div> : !items ?
-              <LoadingRows/> : items.length === 0 ?
-              <div className="v13-empty">이 조건에 맞는 기록이 없습니다.</div> :
+            {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : !items ?
+              <LoadingRows label={english ? 'Loading records' : undefined}/> : items.length === 0 ?
+              <div className="v13-empty">{english ? 'No matching records.' : '이 조건에 맞는 기록이 없습니다.'}</div> :
               <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords ? 0 : undefined}
                 role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? '저장된 통신 기록' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>
                 <tbody>{items.map((row, index) => <tr key={`${rowKey(row, section.id)}:${index}`}
@@ -273,12 +310,12 @@ export default function V13Dashboard() {
                   tabIndex={0} onKeyDown={event => {
                     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedKey(rowKey(row, section.id)); }
                   }} onClick={() => setSelectedKey(rowKey(row, section.id))}>
-                  {section.fields.map(field => <td key={field.key} title={cell(row[field.key])}>{cell(row[field.key])}</td>)}
+                  {section.fields.map(field => <td key={field.key} title={cell(row[field.key], english)}>{cell(row[field.key], english)}</td>)}
                 </tr>)}</tbody></table></div></div>}
             {!networkRecords && rows && <Pager dragSelector=".table-wrap, .panel-head" page={pageNumber} size={pageSize} total={rows.total} onChange={setPageNumber}/>}
           </section>
           <section className="panel v13-detail"><header className="panel-head"><h2>{detailHeading}</h2></header>
-            <Detail section={section.id} row={selected}/></section>
+            <Detail section={section.id} row={selected} english={english}/></section>
         </div>
         </div></div>}
       </main>
