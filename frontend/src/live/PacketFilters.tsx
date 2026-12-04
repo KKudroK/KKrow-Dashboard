@@ -5,7 +5,7 @@ import { FieldProofs, MemoryLocations, MemoryRecords, observation } from './Memo
 import type { CaseSummary, FilterEvidence, MemoryPage, RouteParams, UrlParams } from './contracts';
 
 function owner(row: FilterEvidence) {
-  return row.host_pid == null ? '소유자 미확인' : [row.comm, 'PID ' + row.host_pid, row.fd != null && 'FD ' + row.fd].filter(Boolean).join(' · ');
+  return row.host_pid == null ? 'Unknown owner' : [row.comm, 'PID ' + row.host_pid, row.fd != null && 'FD ' + row.fd].filter(Boolean).join(' / ');
 }
 
 function filterKey(row: FilterEvidence) {
@@ -16,20 +16,20 @@ export default function PacketFilters({ query, params, link, activeCase, control
   query: ApiQuery<MemoryPage<FilterEvidence>>; params: UrlParams; activeCase: CaseSummary;
   link: (change: RouteParams) => string; controls: ReactNode; page: number;
 }) {
-  return <MemoryRecords<FilterEvidence> title="패킷 필터 연결" detailTitle="소켓 필터 상세"
+  return <MemoryRecords<FilterEvidence> english title="Packet filter attachments" detailTitle="Socket filter details"
     query={query} activeCase={activeCase} controls={controls} page={page}
     changePage={next => { location.hash = link({ page: next, filter_row: null }); }}
     identify={filterKey} selectedId={params.filter_row} select={row => link({ filter_row: filterKey(row) })}
     columns={[
-      { label: '소유 프로세스', cell: owner }, { label: '소켓 종류', cell: row => shown(row.family) },
-      { label: '명령어 수', cell: row => shown(row.program_length) }
-    ]} empty="필터가 연결된 소켓이 없습니다." render={row => <>
-      <div className="memory-detail-title"><h3>{row.family || '소켓'} <span>패킷 필터</span></h3><small>{row.node_name}</small></div>
+      { label: 'Owning process', cell: owner }, { label: 'Socket family', cell: row => shown(row.family) },
+      { label: 'Instruction count', cell: row => shown(row.program_length) }
+    ]} empty="No sockets have an attached filter." render={row => <>
+      <div className="memory-detail-title"><h3>{row.family || 'Socket'} <span>Packet filter</span></h3><small>{row.node_name}</small></div>
       <Facts items={[
-        ['소유 프로세스', row.process_id ? <a className="text-link" href={href('workload', { process_id: row.process_id })}>{owner(row)}</a> : owner(row)],
-        ['프로그램 명령어 수', shown(row.program_length)], ['관측 상태', observation(row.status)]
+        ['Owning process', row.process_id ? <a className="text-link" href={href('workload', { process_id: row.process_id })}>{owner(row)}</a> : owner(row)],
+        ['Program instruction count', shown(row.program_length)], ['Observation state', observation(row.status, true)]
       ]}/>
-      <MemoryLocations locations={[["소켓", row.socket_address], ["필터", row.filter_address], ["프로그램", row.program_address]]}/>
-      <FieldProofs fields={row.fields}/>
+      <MemoryLocations english locations={[["Sockets", row.socket_address], ["Filter", row.filter_address], ["Program", row.program_address]]}/>
+      <FieldProofs english fields={row.fields}/>
     </>}/>;
 }

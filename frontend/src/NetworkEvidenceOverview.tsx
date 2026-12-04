@@ -42,7 +42,7 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
   return <div className="network-evidence-grid network-evidence-home">
     <section className="panel">
       <PanelHead title="Evidence Explorer" sub={source}/>
-      <nav className="network-explorer" aria-label="근거 유형">
+      <nav className="network-explorer" aria-label="Evidence types">
         {evidenceSections.map(([id, , label, Icon]) => <a key={id} href={sectionLink(id)}>
           <Icon size={17} aria-hidden="true"/>{label}<ChevronRight size={15} aria-hidden="true"/>
         </a>)}
@@ -52,15 +52,15 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
     <section className="panel">
       <PanelHead title="TCP State Distribution" sub={stateSource}/>
       <div className="network-detail" tabIndex={0}>
-        <h3>TCP 상태</h3><p className="mono">{tcpCount ?? '—'} sockets</p>
+        <h3>TCP states</h3><p className="mono">{tcpCount ?? '—'} sockets</p>
         <div className="network-state-bars">
           {tcpStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)}/> :
-            <p className="muted">저장된 TCP 상태 집계를 확인할 수 없습니다.</p>}
+            <p className="muted">No TCP state counts are available.</p>}
         </div>
-        <Facts items={[[ '수집 노드', nodes || '—' ]]}/>
+        <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>
         <div className="network-detail-actions">
-          <a className="btn" href={indicatorsLink}>이 덤프의 지표 보기</a>
-          <a className="btn primary" href={sectionLink('sockets')}>소켓 레코드 열기</a>
+          <a className="btn" href={indicatorsLink}>View indicators for this dump</a>
+          <a className="btn primary" href={sectionLink('sockets')}>Open socket records</a>
         </div>
       </div>
     </section>

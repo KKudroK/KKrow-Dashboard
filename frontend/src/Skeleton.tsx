@@ -47,19 +47,19 @@ export function CfgSkeleton() {
 }
 
 export function NetworkSkeleton() {
-  return <div className="network-screen live-screen skeleton-screen" role="status" aria-label="네트워크를 불러오는 중입니다" aria-busy="true">
+  return <div className="network-screen live-screen skeleton-screen" role="status" aria-label="Loading Network" aria-busy="true">
     <Title>Network</Title>
     <div className="network-body">
 
         <section className="panel network-scope skeleton-panel skeleton-scope">
-          <h2>통신 범위</h2><Line size="medium"/>
+          <h2>Network scope</h2><Line size="medium"/>
           <div className="skeleton-scope-bar skeleton-line"/>
           <div className="skeleton-scope-cards">{Array.from({ length: 2 }, (_, index) =>
             <div key={index}><Line size="medium"/><Line size="short"/></div>)}</div>
         </section>
         <div className="network-evidence-grid network-overview-grid">
-          <ListPanel title="Pod별 통신 분포" count={6}/>
-          <ListPanel title="주요 통신 상대" count={5}/>
+          <ListPanel title="Network scope by pod" count={6}/>
+          <ListPanel title="Top peers" count={5}/>
         </div>
     </div>
   </div>;

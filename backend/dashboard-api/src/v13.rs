@@ -10,6 +10,7 @@ pub struct Query {
     pub pod: Option<String>,
     pub container_id: Option<String>,
     pub workload_scope: bool,
+    pub pod_endpoint_scope: bool,
     pub pid: Option<i64>,
     pub target_id: Option<String>,
     pub limit: Option<usize>,
@@ -100,7 +101,22 @@ pub fn read(
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
                 Err(e) => return Err(e.into()),
             };
-            json!({ "service_ips": scope.get("service_ips").and_then(Value::as_array).cloned().unwrap_or_default() })
+            let namespaces = reader.namespaces(
+                &QueryFilter {
+                    node: query.node.clone(),
+                    limit: Some(0),
+                    ..Default::default()
+                },
+                Some("net"),
+                true,
+                None,
+            )?;
+            json!({
+                "service_ips": scope.get("service_ips").and_then(Value::as_array).cloned().unwrap_or_default(),
+                "host_netns": namespaces.items.into_iter()
+                    .map(|ns| (ns.node_id, ns.ns_inum))
+                    .collect::<Vec<_>>(),
+            })
         }
         ("socket-references", None) => {
             to_value(reader.open_files(&filter, None, Some("socket"), None, false)?)?
@@ -184,7 +200,35 @@ pub fn read(
             None,
         )?)?,
         ("peer-relations", None) => {
-            to_value(reader.peer_relations(&filter, None, None, query.kind.as_deref(), false)?)?
+            if query.pod_endpoint_scope {
+                if query.pod.is_none() {
+                    return Err(ApiError::Invalid);
+                }
+                let all = QueryFilter {
+                    limit: Some(0),
+                    offset: 0,
+                    ..filter
+                };
+                let pods = reader.pods(&all, None, None)?.items;
+                let endpoints: std::collections::HashSet<_> = pods.iter()
+                    .map(|pod| (pod.node_id.as_str(), pod.pod_uid.as_str()))
+                    .collect();
+                let mut items = reader
+                    .peer_relations(&all, None, None, query.kind.as_deref(), false)?
+                    .items;
+                items.retain(|row| {
+                    row.src_pod_uid.as_deref()
+                        .is_some_and(|uid| endpoints.contains(&(row.src_node_id.as_str(), uid)))
+                        || row.dst_pod_uid.as_deref()
+                            .is_some_and(|uid| endpoints.contains(&(row.dst_node_id.as_str(), uid)))
+                });
+                let total = items.len() as i64;
+                let limit = query.limit.unwrap_or(50);
+                let items = items.into_iter().skip(query.offset).take(limit).collect();
+                to_value(Page::new(items, total, query.offset, limit))?
+            } else {
+                to_value(reader.peer_relations(&filter, None, None, query.kind.as_deref(), false)?)?
+            }
         }
         ("code", None) => to_value(reader.code_units(
             &filter,
