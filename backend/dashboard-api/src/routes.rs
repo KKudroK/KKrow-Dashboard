@@ -173,6 +173,7 @@ pub struct Filters {
     pub verb: Option<String>,
     pub temporal_state: Option<String>,
     pub provenance_scope: Option<String>,
+    pub entity_id: Option<String>,
     pub with_data_only: Option<bool>,
     pub memory_only: Option<bool>,
     pub search: Option<String>,
@@ -203,6 +204,7 @@ impl Filters {
                 &self.verb,
                 &self.temporal_state,
                 &self.provenance_scope,
+                &self.entity_id,
                 &self.search,
             ]
             .into_iter()

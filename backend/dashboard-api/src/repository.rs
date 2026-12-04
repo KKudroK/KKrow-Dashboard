@@ -33,6 +33,7 @@ pub struct SharedCatalogData {
     code_units_by_target: HashMap<(String, String), Vec<usize>>,
     sockets: Vec<SocketView>,
     activities: Vec<ActivityView>,
+    pub(crate) provenance_index: crate::provenance::GraphIndex,
     activity_ev_index: HashMap<i64, (usize, BTreeSet<String>)>,
 }
 
@@ -106,6 +107,7 @@ impl SharedCatalogData {
                 false,
             )?
             .items;
+        let provenance_index = crate::provenance::GraphIndex::load(reader.connection(), &activities)?;
         let mut activity_ev_index: HashMap<i64, (usize, BTreeSet<String>)> = HashMap::new();
         let mut stmt = reader
             .connection()
@@ -139,6 +141,7 @@ impl SharedCatalogData {
             code_units_by_target,
             sockets,
             activities,
+            provenance_index,
             activity_ev_index,
         })
     }

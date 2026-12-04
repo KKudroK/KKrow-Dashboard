@@ -241,6 +241,9 @@ export interface ProvenanceGraphEdge {
   node_name: string;
   dst_node_id: string | null;
   has_data: boolean;
+  recovered_bytes: number | null;
+  traffic_bytes: number | null;
+  file_position: number | null;
   data_bytes: number | null;
   data_preview: string | null;
   content_sha256: string | null;
@@ -282,6 +285,8 @@ export interface ProvenanceGraphResponse extends CaseRef {
     verbs: Record<string, number>;
     with_data_count: number;
     memory_only_count: number;
+    without_data_filter: number;
+    without_memory_filter: number;
     available_pods: ProvenancePodFacet[];
     available_processes: ProvenanceProcessFacet[];
   };
@@ -336,6 +341,9 @@ export interface ActivityDetailResponse extends CaseRef {
   order_ns: number | null;
   time_basis: string | null;
   has_data: boolean;
+  recovered_bytes: number | null;
+  traffic_bytes: number | null;
+  file_position: number | null;
   data_bytes: number | null;
   data_preview: string | null;
   content_sha256: string | null;
