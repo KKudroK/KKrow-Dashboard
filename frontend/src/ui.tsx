@@ -32,10 +32,10 @@ export function PanelHead({ title, sub, end }: { title: ReactNode; sub?: ReactNo
 export function Title({ children, sub, end }: { children: ReactNode; sub?: ReactNode; end?: ReactNode }) {
   return <div className="page-title"><div><h1>{children}</h1>{sub && <p>{sub}</p>}</div>{end}</div>;
 }
-export function Metrics({ items }: { items: readonly Metric[] }) {
+export function Metrics({ items, labelExtra }: { items: readonly Metric[]; labelExtra?: (label: string) => ReactNode }) {
   const style: CSSProperties & { '--count': number } = { '--count': items.length };
   return <div className="metrics" style={style}>{items.map(([label,value,color]) =>
-    <div className="metric" key={label}><span>{label}</span><strong className={color}>{value}</strong></div>)}</div>;
+    <div className="metric" key={label}><span>{label}{labelExtra?.(label)}</span><strong className={color}>{value}</strong></div>)}</div>;
 }
 export function Facts({ items }: { items: readonly Fact[] }) {
   return <dl className="facts">{items.map(([label, value, key = label]) => <div key={key}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;

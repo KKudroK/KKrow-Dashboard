@@ -4,6 +4,7 @@ import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, so
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
 import type { RouteParams, UrlParams } from './routeTypes';
 import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
+import NetworkQueueMetrics from './NetworkQueueMetrics';
 
 const tabs = [['evidence', 'Overview'] as const, ...evidenceSections.map(([id, label]) => [id, label] as const)];
 const categories = [['tcp', 'TCP sockets'], ['time-wait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', 'External candidate']] as const;
@@ -244,7 +245,8 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     const rows = items.slice((page - 1) * size, page * size);
     const selected = rows.find(row => row.id === params.selected) || rows[0];
     const model = buildModel(selected, page);
-    return <>{heading}<Metrics items={model.metrics}/>
+    const SummaryMetrics = tab === 'queues' ? NetworkQueueMetrics : Metrics;
+    return <>{heading}<SummaryMetrics items={model.metrics}/>
       <Records model={model} rows={rows} total={items.length} selected={selected} select={id => link({ selected: id, p: page })}
         page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind}
         provenance={legacy ? 'K-024 / sample records' : tab === 'unix' ? 'control-socket-lab / analysis-verified' : 'api-usage-lab / analysis-verified'}/>
