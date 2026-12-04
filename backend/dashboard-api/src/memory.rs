@@ -5,10 +5,14 @@ use crate::{
     repository::{self, all, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
-use rrudrok_storage_v13::{blob_to_hex, QueryFilter};
+use rrudrok_storage_v13::{
+    blob_to_hex,
+    reader::{SocketFilterView, SocketOwnerView, SocketView},
+    QueryFilter,
+};
 use rusqlite::params;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type ProcessScope = (Option<String>, Option<String>, Option<String>);
 
@@ -44,7 +48,11 @@ pub fn overview(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         .reader
         .open_files(&qf, pkey_filter.as_deref(), None, None, false)?
         .total;
-    let filters_count = c.reader.socket_filters(&qf)?.total;
+    let filters_count = if pkey_filter.is_none() && qf.pod.is_none() && f.fd.is_none() {
+        c.reader.socket_filters(&QueryFilter { limit: Some(1), ..qf.clone() })?.total
+    } else {
+        scoped_socket_filters(c, &qf, pkey_filter.as_deref(), f.fd)?.len() as i64
+    };
     let threads_count = c.reader.elf_threads(&qf, None)?.total;
     let stacks_count = c.reader.goroutines(&qf, None, None, None)?.total;
 
@@ -178,6 +186,57 @@ pub fn resources(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     }))
 }
 
+type ScopedSocketFilter<'a> = (SocketFilterView, Option<&'a SocketView>, Option<&'a SocketOwnerView>);
+
+fn scoped_socket_filters<'a>(
+    c: &'a Catalog,
+    query: &QueryFilter,
+    process_key: Option<&str>,
+    fd: Option<i64>,
+) -> anyhow::Result<Vec<ScopedSocketFilter<'a>>> {
+    let filters = c.reader.socket_filters(query)?.items;
+    if filters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sock_by_key: HashMap<_, _> = c
+        .sockets()?
+        .iter()
+        .map(|s| ((s.node_id.as_str(), s.sock_addr.as_str()), s))
+        .collect();
+    let pods = query
+        .pod
+        .as_ref()
+        .map(|_| c.reader.pods(query, None, None))
+        .transpose()?;
+    let pod_keys = pods.as_ref().map(|page| {
+        page.items
+            .iter()
+            .map(|pod| (pod.node_id.as_str(), pod.pod_uid.as_str()))
+            .collect::<HashSet<_>>()
+    });
+    let mut matches = Vec::new();
+    for sf in filters {
+        let sock = sock_by_key
+            .get(&(sf.node_id.as_str(), sf.sock_addr.as_str()))
+            .copied();
+        let owner = sock.and_then(|s| {
+            s.owners.iter().find(|owner| {
+                process_key.is_none_or(|key| owner.process_key == key)
+                    && pod_keys.as_ref().is_none_or(|pods| {
+                        owner.pod_uid.as_deref()
+                            .is_some_and(|uid| pods.contains(&(owner.node_id.as_str(), uid)))
+                    })
+                    && fd.is_none_or(|wanted| owner.fd == wanted)
+            })
+        });
+        if owner.is_none() && (process_key.is_some() || fd.is_some() || query.pod.is_some()) {
+            continue;
+        }
+        matches.push((sf, sock, owner));
+    }
+    Ok(matches)
+}
+
 pub fn filters(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let (node_filter, pkey_filter, _) = process_scope(c, f)?;
     let qf = QueryFilter {
@@ -186,30 +245,8 @@ pub fn filters(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         limit: Some(0),
         ..Default::default()
     };
-    let sock_by_key: HashMap<(String, String), &rrudrok_storage_v13::SocketView> = c
-        .sockets()?
-        .iter()
-        .map(|s| ((s.node_id.clone(), s.sock_addr.clone()), s))
-        .collect();
-
     let mut rows = Vec::new();
-    for sf in c.reader.socket_filters(&qf)?.items {
-        let sock = sock_by_key.get(&(sf.node_id.clone(), sf.sock_addr.clone()));
-        let owner = sock.and_then(|s| {
-            if let Some(ref pk) = pkey_filter {
-                s.owners.iter().find(|o| &o.process_key == pk)
-            } else {
-                s.owners.first()
-            }
-        });
-        if pkey_filter.is_some() && owner.is_none() {
-            continue;
-        }
-        if let Some(wanted_fd) = f.fd {
-            if owner.is_none_or(|o| o.fd != wanted_fd) {
-                continue;
-            }
-        }
+    for (sf, sock, owner) in scoped_socket_filters(c, &qf, pkey_filter.as_deref(), f.fd)? {
         let mut fields = Vec::new();
         collect_kernel_fields(c, &sf.node_id, "sock", &sf.sock_addr, &mut fields)?;
         if let Some(ref prog) = sf.prog_addr {

@@ -20,42 +20,48 @@ const states: Record<string, string> = {
   observed: '관측됨', read: '읽음', unsupported: '해석 미지원', read_failed: '읽기 실패',
   partial: '일부 확인', unavailable: '근거 없음', not_captured: '미수집', missing_field: '필드 없음'
 };
-export function observation(value?: string | null) {
+const englishStates: Record<string, string> = {
+  typed_private_data: 'Kernel resource confirmed', file_observed: 'File observed', ambiguous_fd: 'Uncertain FD ownership',
+  observed: 'Observed', read: 'Read', unsupported: 'Unsupported', read_failed: 'Read failed', partial: 'Partial',
+  unavailable: 'Unavailable', not_captured: 'Not captured', missing_field: 'Missing field'
+};
+export function observation(value?: string | null, english = false) {
+  if (english) return value ? englishStates[value] || value : 'Unknown';
   return value ? states[value] || value : '미확인';
 }
 
-export function MemoryLocations({ locations }: { locations: ReadonlyArray<readonly [string, string | null | undefined]> }) {
+export function MemoryLocations({ locations, english = false }: { english?: boolean; locations: ReadonlyArray<readonly [string, string | null | undefined]> }) {
   const available = locations.filter(([, value]) => value);
   if (!available.length) return null;
   return <details className="memory-proof">
-    <summary><span>메모리 위치</span><span className="memory-proof-toggle" aria-hidden="true"/></summary>
+    <summary><span>{english ? 'Memory locations' : '메모리 위치'}</span><span className="memory-proof-toggle" aria-hidden="true"/></summary>
     <div className="memory-proof-body"><dl>{available.map(([label, value]) =>
       <div key={label}><dt>{label}</dt><dd><code>{address(value)}</code></dd></div>)}</dl></div>
   </details>;
 }
 
-export function FieldProofs({ fields }: { fields: MemoryField[] }) {
-  if (!fields.length) return <p className="memory-note">저장된 필드가 없습니다.</p>;
-  return <section className="memory-section" aria-label="메모리 필드와 바이트">
-    <h3>필드와 원본 바이트</h3>
+export function FieldProofs({ fields, english = false }: { english?: boolean; fields: MemoryField[] }) {
+  if (!fields.length) return <p className="memory-note">{english ? 'No fields recorded.' : '저장된 필드가 없습니다.'}</p>;
+  return <section className="memory-section" aria-label={english ? 'Memory fields and bytes' : '메모리 필드와 바이트'}>
+    <h3>{english ? 'Fields and raw bytes' : '필드와 원본 바이트'}</h3>
     {fields.map((field, index) => <details className="memory-proof" key={[field.type, field.member, field.address, index].join('/')}>
       <summary>
-        <span><code>{field.type}.{field.member}</code><small>{field.value == null ? observation(field.status) : String(field.value)}</small></span>
-        <span className="memory-proof-toggle">원본 바이트</span>
+        <span><code>{field.type}.{field.member}</code><small>{field.value == null ? observation(field.status, english) : String(field.value)}</small></span>
+        <span className="memory-proof-toggle">{english ? 'Raw bytes' : '원본 바이트'}</span>
       </summary>
       <div className="memory-proof-body">
         <dl>
-          <div><dt>입력</dt><dd>{field.input_id}</dd></div>
-          <div><dt>읽기 상태</dt><dd>{observation(field.status)}</dd></div>
-          {field.bit_width != null && <div><dt>필드 크기</dt><dd>{field.bit_width}비트</dd></div>}
-          {field.address && <div><dt>필드 주소</dt><dd>{address(field.address)}</dd></div>}
-          <div><dt>원본 바이트</dt><dd><code>{field.bytes_hex?.match(/.{1,2}/g)?.join(' ') || '저장된 바이트가 없습니다.'}</code></dd></div>
+          <div><dt>{english ? 'Input' : '입력'}</dt><dd>{field.input_id}</dd></div>
+          <div><dt>{english ? 'Read status' : '읽기 상태'}</dt><dd>{observation(field.status, english)}</dd></div>
+          {field.bit_width != null && <div><dt>{english ? 'Field size' : '필드 크기'}</dt><dd>{field.bit_width}{english ? ' bits' : '비트'}</dd></div>}
+          {field.address && <div><dt>{english ? 'Field address' : '필드 주소'}</dt><dd>{address(field.address)}</dd></div>}
+          <div><dt>{english ? 'Raw bytes' : '원본 바이트'}</dt><dd><code>{field.bytes_hex?.match(/.{1,2}/g)?.join(' ') || (english ? 'No bytes recorded.' : '저장된 바이트가 없습니다.')}</code></dd></div>
         </dl>
         {field.spans.length > 0 && <ul className="memory-spans">{field.spans.map((span, i) => <li key={i}>
-          파일 오프셋 <b>{span.source_offset}</b> · {span.length} B
-          {span.physical_address && <> · 물리 주소 <code>{address(span.physical_address)}</code></>}
+          {english ? 'File offset' : '파일 오프셋'} <b>{span.source_offset}</b> / {span.length} B
+          {span.physical_address && <> / {english ? 'Physical address' : '물리 주소'} <code>{address(span.physical_address)}</code></>}
         </li>)}</ul>}
-        {field.more_spans && <small>앞의 {field.spans.length}개 구간을 표시합니다.</small>}
+        {field.more_spans && <small>{english ? `Showing the first ${field.spans.length} spans.` : `앞의 ${field.spans.length}개 구간을 표시합니다.`}</small>}
       </div>
     </details>)}
   </section>;
@@ -64,11 +70,11 @@ export function FieldProofs({ fields }: { fields: MemoryField[] }) {
 export type MemoryColumn<T> = { label: string; cell: (row: T) => ReactNode };
 
 export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page, changePage, columns,
-  identify, selectedId, preferred, select, render, detailTitle, empty }: {
+  identify, selectedId, preferred, select, render, detailTitle, empty, english = false }: {
   title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; activeCase: CaseRef;
   page: number; changePage: (page: number) => void; columns: MemoryColumn<T>[];
   identify: (row: T) => string; selectedId?: string; preferred?: (row: T) => boolean; select: (row: T) => string;
-  render: (row: T) => ReactNode; detailTitle: string; empty: string;
+  english?: boolean; render: (row: T) => ReactNode; detailTitle: string; empty: string;
 }) {
   const data = query.data && sameCase(query.data, activeCase) ? query.data : undefined;
   const selected = selectedId === undefined ? (preferred && data?.items.find(preferred)) || data?.items[0]
@@ -76,12 +82,12 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
   return <div className="network-evidence-grid memory-grid">
     <section className="panel">
       <PanelHead title={title} sub={sub} end={controls}/>
-      {query.loading && <p className="live-state" role="status">불러오는 중</p>}
-      <QueryState query={query}>{result => {
-        if (!data) return <Empty>다른 분석의 조회 결과입니다.</Empty>;
-        if (result.status === 'unavailable') return <Empty>이 DB에서 조회할 수 없습니다.</Empty>;
+      {query.loading && <p className="live-state" role="status">{english ? 'Loading records' : '불러오는 중'}</p>}
+      <QueryState query={query} language={english ? 'en' : 'ko'}>{result => {
+        if (!data) return <Empty>{english ? 'These records belong to a different analysis.' : '다른 분석의 조회 결과입니다.'}</Empty>;
+        if (result.status === 'unavailable') return <Empty>{english ? 'This data is unavailable in this database.' : '이 DB에서 조회할 수 없습니다.'}</Empty>;
         return <>
-          {result.status === 'partial' && <p className="memory-note">일부 입력만 조회됨</p>}
+          {result.status === 'partial' && <p className="memory-note">{english ? 'Only part of the input was available.' : '일부 입력만 조회됨'}</p>}
           {result.items.length ? <div className="network-records dashboard-scrollbar"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
             <table className="network-record-table"><thead><tr>{columns.map(column =>
               <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
@@ -102,7 +108,7 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
     <section className="panel">
       <PanelHead title={detailTitle}/>
       {selected ? <div className="memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
-        : <Empty>{selectedId !== undefined && data ? '이 범위에 선택한 기록이 없습니다.' : '표시할 상세 기록이 없습니다.'}</Empty>}
+        : <Empty>{selectedId !== undefined && data ? (english ? 'The selected record is outside this scope.' : '이 범위에 선택한 기록이 없습니다.') : (english ? 'No record details available.' : '표시할 상세 기록이 없습니다.')}</Empty>}
     </section>
   </div>;
 }

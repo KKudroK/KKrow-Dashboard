@@ -48,15 +48,15 @@ const sections: Section[] = [
     { key: 'comm', title: '프로세스' }, { key: 'start_addr', title: '주소' },
     { key: 'outgoing_edge_count', title: '호출' }, { key: 'status', title: '상태' },
   ] },
-  { id: 'sockets', title: 'Network', searchKey: 'ip', searchHint: 'IP 주소', fields: [
-    { key: 'protocol', title: '프로토콜' }, { key: 'src_ip', title: '출발 IP' },
-    { key: 'src_port', title: '포트' }, { key: 'dst_ip', title: '도착 IP' },
-    { key: 'dst_port', title: '포트' }, { key: 'state', title: '상태' },
+  { id: 'sockets', title: 'Network', searchKey: 'ip', searchHint: 'IP address', fields: [
+    { key: 'protocol', title: 'Protocol' }, { key: 'src_ip', title: 'Source IP' },
+    { key: 'src_port', title: 'Source port' }, { key: 'dst_ip', title: 'Destination IP' },
+    { key: 'dst_port', title: 'Destination port' }, { key: 'state', title: 'State' },
   ] },
-  { id: 'conntrack', title: 'Conntrack', searchKey: 'ip', searchHint: 'IP 주소', fields: [
-    { key: 'protocol', title: '프로토콜' }, { key: 'orig_src_ip', title: '원본 출발' },
-    { key: 'orig_dst_ip', title: '원본 도착' }, { key: 'reply_src_ip', title: '응답 출발' },
-    { key: 'translated', title: '변환' },
+  { id: 'conntrack', title: 'Conntrack', searchKey: 'ip', searchHint: 'IP address', fields: [
+    { key: 'protocol', title: 'Protocol' }, { key: 'orig_src_ip', title: 'Original source' },
+    { key: 'orig_dst_ip', title: 'Original destination' }, { key: 'reply_src_ip', title: 'Reply source' },
+    { key: 'translated', title: 'Translated' },
   ] },
   { id: 'indicators', title: 'Indicators', searchKey: 'value', searchHint: '지표 값', fields: [
     { key: 'indicator_kind', title: '종류' }, { key: 'indicator_value', title: '값' },
@@ -160,9 +160,9 @@ export default function V13Dashboard() {
   const containerId = containerScoped ? params.container_id : undefined;
   const initialSearch = (podRecords ? params.pod : params.ip) || '';
   const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
-  const english = page === 'indicators' || (workload && !params.evidence) || (!live && workloadRecords);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
+  const english = networkRecords || page === 'indicators' || (workload && !params.evidence) || (!live && workloadRecords);
   const pageSize = defaultPageSize;
   const activeNav = navigation.find(item => item.sections.includes(section.id)) || navigation[0];
   const sectionTabs = activeNav.sections.map(id => sections.find(item => item.id === id)!);
@@ -230,10 +230,10 @@ export default function V13Dashboard() {
   const selected = items?.find(row => rowKey(row, section.id) === selectedKey) ?? items?.[0];
   const totals = summary?.counts;
   const metrics: Metric[] = [
-    ['노드', summary?.total_nodes],
+    [english ? 'Nodes' : '노드', summary?.total_nodes],
     ['Pod', workloadRecords ? workloadSummary?.counts.pods : summary?.total_pods],
     [english ? 'Processes' : '프로세스', summary?.total_processes], [english ? 'Functions' : '코드 함수', totals?.code_units],
-    ['소켓', totals?.sockets], ['지표', totals?.indicators], [english ? 'Activities' : '활동', summary?.total_activities],
+    [english ? 'Sockets' : '소켓', totals?.sockets], ['지표', totals?.indicators], [english ? 'Activities' : '활동', summary?.total_activities],
   ];
   const metricOrder: Record<string, number[]> = {
     pods: [1, 2, 6], processes: [2, 1, 3], code: [3, 2, 1],
@@ -242,7 +242,7 @@ export default function V13Dashboard() {
   };
   const visibleMetrics: Metric[] = metricOrder[section.id].map(index => [metrics[index][0], metrics[index][1] ?? '—']);
   const detailHeading = section.id === 'pods' ? 'Pod Details' : section.id === 'processes' ? 'Process Details'
-    : section.id === 'code' ? '함수 상세' : section.id === 'indicators' ? '선택한 지표' : `${section.title} 상세`;
+    : section.id === 'code' ? '함수 상세' : section.id === 'indicators' ? '선택한 지표' : networkRecords ? section.title + ' details' : `${section.title} 상세`;
   // An automatically previewed first row must not change an unfiltered list's scope.
   const selectedPod = podRecords && (selectedKey || (search && recordTotal === 1)) ? selected : undefined;
   const processesScope = {
@@ -306,7 +306,7 @@ export default function V13Dashboard() {
               <LoadingRows label={english ? 'Loading records' : undefined}/> : items.length === 0 ?
               <div className="v13-empty">{english ? 'No matching records.' : '이 조건에 맞는 기록이 없습니다.'}</div> :
               <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords ? 0 : undefined}
-                role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? '저장된 통신 기록' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>
+                role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? 'Recorded network evidence' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>
                 <tbody>{items.map((row, index) => <tr key={`${rowKey(row, section.id)}:${index}`}
                   className={selected === row ? 'network-selected' : ''}
                   tabIndex={0} onKeyDown={event => {

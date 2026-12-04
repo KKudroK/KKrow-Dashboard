@@ -6,7 +6,7 @@ import type { RouteParams, UrlParams } from './routeTypes';
 import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
 
 const tabs = [['evidence', 'Overview'] as const, ...evidenceSections.map(([id, label]) => [id, label] as const)];
-const categories = [['tcp', 'TCP 소켓'], ['time-wait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', '외부 후보']] as const;
+const categories = [['tcp', 'TCP sockets'], ['time-wait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', 'External candidate']] as const;
 
 type EvidenceTab = 'evidence' | EvidenceSection;
 type SocketCategory = (typeof categories)[number][0];
@@ -41,44 +41,44 @@ function processName(row: Pick<DemoNetworkSocket, 'pid' | 'process'>) {
   return [name, 'PID ' + row.pid].filter(Boolean).join(' / ');
 }
 const captureMetrics: Metric[] = [
-  ['TCP 소켓', captureTotals.tcp], ['TIME_WAIT', captureTotals.timeWait], ['conntrack', captureTotals.conntrack], ['ARP', captureTotals.arp]
+  ['TCP sockets', captureTotals.tcp], ['TIME_WAIT', captureTotals.timeWait], ['conntrack', captureTotals.conntrack], ['ARP', captureTotals.arp]
 ];
 
 function socketCategory(kind: Exclude<SocketCategory, 'tcp'>, selected: DemoNetworkSocket | undefined, setTab: TabLink):
   Omit<RecordModel<DemoNetworkSocket>, 'title' | 'metrics'> {
-  const evidence = { title: '근거 소스', href: setTab('evidence') };
-  const endpoints: Fact[] = selected ? [['로컬 주소', selected.local], ['상대 주소', selected.peer]] : [];
+  const evidence = { title: 'Evidence source', href: setTab('evidence') };
+  const endpoints: Fact[] = selected ? [['Local address', selected.local], ['Peer address', selected.peer]] : [];
 
   if (kind === 'time-wait') return {
     source: 'memory-net-lab / kernel_timewait_sockets', detailTitle: 'TIME_WAIT Detail',
-    columns: ['로컬 주소', '상대 주소', '레코드'], cells: row => [row.local, row.peer, '#' + row.number],
+    columns: ['Local address', 'Peer address', 'Record'], cells: row => [row.local, row.peer, '#' + row.number],
     detail: selected && {
       title: 'TIME_WAIT #' + selected.number, sub: 'kernel_timewait_sockets',
-      fields: [...endpoints, ['netns', selected.netns], ['커널 주소', selected.address]], action: evidence
+      fields: [...endpoints, ['netns', selected.netns], ['Kernel address', selected.address]], action: evidence
     }
   };
   if (kind === 'conntrack') {
     const number = (row: DemoNetworkSocket) => row.conntrack?.replace(/^CT /, '') ?? '—';
     return {
       source: 'memory-net-lab / kernel_conntrack', detailTitle: 'Conntrack Detail',
-      columns: ['원본 목적지', '변환 목적지', 'conntrack'],
+      columns: ['Original destination', 'Translated destination', 'conntrack'],
       cells: row => [row.peer, row.nat, number(row)],
       rowLabel: row => 'Conntrack ' + number(row),
       detail: selected && {
         title: 'Conntrack ' + number(selected), sub: 'TCP / zone 0',
-        fields: [['원본 출발지', selected.local], ['원본 목적지', selected.peer], ['응답 출발지', selected.nat],
-          ['응답 목적지', selected.local], ['상태 비트', 430]],
-        action: { title: '대응 소켓 보기', primary: true, href: setTab('sockets', { selected: selected.id }) }
+        fields: [['Original source', selected.local], ['Original destination', selected.peer], ['Reply source', selected.nat],
+          ['Reply destination', selected.local], ['Status bits', 430]],
+        action: { title: 'View matching socket', primary: true, href: setTab('sockets', { selected: selected.id }) }
       }
     };
   }
   return {
     source: 'memory-net-lab / external candidates', detailTitle: 'Candidate Detail',
-    columns: ['로컬 주소', '상대 주소', '소켓'],
+    columns: ['Local address', 'Peer address', 'Sockets'],
     cells: row => [row.local, row.peer, row.number ? '#' + row.number : row.id],
     detail: selected && {
       title: socketName(selected), sub: 'TCP / ' + selected.state,
-      fields: [...endpoints, ['소유 프로세스', selected.pid ? processName(selected) : 'UNKNOWN'], ['netns', selected.netns]],
+      fields: [...endpoints, ['Owning process', selected.pid ? processName(selected) : 'UNKNOWN'], ['netns', selected.netns]],
       action: evidence
     }
   };
@@ -87,33 +87,33 @@ function socketCategory(kind: Exclude<SocketCategory, 'tcp'>, selected: DemoNetw
 function socketView(tab: 'sockets' | 'queues', kind: SocketCategory, items: DemoNetworkSocket[],
   selected: DemoNetworkSocket | undefined, setTab: TabLink, legacy: boolean, hasFilter: boolean, link: NetworkLink): RecordModel<DemoNetworkSocket> {
   const queues = tab === 'queues';
-  const metrics: Metric[] = legacy ? [['TCP 소켓', items.length], ['표시 레코드', items.length]] : captureMetrics;
+  const metrics: Metric[] = legacy ? [['TCP sockets', items.length], ['Displayed records', items.length]] : captureMetrics;
   if (!queues && kind !== 'tcp') return {
     title: 'Socket Records', metrics, ...socketCategory(kind, selected, setTab)
   };
 
   const totalBytes = (key: 'rx' | 'tx' | 'unacked') => items.reduce((total, row) => total + (row[key] || 0), 0);
-  const bars: Bar[] = [['미열람', totalBytes('rx')], ['미송신', totalBytes('tx')], ['ACK 미수신', totalBytes('unacked')]];
+  const bars: Bar[] = [['Unread', totalBytes('rx')], ['Unsent', totalBytes('tx')], ['Unacknowledged', totalBytes('unacked')]];
   return {
     title: queues ? 'TCP Queues' : 'Socket Records',
     source: legacy ? 'K-024' : hasFilter ? 'memory-net-lab' : 'rrudrok-api/retained / fixture',
     detailTitle: queues ? 'Queue Detail' : 'Socket Detail',
-    columns: queues ? ['소켓 / FD', '로컬 포트', '미열람', '미송신', '미확인']
-      : ['로컬 주소', '상대 주소', 'FD', '상태'],
+    columns: queues ? ['Socket / FD', 'Local port', 'Unread', 'Unsent', 'Unacked']
+      : ['Local address', 'Peer address', 'FD', 'State'],
     cells: row => queues ? [socketName(row) + (row.fd ? ' / FD ' + row.fd : ''), row.local.split(':').at(-1), bytes(row.rx), bytes(row.tx), bytes(row.unacked)]
       : [row.local, row.peer, row.fd, row.state],
-    metrics: queues ? [['피어 소켓', items.length], ['수신 미열람', bytes(bars[0][1])], ['미송신', bytes(bars[1][1])], ['ACK 미수신', bytes(bars[2][1])]]
+    metrics: queues ? [['Peer sockets', items.length], ['Unread receive data', bytes(bars[0][1])], ['Unsent', bytes(bars[1][1])], ['Unacknowledged', bytes(bars[2][1])]]
       : metrics,
     bars: queues ? bars.map(([label, value]) => [label, value, bytes(value)]) : undefined,
     detail: selected && {
       title: queues && selected.fd ? socketName(selected) + ' / FD ' + selected.fd : socketName(selected),
       sub: queues ? selected.local + ' → ' + selected.peer : [selected.process, selected.pid && 'PID ' + selected.pid].filter(Boolean).join(' / ') || selected.state,
-      fields: queues ? [['소유 프로세스', processName(selected)], ['수신 미열람', bytes(selected.rx)], ['미송신', bytes(selected.tx)],
-        ['ACK 미수신', bytes(selected.unacked)], ['회수 바이트', selected.fd ? '0 B' : '—'], ['페이로드', 'not_captured']]
-        : [['로컬 주소', selected.local], ['상대 주소', selected.peer], ['파일 디스크립터', selected.fd && 'FD ' + selected.fd],
-          ['소켓 주소', selected.address], ['netns', selected.netns], ['conntrack', selected.conntrack]],
-      secondaryAction: legacy ? { title: '근거 보기', href: link({ selected: selected.id, record: selected.id }) } : undefined,
-      action: { title: queues ? '소켓 보기' : 'TCP 큐 보기', primary: true,
+      fields: queues ? [['Owning process', processName(selected)], ['Unread receive data', bytes(selected.rx)], ['Unsent', bytes(selected.tx)],
+        ['Unacknowledged', bytes(selected.unacked)], ['Recovered bytes', selected.fd ? '0 B' : '—'], ['Payload', 'not_captured']]
+        : [['Local address', selected.local], ['Peer address', selected.peer], ['File descriptor', selected.fd && 'FD ' + selected.fd],
+          ['Socket address', selected.address], ['netns', selected.netns], ['conntrack', selected.conntrack]],
+      secondaryAction: legacy ? { title: 'View evidence', href: link({ selected: selected.id, record: selected.id }) } : undefined,
+      action: { title: queues ? 'View socket' : 'View TCP queues', primary: true,
         href: setTab(queues ? 'sockets' : 'queues', { selected: selected.id,
           kind: queues && selected.scope === 'external' ? 'external' : undefined }) }
     }
@@ -122,46 +122,46 @@ function socketView(tab: 'sockets' | 'queues', kind: SocketCategory, items: Demo
 
 function labViews(setTab: TabLink) {
   const totals = captureTotals;
-  const evidence = { title: '근거 소스', href: setTab('evidence') };
+  const evidence = { title: 'Evidence source', href: setTab('evidence') };
   return {
     arp: (selected: (typeof arpSamples)[number] | undefined): RecordModel<(typeof arpSamples)[number]> => ({
       title: 'ARP Neighbors', source: 'memory-net-lab / kernel_arp_neighbors', detailTitle: 'Neighbor Detail',
-      columns: ['IP 주소', 'MAC 주소', '인터페이스', '상태'], cells: row => [row.name, row.mac, row.device, row.state],
+      columns: ['IP address', 'MAC address', 'Interface', 'State'], cells: row => [row.name, row.mac, row.device, row.state],
       metrics: [['ARP', totals.arp], ['REACHABLE', totals.reachable], ['STALE', totals.stale], ['PERMANENT', totals.permanent]],
       bars: [['REACHABLE', totals.reachable], ['STALE', totals.stale], ['PERMANENT', totals.permanent]],
       detail: selected && { title: selected.name, sub: 'ARP / neighbor #' + selected.number,
-        fields: [['MAC 주소', selected.mac], ['인터페이스', selected.device], ['상태', selected.state], ['노드', 'memory-net-lab']], action: evidence }
+        fields: [['MAC address', selected.mac], ['Interface', selected.device], ['State', selected.state], ['Node', 'memory-net-lab']], action: evidence }
     }),
     sessions: (selected: (typeof sessionSamples)[number] | undefined): RecordModel<(typeof sessionSamples)[number]> => ({
       title: 'HTTP & TLS Sessions', source: 'api-usage-lab / session_buffers', detailTitle: 'Session Detail',
-      columns: ['Pod', '근거 소스', '프로토콜', '크기'], cells: row => [row.name, row.source, row.protocol, bytes(row.bytes)],
-      metrics: [['세션 버퍼', totals.sessions], ['HTTPS', totals.https], ['HTTP', totals.http], ['wire_payload', totals.wire]],
-      bars: [['주소 있음', totals.withAddress], ['메모리 근거만', totals.memoryOnly]],
+      columns: ['Pod', 'Evidence source', 'Protocol', 'Size'], cells: row => [row.name, row.source, row.protocol, bytes(row.bytes)],
+      metrics: [['Session buffers', totals.sessions], ['HTTPS', totals.https], ['HTTP', totals.http], ['wire_payload', totals.wire]],
+      bars: [['With an address', totals.withAddress], ['Memory evidence only', totals.memoryOnly]],
       detail: selected && { title: selected.name, sub: selected.record,
-        fields: [['프로세스', processName(selected.socket ?? selected)], ['FD', selected.socket?.fd], ['호스트', selected.host],
-          selected.runtime ? ['런타임 유형', selected.runtime] : ['HTTP 메서드', selected.method],
-          ['버퍼 크기', bytes(selected.bytes)], ['근거 소스', selected.source]],
-        action: selected.socket ? { title: '연결된 소켓 보기', href: setTab('sockets', {
+        fields: [['Process', processName(selected.socket ?? selected)], ['FD', selected.socket?.fd], ['Host', selected.host],
+          selected.runtime ? ['Runtime type', selected.runtime] : ['HTTP method', selected.method],
+          ['Buffer size', bytes(selected.bytes)], ['Evidence source', selected.source]],
+        action: selected.socket ? { title: 'View linked socket', href: setTab('sockets', {
           selected: selected.socket.id, scope: undefined, pod: undefined, peer: undefined
         }), primary: true } : evidence }
     }),
     unix: (selected: (typeof callSamples)[number] | undefined): RecordModel<(typeof callSamples)[number]> => ({
       title: 'Unix & CRI', source: 'control-socket-lab / control_socket_calls', detailTitle: 'Call Detail',
-      columns: ['RPC 메서드', '복원 상태', 'gRPC 상태', '종료 코드'], cells: row => [row.name, row.state, row.grpc, row.exit],
-      rowLabel: row => row.name === 'ExecSync' ? row.name + ' / 종료 코드 ' + row.exit : undefined,
-      metrics: [['제어 소켓 연결', totals.controlConnections], ['CRI 호출', callSamples.length],
-        ['완전 복원', callSamples.filter(row => row.state === 'complete').length], ['부분 복원', callSamples.filter(row => row.state === 'partial').length]],
-      tableLabel: '복원된 CRI 호출',
+      columns: ['RPC method', 'Recovery state', 'gRPC status', 'Exit code'], cells: row => [row.name, row.state, row.grpc, row.exit],
+      rowLabel: row => row.name === 'ExecSync' ? row.name + ' / exit code ' + row.exit : undefined,
+      metrics: [['Control socket connections', totals.controlConnections], ['CRI calls', callSamples.length],
+        ['Fully recovered', callSamples.filter(row => row.state === 'complete').length], ['Partially recovered', callSamples.filter(row => row.state === 'partial').length]],
+      tableLabel: 'Recovered CRI calls',
       detail: selected && { title: selected.title || selected.name, sub: 'control-socket-lab / HTTP/2 stream ' + selected.stream,
-        fields: [['Unix 경로', selected.path], ['gRPC 상태', selected.grpc], ['종료 코드', selected.exit],
-          ['복원 상태', selected.state], ['근거 조각', selected.fragments], ['대상 Pod', selected.pod]], action: evidence }
+        fields: [['Unix path', selected.path], ['gRPC status', selected.grpc], ['Exit code', selected.exit],
+          ['Recovery state', selected.state], ['Evidence fragments', selected.fragments], ['Target pod', selected.pod]], action: evidence }
     }),
     diff: (selected: (typeof diffSamples)[number] | undefined): RecordModel<(typeof diffSamples)[number]> => {
       const compare = selected || diffSamples[0];
       return {
         title: 'Pod Diff', source: 'api-usage-lab / namespace: rrudrok-api', detailTitle: 'Difference Detail',
-        columns: ['비교 Pod', 'retained', '상대', '합계'], cells: row => [row.name, row.baseline, row.compared, row.baseline + row.compared],
-        metrics: [['기준 Pod', 'retained'], ['비교 Pod', compare.name], ['기준', compare.baseline], ['상대', compare.compared]],
+        columns: ['Comparison pod', 'retained', 'Peer', 'Total'], cells: row => [row.name, row.baseline, row.compared, row.baseline + row.compared],
+        metrics: [['Baseline pod', 'retained'], ['Comparison pod', compare.name], ['Baseline', compare.baseline], ['Peer', compare.compared]],
         bars: [['retained', compare.baseline], [compare.name, compare.compared]],
         detail: selected && { title: 'retained / ' + compare.name, sub: 'rrudrok-api / network_diffs',
           fields: [['retained', compare.baseline], ['outbound_http_client', 3], ['tls_egress_chain', 8], [compare.name, compare.compared],
@@ -179,7 +179,7 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
     <section className="panel">
       <PanelHead title={model.title} sub={model.source}/>
       <div className="network-records">
-        {options && <nav className="network-categories" aria-label="소켓 레코드 유형">
+        {options && <nav className="network-categories" aria-label="Socket record types">
           {options.map(([id, label]) => <a key={id} className="btn" aria-current={kind === id ? 'true' : undefined}
             href={link({ kind: id, selected: undefined, p: undefined })}>{label}</a>)}
         </nav>}
@@ -195,7 +195,7 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
             </tr>;
           })}</tbody>
         </table></div>
-        {!rows.length && <Empty>선택한 조건에 해당하는 레코드가 없습니다.</Empty>}
+        {!rows.length && <Empty>No records match the selected filters.</Empty>}
       </div>
       {total > size && <Pager dragSelector=".table-wrap, .panel-head" page={page} total={total} size={size}
         onChange={p => { window.location.hash = link({ p, selected: undefined }); }}/>}
@@ -211,7 +211,7 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
           {[model.detail.secondaryAction, model.detail.action].filter(action => action !== undefined).map(action =>
             <a key={action.title} className={'btn' + (action.primary ? ' primary' : '')} href={action.href}>{action.title}</a>)}
         </div>}
-      </div> : <Empty>표시할 상세 정보가 없습니다.</Empty>}
+      </div> : <Empty>No details available.</Empty>}
     </section>
   </div>;
 }
@@ -222,11 +222,11 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
   const tab = tabs.find(([id]) => id === params.tab)?.[0] || 'evidence';
   const kind = categories.find(([id]) => id === params.kind)?.[0] || 'tcp';
   const setTab: TabLink = (tab, extras) => link({ tab, kind: undefined, selected: undefined, p: undefined, ...extras });
-  const commonMetrics: Metric[] = legacy ? [['TCP 소켓', sockets.length], ['ARP', otherEvidence.filter(row => row.tab === 'arp').length]] : captureMetrics;
-  const heading = <Title end={<nav className="tabs network-tabs" aria-label="근거 소스 탭">
+  const commonMetrics: Metric[] = legacy ? [['TCP sockets', sockets.length], ['ARP', otherEvidence.filter(row => row.tab === 'arp').length]] : captureMetrics;
+  const heading = <Title end={<nav className="tabs network-tabs" aria-label="Evidence tabs">
     {tabs.map(([id, label]) => <a key={id} className={tab === id ? 'active' : undefined} href={setTab(id)}
       aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
-  </nav>}>{tab === 'evidence' ? '근거 소스' : 'Network'}</Title>;
+  </nav>}>{tab === 'evidence' ? 'Evidence source' : 'Network'}</Title>;
   if (tab === 'evidence') {
     const tcpCount = legacy ? sockets.length : captureTotals.tcp;
     const source = legacy ? 'K-024' : 'memory-net-lab';
@@ -247,7 +247,7 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     return <>{heading}<Metrics items={model.metrics}/>
       <Records model={model} rows={rows} total={items.length} selected={selected} select={id => link({ selected: id, p: page })}
         page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind}
-        provenance={legacy ? 'K-024 / 예시 기록' : tab === 'unix' ? 'control-socket-lab / analysis-verified' : 'api-usage-lab / analysis-verified'}/>
+        provenance={legacy ? 'K-024 / sample records' : tab === 'unix' ? 'control-socket-lab / analysis-verified' : 'api-usage-lab / analysis-verified'}/>
     </>;
   }
 
@@ -264,16 +264,16 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     return renderRows(items, selected => socketView(tab, kind, items, selected, setTab, legacy, hasFilter, link));
   }
   if (legacy) {
-    const title = evidenceSections.find(([id]) => id === tab)?.[2] ?? '근거 소스';
+    const title = evidenceSections.find(([id]) => id === tab)?.[2] ?? 'Evidence source';
     const pid = contextFor(params.pid)?.process.pid;
     const items = otherEvidence.filter(row => row.tab === tab &&
       (!params.pid || (pid !== undefined && row.pid === pid)) && (!params.pod || row.pod === params.pod));
     return renderRows(items, (selected, page) => ({
-      title, source: 'K-024', detailTitle: 'Record Detail', columns: ['관측 값', '유형', 'Pod'],
-      cells: row => [row.name, row.type, row.pod], metrics: [['레코드', items.length]],
+      title, source: 'K-024', detailTitle: 'Record Detail', columns: ['Observed value', 'Type', 'Pod'],
+      cells: row => [row.name, row.type, row.pod], metrics: [['Record', items.length]],
       detail: selected && { title: selected.name, sub: selected.id,
-        fields: [['관측 유형', selected.type], ['근거 소스', selected.source], ['상세 내용', selected.detail]],
-        action: { title: '근거 소스', href: link({ record: selected.id, selected: selected.id, p: page }) } }
+        fields: [['Observation type', selected.type], ['Evidence source', selected.source], ['Details', selected.detail]],
+        action: { title: 'Evidence source', href: link({ record: selected.id, selected: selected.id, p: page }) } }
     }));
   }
 

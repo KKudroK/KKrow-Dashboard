@@ -25,23 +25,23 @@ function groupBy<Row, Key>(rows: readonly Row[], getKey: (row: Row) => Key) {
 
 export function Evidence({ id, entry, back }: { id?: string; entry?: EvidenceEntry; back: string }) {
   const item: EvidenceEntry | undefined = entry || evidenceById(id);
-  if (!item) return <section className="panel"><Empty>선택한 근거를 찾을 수 없습니다.</Empty><div className="pad"><BackLink to={back}>목록</BackLink></div></section>;
+  if (!item) return <section className="panel"><Empty>The selected evidence could not be found.</Empty><div className="pad"><BackLink to={back}>Back to list</BackLink></div></section>;
 
   const ctx = contextFor(item.pid);
   const isSocket = 'peer' in item;
   const isFile = !isSocket && item.tab === 'files';
   const fields: Fact[] = isSocket
-    ? [['프로토콜', 'TCP'], ['로컬 주소', item.local], ['상대 주소', item.peer], ['소켓 상태', item.state],
-      ['수신 / 송신 큐', item.rx + ' B / ' + item.tx + ' B'], ['통신 범위', scopes.find(scope => scope.id === item.scope)?.label]]
-    : [['관측 유형', item.type], ['관측 값', item.name], [isFile ? '근거 출처' : '근거 소스', item.source], ['상세 내용', item.detail]];
-  if (isSocket && item.fd != null) fields.push(['파일 디스크립터', 'FD ' + item.fd]);
+    ? [['Protocol', 'TCP'], ['Local address', item.local], ['Peer address', item.peer], ['Socket state', item.state],
+      ['Receive / send queue', item.rx + ' B / ' + item.tx + ' B'], ['Network scope', scopes.find(scope => scope.id === item.scope)?.label]]
+    : [['Observation type', item.type], ['Observed value', item.name], [isFile ? 'Evidence source' : 'Evidence source', item.source], ['Details', item.detail]];
+  if (isSocket && item.fd != null) fields.push(['File descriptor', 'FD ' + item.fd]);
   return <>
-    <Title end={<BackLink to={back}>돌아가기</BackLink>}>{isFile ? 'File Evidence' : '근거 소스'}</Title>
+    <Title end={<BackLink to={back}>Back</BackLink>}>{isFile ? 'File Evidence' : 'Evidence source'}</Title>
     <section className="panel evidence-panel">
       <PanelHead title={isSocket ? item.peer : item.name} sub={item.id + ' / K-024'}/>
       <div className="pad">
-        <Facts items={[...fields, ['Pod', item.pod], ['프로세스', ctx ? ctx.process.name + ' / PID ' + ctx.process.pid : '소유자 미확인']]}/>
-        {ctx && <a className="btn" href={href('workload', { pid: item.pid })}>소속 프로세스 <ArrowRight size={15}/></a>}
+        <Facts items={[...fields, ['Pod', item.pod], ['Process', ctx ? ctx.process.name + ' / PID ' + ctx.process.pid : 'Unknown owner']]}/>
+        {ctx && <a className="btn" href={href('workload', { pid: item.pid })}>View owning process <ArrowRight size={15}/></a>}
       </div>
     </section>
   </>;
@@ -59,10 +59,10 @@ function ScopeBar({ rows, max = rows.length }: { rows: DemoNetworkSocket[]; max?
 function ScopeSummary({ rows, active, scopeLink }: {
   rows: DemoNetworkSocket[]; active?: string; scopeLink: (scope?: DemoScope) => string;
 }) {
-  return <section className="panel network-scope" aria-label="통신 범위">
+  return <section className="panel network-scope" aria-label="Network scope">
     <div className="network-scope-heading">
-      <h2>통신 범위</h2><small className="mono">TCP / ESTABLISHED</small>
-      <span className="network-scope-total"><b>{rows.length}</b> 전체 소켓</span>
+      <h2>Network scope</h2><small className="mono">TCP / ESTABLISHED</small>
+      <span className="network-scope-total"><b>{rows.length}</b> total sockets</span>
     </div>
     <ScopeBar rows={rows}/>
     <div className="network-scopes">
@@ -98,26 +98,26 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
   };
   return <>
     <Title end={<div className="network-actions">
-      {(params.scope || params.pod || params.pid) && <a className="btn" href={networkLink()}>전체 보기</a>}
+      {(params.scope || params.pod || params.pid) && <a className="btn" href={networkLink()}>Show all</a>}
       <a className="btn" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <ScopeSummary rows={rows} active={params.scope} scopeLink={scopeLink}/>
     <div className="equal-grid network-overview-grid">
       <section className="panel">
-        <PanelHead title="Pod별 통신 분포" sub="ESTABLISHED" end={params.pod &&
-          <a className="btn" href={link({ pod: undefined, p: undefined })}>Pod 전체</a>}/>
-        <div className="network-list-heading network-pod-columns"><span>Pod / 네임스페이스</span><span>통신 범위</span><span>소켓</span></div>
+        <PanelHead title="Network scope by pod" sub="ESTABLISHED" end={params.pod &&
+          <a className="btn" href={link({ pod: undefined, p: undefined })}>All pods</a>}/>
+        <div className="network-list-heading network-pod-columns"><span>Pod / namespace</span><span>Network scope</span><span>Sockets</span></div>
         {podGroups.map(([pod, items]) => <a key={pod} className="network-overview-row network-pod-columns"
           aria-current={params.pod === pod ? 'true' : undefined} href={link({ pod: params.pod === pod ? undefined : pod, p: undefined })}>
           <span>{pod}{pod !== 'UNKNOWN' && <small className="mono">{items[0].namespace || 'commerce'}</small>}</span>
           <ScopeBar rows={items} max={largestPod}/>
           <span className="network-count mono">{items.length}<ChevronRight size={15}/></span>
         </a>)}
-        {!podGroups.length && <div className="network-overview-empty">소켓 0개</div>}
+        {!podGroups.length && <div className="network-overview-empty">0 sockets</div>}
       </section>
       <section className="panel">
-        <PanelHead title="주요 통신 상대" end={<small>소켓 {selectedRows.length}개</small>}/>
-        <div className="network-list-heading network-peer-columns"><span>상대 IP:포트</span><span/><span>소켓 수</span></div>
+        <PanelHead title="Top peers" end={<small>{selectedRows.length} sockets</small>}/>
+        <div className="network-list-heading network-peer-columns"><span>Peer IP:port</span><span/><span>Socket count</span></div>
         {peers.slice((page - 1) * size, page * size).map(([peer, items]) => {
           const color = scopes.find(scope => scope.id === items[0].scope)?.color || 'gray';
           return <a key={peer} className="network-overview-row network-peer-columns" href={link({ view: 'peer', peer, p: page })}>
@@ -128,7 +128,7 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
         })}
         {peers.length ? <Pager dragSelector=".network-overview-row, .network-list-heading" page={page}
           total={peers.length} size={size} onChange={p => go('network', { ...params, p })}/>
-          : <div className="network-overview-empty">상대 0개</div>}
+          : <div className="network-overview-empty">0 peers</div>}
       </section>
     </div>
     <footer className="network-source mono">api-usage-lab / memory-net-lab</footer>
@@ -143,21 +143,21 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
   const peerName = peerNames.get(params.peer ?? '');
   return <>
     <Title end={<div className="network-actions network-peer-actions">
-      <a className="btn" href={link({ view: undefined, peer: undefined })}>통계로 돌아가기</a>
+      <a className="btn" href={link({ view: undefined, peer: undefined })}>Back to statistics</a>
       <a className="btn" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <section className="panel network-peer-summary">
       <div>
-        <small>상대 주소</small>
+        <small>Peer address</small>
         <div className="network-address mono"><i className={'dot ' + color} aria-hidden="true"/><span>{params.peer}</span></div>
         {peerName && <p className="network-peer-name mono">{peerName}</p>}
       </div>
-      <span className="network-scope-total"><b>{records.length}</b> 소켓</span>
+      <span className="network-scope-total"><b>{records.length}</b> sockets</span>
     </section>
     <section className="panel network-linked">
-      <PanelHead title="연결 소켓" sub="TCP / ESTABLISHED"/>
+      <PanelHead title="Linked sockets" sub="TCP / ESTABLISHED"/>
       <div className="table-wrap"><table className="network-linked-table">
-        <thead><tr>{['소켓', '로컬 IP:포트', '소유 Pod', 'PID', 'FD', 'conntrack', 'NAT 변환 목적지'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr>{['Sockets', 'Local IP:port', 'Owning pod', 'PID', 'FD', 'conntrack', 'Translated destination'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{records.map(row => <tr key={row.id}>
           <td><a href={link({ view: undefined, tab: 'sockets', selected: row.id, p: undefined,
             kind: row.scope === 'external' ? 'external' : undefined })}>{row.number ? '#' + row.number : row.id}</a></td>
@@ -169,7 +169,7 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
           <td className={row.nat ? 'blue' : undefined}>{row.nat ?? '—'}</td>
         </tr>)}</tbody>
       </table></div>
-      {!records.length && <Empty>선택한 조건에서 연결 소켓을 찾을 수 없습니다.</Empty>}
+      {!records.length && <Empty>No linked sockets match these filters.</Empty>}
       <footer className="network-source mono">api-usage-lab / memory-net-lab</footer>
     </section>
   </>;
@@ -187,7 +187,7 @@ export default function Network({ params }: { params: UrlParams }) {
   const inStatistics = !params.tab || params.tab === 'overview';
   return <div className="network-screen">
     {params.pid && <div className="network-context">
-      <a className="chip" href={link({ pid: undefined, selected: undefined, p: undefined })}>PID {pid ?? params.pid}<X size={12}/><span className="network-sr-only">필터 해제</span></a>
+      <a className="chip" href={link({ pid: undefined, selected: undefined, p: undefined })}>PID {pid ?? params.pid}<X size={12}/><span className="network-sr-only">Clear filters</span></a>
     </div>}
     {params.view === 'peer' && params.peer ? <PeerSockets params={params} rows={rows} link={link} evidenceHref={evidenceHref}/>
       : inStatistics ? <Statistics params={params} rows={rows} link={link} evidenceHref={evidenceHref} legacy={legacy}/>

@@ -152,7 +152,7 @@ interface CallSample {
 export const callSamples = ([
   { id: 'LAB-CRI-1', name: 'Status' },
   { id: 'LAB-CRI-2', name: 'Version' },
-  { id: 'LAB-CRI-3', name: '미식별', title: 'Partial stream', state: 'partial',
+  { id: 'LAB-CRI-3', name: 'Unidentified', title: 'Partial stream', state: 'partial',
     path: '/run/k3s/containerd/containerd.sock', fragments: 4 },
   { id: 'LAB-CRI-4', name: 'Exec', pod: 'rrudrok-control/worker' },
   { id: 'LAB-CRI-5', name: 'ExecSync', exit: 7, pod: 'rrudrok-control/worker' },

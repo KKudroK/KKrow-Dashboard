@@ -114,10 +114,10 @@ export type DemoSocket = {
 };
 
 export const scopes: { id: DemoScope; label: string; color: string }[] = [
-  { id: 'cluster', label: '클러스터 내부', color: 'blue' },
-  { id: 'external', label: '외부 후보', color: 'amber' },
-  { id: 'loop', label: '루프백', color: 'purple' },
-  { id: 'unknown', label: '미분류', color: 'gray' }
+  { id: 'cluster', label: 'In-cluster', color: 'blue' },
+  { id: 'external', label: 'External candidate', color: 'amber' },
+  { id: 'loop', label: 'Loopback', color: 'purple' },
+  { id: 'unknown', label: 'Unknown', color: 'gray' }
 ];
 // Deterministic local socket fixtures. Each row represents one observed socket.
 type SocketGroup = [ip: string, port: number, scope: DemoScope, pids: (number | null)[]];
@@ -150,13 +150,13 @@ export type DemoEvidence = {
 
 export const otherEvidence: DemoEvidence[] = [
   { id: 'ARP-001', tab: 'arp', name: '10.42.0.84', type: 'ARP neighbor', pod: 'UNKNOWN', detail: 'eth0 / 02:42:0a:2a:00:54 / REACHABLE', source: 'neighbour' },
-  { id: 'TLS-001', tab: 'sessions', name: 'one.one.one.one', type: 'TLS SNI', pod: pods[0].name, pid: 18420, detail: 'checkoutd의 메모리에 보존된 TLS 서버 이름', source: 'TLS ClientHello / ServerName' },
-  { id: 'HTTP-002', tab: 'sessions', name: 'one.one.one.one', type: 'HTTP Host', pod: pods[1].name, pid: 21102, detail: 'paymentd의 요청 객체에서 복원한 Host 필드', source: 'http.Request.Host' },
-  { id: 'URL-003', tab: 'sessions', name: 'one.one.one.one/status', type: 'HTTP URL', pod: pods[1].name, pid: 21102, detail: 'HTTP 요청 버퍼에 보존된 경로', source: 'http.Request.URL' },
+  { id: 'TLS-001', tab: 'sessions', name: 'one.one.one.one', type: 'TLS SNI', pod: pods[0].name, pid: 18420, detail: 'TLS server name retained in checkoutd memory', source: 'TLS ClientHello / ServerName' },
+  { id: 'HTTP-002', tab: 'sessions', name: 'one.one.one.one', type: 'HTTP Host', pod: pods[1].name, pid: 21102, detail: 'Host field recovered from a paymentd request object', source: 'http.Request.Host' },
+  { id: 'URL-003', tab: 'sessions', name: 'one.one.one.one/status', type: 'HTTP URL', pod: pods[1].name, pid: 21102, detail: 'Path retained in the HTTP request buffer', source: 'http.Request.URL' },
   { id: 'UNIX-001', tab: 'unix', name: '/run/checkout/worker.sock', type: 'Unix socket', pod: pods[0].name, pid: 18420, detail: 'AF_UNIX / SOCK_STREAM', source: 'unix_sock' },
-  { id: 'DIFF-001', tab: 'diff', name: 'checkout-api ↔ payment-worker', type: 'Pod 비교', pod: pods[0].name, detail: '두 Pod에서 동일 도메인 발견 / TLS SNI와 HTTP Host 관측', source: 'TLS-001 / HTTP-002' },
-  { id: 'FILE-001', tab: 'files', name: '/usr/local/bin/checkoutd', type: 'ELF executable', pod: pods[0].name, pid: 18420, detail: 'checkout-api 컨테이너의 실행 파일 매핑', source: 'ELF mapping / captured bytes' },
-  { id: 'FILE-002', tab: 'files', name: '/usr/lib/libpricing.so', type: 'Shared library', pod: pods[1].name, pid: 21102, detail: 'payment-worker 컨테이너의 공유 라이브러리 매핑', source: 'ELF mapping / captured bytes' }
+  { id: 'DIFF-001', tab: 'diff', name: 'checkout-api ↔ payment-worker', type: 'Pod comparison', pod: pods[0].name, detail: 'The same domain appears in both pods, in TLS SNI and HTTP Host evidence', source: 'TLS-001 / HTTP-002' },
+  { id: 'FILE-001', tab: 'files', name: '/usr/local/bin/checkoutd', type: 'ELF executable', pod: pods[0].name, pid: 18420, detail: 'Executable mapping in the checkout-api container', source: 'ELF mapping / captured bytes' },
+  { id: 'FILE-002', tab: 'files', name: '/usr/lib/libpricing.so', type: 'Shared library', pod: pods[1].name, pid: 21102, detail: 'Shared library mapping in the payment-worker container', source: 'ELF mapping / captured bytes' }
 ];
 
 export type DemoIndicator = {

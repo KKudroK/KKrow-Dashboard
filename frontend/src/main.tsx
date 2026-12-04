@@ -30,7 +30,7 @@ function DemoView({ page, params, screen }: { page: string; params: UrlParams; s
 
 function DashboardShell({ current, children }: { current: string; children: React.ReactNode }) {
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [current]);
-  const english = current === 'indicators';
+  const english = current === 'network' || current === 'indicators';
   return <div className="app" lang={english ? 'en' : undefined}>
     <a className="skip" href="#main" onClick={event => {
       event.preventDefault();

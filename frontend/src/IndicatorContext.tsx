@@ -35,18 +35,18 @@ function Reputation({ item, queue, detailLink }: { item: DemoIndicator; queue: D
       <p className="mono">{item.value}</p>
       <strong className={pending ? 'blue' : indicatorTone(item)}>{status}</strong>
       <Facts items={[
-        ['탐지 엔진', count], ['VT 마지막 분석', !pending && outcomes ? indicatorReportTime : '—'],
-        ['자동 조회 시각', pending ? '—' : formatLookupTime(queue.checked[item.id])]
+        ['Detection engines', count], ['Last VirusTotal analysis', !pending && outcomes ? indicatorReportTime : '—'],
+        ['Last automatic lookup', pending ? '—' : formatLookupTime(queue.checked[item.id])]
       ]}/>
-      <a className="btn primary" href={detailLink}>지표 상세 보기</a>
+      <a className="btn primary" href={detailLink}>View indicator details</a>
     </div>
   </section>;
 }
 
 export default function IndicatorContext({ params, queue }: DemoLookupProps) {
   const item = indicators.find(value => value.id === params.indicator && value.eligible);
-  if (!item) return <section className="panel"><Empty>연결된 지표가 없습니다.</Empty>
-    <div className="pad"><a className="btn" href={href('indicators')}>지표 목록 보기</a></div></section>;
+  if (!item) return <section className="panel"><Empty>No linked indicator found.</Empty>
+    <div className="pad"><a className="btn" href={href('indicators')}>View indicators</a></div></section>;
 
   const detailLink = href('indicators', { id: item.id, view: 'detail', type: params.type, eligible: params.eligible });
   const records = networkFindings(item);
@@ -56,12 +56,12 @@ export default function IndicatorContext({ params, queue }: DemoLookupProps) {
   return <div className="indicators-screen">
     <Title>Network</Title>
     <section className="panel indicators-context-summary">
-      <small>통신 근거</small>
+      <small>Network evidence</small>
       <p className="mono">{item.value}</p>
     </section>
     <div className="indicators-grid indicators-context-grid">
       <section className="panel">
-        <PanelHead title="관측 기록"/>
+        <PanelHead title="Observed records"/>
         <div className="indicators-records">
           {records.map(record => <a key={record.id} className="indicators-finding indicators-context-record"
             aria-current={params.selected === record.id ? 'true' : undefined}
@@ -73,7 +73,7 @@ export default function IndicatorContext({ params, queue }: DemoLookupProps) {
             <ArrowRight size={16} aria-hidden="true"/>
           </a>)}
         </div>
-        <footer className="indicators-footer"><small>사건</small><span className="mono">K-024</span></footer>
+        <footer className="indicators-footer"><small>Case</small><span className="mono">K-024</span></footer>
       </section>
       <Reputation item={item} queue={queue} detailLink={detailLink}/>
     </div>

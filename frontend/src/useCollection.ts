@@ -17,7 +17,7 @@ export function useCollection<T>(url: string | undefined) {
         const page: List<T> = body.data;
         items.push(...page.items);
         if (!page.has_more) break;
-        if (!page.items.length) throw new Error('목록 페이지를 끝까지 읽지 못했습니다.');
+        if (!page.items.length) throw new Error('The API returned an empty page before the end of the record list.');
       }
       if (!controller.signal.aborted) setResult({ url, items });
     };

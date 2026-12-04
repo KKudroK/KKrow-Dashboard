@@ -35,23 +35,24 @@ function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: Url
 
 function Screen({ page, params, activeCase }: { page: string; params: UrlParams; activeCase: CaseSummary }) {
   const memory = page === 'workload' && !!params.evidence && ['resources','execution','stacks'].includes(params.evidence);
-  const process = useApi<Process>(params.process_id && (memory || page === 'network') ? '/processes/' + encodeURIComponent(params.process_id) : null);
-  const filterPage = usePage(params);
   const packetFilters = page === 'network' && params.view === 'packet-filters';
+  const resolveProcess = memory || (page === 'network' && !packetFilters);
+  const process = useApi<Process>(params.process_id && resolveProcess ? '/processes/' + encodeURIComponent(params.process_id) : null);
+  const filterPage = usePage(params);
   const filters = useApi<MemoryPage<FilterEvidence>>(packetFilters ? '/memory/filters' : null, {
     node: params.node, process_id: params.process_id, pod_uid: params.pod_uid, limit: memoryPageSize, offset: (filterPage-1)*memoryPageSize
   });
   if (memory) return <QueryState query={process} fallback={<LoadingRows/>}>{p => <WorkloadMemory params={params} activeCase={activeCase} process={p}/>}</QueryState>;
   if (packetFilters) {
     const link = (changes: RouteParams) => href('network', {...params, ...changes});
-    return <div className="network-screen live-screen"><Title end={<a className="btn" href={href('workload',{...params,evidence:'resources',view:null})}>메모리 근거</a>}>Network</Title>
+    return <div className="network-screen live-screen"><Title end={<a className="btn" href={href('workload',{...params,evidence:'resources',view:null})}>Memory evidence</a>}>Network</Title>
       <PacketFilters query={filters} params={params} link={link} activeCase={activeCase} controls={null} page={filterPage}/></div>;
   }
   if (page === 'workload') return <Workload activeCase={activeCase} params={params}/>;
   if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
   if (page === 'indicators') return <Indicators params={params}/>;
   if (page === 'network') {
-    if (params.process_id && !process.data) return <QueryState query={process} fallback={<LoadingRows/>}>{() => null}</QueryState>;
+    if (params.process_id && !process.data) return <QueryState language="en" query={process} fallback={<LoadingRows label="Loading process"/>}>{() => null}</QueryState>;
     const scope = process.data ? {...params,node:process.data.node_id,pid:String(process.data.host_pid)} : params;
     return <V13Network params={scope} caseId={activeCase.case_id} nodes={activeCase.nodes.map(n=>({node_id:n.id,node_name:n.name}))}/>;
   }
@@ -60,7 +61,7 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 
 export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
   const query = useApi<CaseSummary>('/case');
-  const loadingLabel = page === 'indicators' ? 'Loading indicators'
+  const loadingLabel = page === 'indicators' ? 'Loading indicators' : page === 'network' ? 'Loading Network'
     : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;
   return <QueryState query={query} language={loadingLabel ? 'en' : 'ko'}
     fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>

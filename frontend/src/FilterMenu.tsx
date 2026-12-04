@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
-export default function FilterMenu({ name, options, selected, onChange, allLabel = '전체', includeAll = true }: {
+export default function FilterMenu({ name, options, selected, onChange, language = 'ko', allLabel = language === 'en' ? 'All' : '전체', includeAll = true }: {
   name: string;
+  language?: 'en' | 'ko';
   options: readonly { id: string; name: string; muted?: boolean }[];
   selected?: string;
   onChange: (value: string) => void;
@@ -40,16 +41,16 @@ export default function FilterMenu({ name, options, selected, onChange, allLabel
           close();
         }
       }}>
-      <summary className="btn live-filter-trigger" ref={trigger} aria-label={`${name} 선택, ${label}`}>
+      <summary className="btn live-filter-trigger" ref={trigger} aria-label={language === 'en' ? `Select ${name}, ${label}` : `${name} 선택, ${label}`}>
         <span>{label}</span><ChevronDown aria-hidden="true"/>
       </summary>
-      <div className="live-filter-options" role="group" aria-label={name + ' 필터'} tabIndex={-1}>
+      <div className="live-filter-options" role="group" aria-label={name + (language === 'en' ? ' filter' : ' 필터')} tabIndex={-1}>
         {(includeAll ? [{ id: '', name: allLabel }, ...options] : options).map((option, index, choices) => {
           const active = option.id === (activeOption?.id ?? '');
           const mutedStart = option.muted && !choices[index - 1]?.muted;
           return <button type="button" key={option.id}
             className={[option.muted && 'muted-option', mutedStart && 'muted-start'].filter(Boolean).join(' ') || undefined}
-            aria-label={option.muted ? option.name + ', 저장된 CFG 없음' : undefined}
+            aria-label={option.muted ? option.name + (language === 'en' ? ', no saved CFG' : ', 저장된 CFG 없음') : undefined}
             aria-pressed={active} onClick={() => {
             close();
             if (!active) onChange(option.id);
@@ -57,7 +58,7 @@ export default function FilterMenu({ name, options, selected, onChange, allLabel
             <span>{option.name}</span>{active && <Check size={15} aria-hidden="true"/>}
           </button>;
         })}
-        {!includeAll && !options.length && <p className="live-filter-empty">선택할 항목이 없습니다.</p>}
+        {!includeAll && !options.length && <p className="live-filter-empty">{language === 'en' ? 'No options available.' : '선택할 항목이 없습니다.'}</p>}
       </div>
     </details>
   </div>;
