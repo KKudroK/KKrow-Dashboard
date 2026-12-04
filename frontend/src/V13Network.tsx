@@ -6,7 +6,7 @@ import { NetworkSkeleton } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
-import { apiUrl, canonicalIp, endpoint, externalConntrack, evidenceLink, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
+import { apiUrl, canonicalIp, endpoint, externalConntrack, evidenceLink, evidenceTab, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, networkFilters, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 import './Network.css';
 
@@ -61,14 +61,14 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
   </section>;
 }
 
-function PeerSockets({ params, sockets, caseId, addresses, internal }: { params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string>; internal: InternalSocketEvidence }) {
+function PeerSockets({ params, sockets, caseId, addresses, internal, scopeLabel }: { params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string>; internal: InternalSocketEvidence; scopeLabel?: string }) {
   const rows = sockets.filter(row => matchesPeer(row, params.peerIp, params.peerPort));
-  const scope = { node: params.node, pod: params.pod || params.pod_uid, pid: params.pid };
+  const scope = { ...networkFilters(params), workload_pod: params.workload_pod };
   const peer = { ...scope, peerIp: params.peerIp, peerPort: params.peerPort };
   const classifications = new Set(rows.map(row => socketScope(row, addresses, internal)));
   if (!classifications.size) classifications.add(socketScope({dst_ip: params.peerIp}, addresses));
   const tone = scopeOptions.find(([id]) => classifications.has(id))?.[2];
-  return <div className="network-screen live-screen"><Title end={<div className="network-actions network-peer-actions">
+  return <div className="network-screen live-screen"><Title sub={scopeLabel} end={<div className="network-actions network-peer-actions">
     <a className="btn" href={href('network', scope)}>통계로 돌아가기</a>
     <a className="btn" href={evidenceLink('sockets', peer, {kind:'all-sockets'})}>Evidence</a>
     <a className="btn" href={evidenceLink('queues', peer)}>TCP Queues</a>
@@ -92,21 +92,31 @@ function PeerSockets({ params, sockets, caseId, addresses, internal }: { params:
 }
 
 export default function V13Network({ params, caseId, nodes }: { params: UrlParams; caseId: string; nodes: {node_id:string; node_name:string}[] }) {
-  const filters = new URLSearchParams();
-  for (const key of ['node', 'pid', 'pod']) if (params[key]) filters.set(key, params[key]!);
-  if (!params.pod && params.pod_uid) filters.set('pod', params.pod_uid);
-  const result = useCollection<Socket>('/api/v1/v13/sockets?' + filters);
+  const filters = networkFilters(params);
+  const scope = { ...filters, workload_pod: params.workload_pod };
+  const result = useCollection<Socket>(apiUrl('sockets', filters));
   const unknown = params.view === 'unknown';
   const evidence = !unknown && (params.view === 'evidence' || params.view === 'pod-diff' || !!(params.tab || params.evidence_id));
   const peerView = params.view === 'peer' && !!params.peerIp;
   const needsRefs = (!evidence && !peerView) || params.kind === 'socket_reference';
-  const scope = { node: params.node, pid: params.pid, pod: params.pod || params.pod_uid };
-  const refs = useCollection<Row>(needsRefs ? apiUrl('socket-references', scope) : undefined);
+  const processResult = useNetworkRead<{ total: number; items: { comm: string | null; pod_uid: string | null }[] }>(
+    scope.pid ? apiUrl('processes', {node: scope.node, pid: scope.pid, limit: 1}) : undefined
+  );
+  const processPage = processResult?.data;
+  const pods = useCollection<Row>(apiUrl('pods'));
+  const findPodName = (uid: string | undefined) => {
+    const name = uid && pods?.items?.find(p => p.pod_uid === uid && (!scope.node || p.node_id === scope.node))?.pod_name;
+    return typeof name === 'string' ? name : undefined;
+  };
+  const nodeLabel = nodes.find(n => n.node_id === scope.node)?.node_name || scope.node || '전체 노드';
+  const processName = processPage && processPage.total > 1 ? '프로세스 ' + processPage.total + '개' : processPage?.items[0]?.comm;
+  const scopeLabel = scope.pid ? [nodeLabel, processName, 'PID ' + scope.pid].filter(Boolean).join(' / ') :
+    scope.pod ? [nodeLabel, findPodName(scope.pod) || scope.pod, 'Pod 전체'].join(' / ') : undefined;
+  const refs = useCollection<Row>(needsRefs ? apiUrl('socket-references', filters) : undefined);
   const nodeEvidenceInScope = !scope.pod && !scope.pid;
   const nodeSockets = useCollection<Row>(!nodeEvidenceInScope && result?.items ? apiUrl('sockets', {node:scope.node}) : undefined);
   const capturedSockets = nodeEvidenceInScope ? result : nodeSockets;
   const unmatched = useMemo(() => missingSocketReferences(refs?.items || [], capturedSockets?.items || []), [refs, capturedSockets]);
-  const pods = useCollection<Row>(apiUrl('pods'));
   const config = useNetworkRead<{ service_ips: string[] }>(apiUrl('network-config'));
   const dnat = useCollection<Row>(apiUrl('peer-relations', {kind:'conntrack_dnat'}));
   const connections = useCollection<Row>(apiUrl('conntrack', {node:scope.node}));
@@ -162,14 +172,25 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
     return { pods: sorted(pods), peers: sorted(peers), withPeer, scopes, groups };
   }, [result, addresses, internal, selectedScope, podNamespaces]);
   const total = result?.items?.length;
-  const failure = result?.error || pods?.error || config?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error;
-  if (failure) return <div className="network-screen"><Title>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
-  if (!result || !capturedSockets || !pods || !config || !dnat || !connections || (needsRefs && !refs)) return <NetworkSkeleton/>;
+  let emptySocketsLabel: string | undefined;
+  if (scope.pid && total === 0) {
+    if (scope.pod) emptySocketsLabel = '선택한 Pod와 프로세스 범위에 저장된 소켓이 없습니다.';
+    else if (!scope.node || (processPage?.total ?? 0) > 1) emptySocketsLabel = '선택한 PID 범위에 저장된 소켓이 없습니다.';
+    else emptySocketsLabel = '이 프로세스에 저장된 소켓이 없습니다.';
+  } else if (scope.pod && total === 0) emptySocketsLabel = '이 Pod에 저장된 소켓이 없습니다.';
+  const resolveDiffPod = evidence && evidenceTab(params) === 'diff' && params.group !== 'relations'
+    && scope.pid && !scope.workload_pod && !scope.pod;
+  const failure = result?.error || pods?.error || config?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error || (resolveDiffPod && processResult?.error);
+  if (failure) return <div className="network-screen"><Title sub={scopeLabel}>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
+  if (!result || !capturedSockets || !pods || !config || !dnat || !connections || (needsRefs && !refs) || (resolveDiffPod && !processPage)) return <NetworkSkeleton/>;
   const sockets = result.items || [];
-  if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal} caseId={caseId}/>;
+  if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal} caseId={caseId} scopeLabel={scopeLabel}/>;
   if (evidence) {
-    return <V13NetworkEvidence params={params} sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
-      connectionRows={connections.items || []} caseId={caseId} nodes={nodes}/>;
+    const workloadPod = scope.workload_pod || (resolveDiffPod && processPage?.total === 1 ? processPage.items[0]?.pod_uid : undefined);
+    const diffPod = workloadPod || scope.pod;
+    return <V13NetworkEvidence params={workloadPod ? {...params, workload_pod: workloadPod} : params} diffPodName={findPodName(diffPod)}
+      sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
+      connectionRows={connections.items || []} caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel}/>;
   }
   const incomplete = summary.scopes.unknown || 0;
   const classified = summary.withPeer + incomplete + unmatched.length;
@@ -179,7 +200,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
     ['socket_reference', '소켓 본체 미복원 참조', unmatched.length, 'FD가 가리키는 소켓 주소에 해당하는 소켓 기록이 없습니다.'],
   ] as const;
   return <div className="network-screen live-screen">
-    <Title end={unknown ? <a className="btn" href={href('network',scope)}>통신 범위로 돌아가기</a> : <div className="network-actions">
+    <Title sub={scopeLabel} end={unknown ? <a className="btn" href={href('network',scope)}>통신 범위로 돌아가기</a> : <div className="network-actions">
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>전체 보기</a>}
       {selectedScope && <a className="btn" href={href('network',scope)}>통신 범위 해제</a>}
       <a className="btn" href={evidenceLink('overview', scope)}>Evidence</a>
@@ -187,7 +208,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
     <div className="network-body">{result?.error ? <Empty>{result.error}</Empty> : total === undefined ? <Empty>소켓을 불러오는 중입니다.</Empty> : <>
       {!unknown && <section className="panel network-scope"><div className="network-scope-heading"><h2>통신 범위</h2>
         <FilterMenu name="노드" allLabel="전체 노드" options={nodes.map(n => ({id:n.node_id,name:n.node_name || n.node_id}))} selected={scope.node} onChange={node => go('network',{node})}/>
-        <span className="network-scope-total"><b>{total}</b> 저장된 소켓</span></div>
+        <span className="network-scope-total">{emptySocketsLabel || <><b>{total}</b> 저장된 소켓</>}</span></div>
         <p className="network-scope-basis">통신 범위 집계 근거 <b>{classified}개</b> (상대 IP 확인 {summary.withPeer}개, 상대 IP 미복원 소켓 {incomplete}개, 소켓 본체 미복원 참조 {unmatched.length}개)</p>
         <div className="bar network-bar">{scopeOptions.map(([id,,color]) =>
           <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>)}</div>
@@ -236,7 +257,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
         </div></section>}
       {!unknown && <div className="network-evidence-grid network-overview-grid live-network-overview">
         <Distribution title="Pod별 통신 분포" column="Pod / 네임스페이스" buckets={summary.pods} podView activePod={scope.pod}
-          resetPod={scope.pod && href('network', { node: scope.node, pid: scope.pid, scope: selectedScope })}
+          resetPod={scope.pod && href('network', { ...scope, pod: undefined, scope: selectedScope })}
           to={b => href('network', { ...scope, scope:selectedScope, node: b.node, pod: b.pod })}/>
         <Distribution title="주요 통신 상대" column="상대 IP:포트" buckets={summary.peers}
           page={Number(params.peerPage)} onPage={peerPage => go('network', { ...params, peerPage })}

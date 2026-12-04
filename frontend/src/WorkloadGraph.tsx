@@ -1,12 +1,15 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import podIcon from './assets/workload/pod.png';
 import processIcon from './assets/workload/process.png';
+import { Empty, Facts, href } from './ui';
 import './Workload.css';
 import './WorkloadGraph.css';
 
-function Column({ name, color, icon, items, toList, count = items.length, countLabel }: {
+function Column({ name, color, icon, items, toList, count = items.length, onSelect, activeStep }: {
   name: string; color: string; icon: React.ReactNode;
-  items: WorkloadCard[]; count?: number; toList?: string; countLabel?: string;
+  items: WorkloadCard[]; count?: number; toList?: string;
+  onSelect?: React.MouseEventHandler<HTMLAnchorElement>;
+  activeStep: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const selectedId = items.find(item => item.selected)?.id;
@@ -19,15 +22,15 @@ function Column({ name, color, icon, items, toList, count = items.length, countL
     const zoom = list.currentCSSZoom || Number(getComputedStyle(document.documentElement).zoom) || 1;
     if (selected.top < area.top) list.scrollTop += Math.floor((selected.top - area.top) / zoom);
     else if (selected.bottom > area.bottom) list.scrollTop += Math.ceil((selected.bottom - area.bottom) / zoom);
-  }, [selectedId]);
+  }, [selectedId, activeStep]);
   return <div className={'node-column ' + color}>
-    <div className="column-label">{toList ? <a href={toList} title={name + ' 목록 열기'}>{name}</a> : <span>{name}</span>}
-      <span>{countLabel && countLabel + ' '}{count}</span></div>
-    <div ref={listRef} className="node-list" role="region" aria-label={name + ' 목록'} tabIndex={items.some(item => item.to) ? 0 : undefined}>{items.map(item =>
+    <div className="column-label">{toList ? <a href={toList} title={`Open the ${name} list`}>{name}</a> : <span>{name}</span>}
+      <span>{count}</span></div>
+    <div ref={listRef} className="node-list" role="region" aria-label={name + ' list'} tabIndex={items.length ? 0 : undefined}>{items.map(item =>
       <a key={item.id} className={'node' + (item.selected ? ' selected' : '') + (item.withoutRelations ? ' without-relations' : '')}
         data-workload-card={item.id}
         title={item.tooltip || item.title}
-        href={item.to} aria-current={item.to && item.selected ? 'true' : undefined}>
+        href={item.to} onClick={onSelect} aria-current={item.selected ? 'true' : undefined}>
         {icon}
         <span className="workload-card-label"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
       </a>
@@ -35,39 +38,102 @@ function Column({ name, color, icon, items, toList, count = items.length, countL
   </div>;
 }
 
-export type WorkloadCard = { id: string; title: string; sub?: string; tooltip?: string; selected: boolean; to?: string; withoutRelations?: boolean };
+type WorkloadCard = {
+  id: string; title: string; sub?: string; tooltip?: string;
+  selected: boolean; to: string; withoutRelations?: boolean;
+};
 export type Relation = { from: string; to: string; tone: 'amber' | 'purple' };
-export default function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations, podList, processList }: {
+
+export function processRuntime(process: {
+  runtime_family?: string | null; runtime?: string | null; runtime_version?: string | null;
+}, includeVersion = false) {
+  const rawFamily = (process.runtime_family?.trim() || process.runtime?.trim())?.toLowerCase();
+  const family = rawFamily === 'go' ? 'Go' : rawFamily === 'rust' ? 'Rust' :
+    rawFamily === 'native' ? 'Native' : undefined;
+  if (!family || !includeVersion) return family;
+  const version = process.runtime_version?.trim();
+  return [family, family === 'Go' ? version?.replace(/^go(?=\d)/i, '') : version].filter(Boolean).join(' ');
+}
+
+export function PodDetails({ name, uid, node, nodeName, namespace, multipleNodes = false }: {
+  name: string; uid: string | null; node: string | null; nodeName: string | null; namespace: string | null;
+  multipleNodes?: boolean;
+}) {
+  if (!uid) return <Empty>Pod membership is unknown. Select a process to view its network activity.</Empty>;
+  return <div className="detail-body" role="region" aria-label="Selected Pod details" tabIndex={0}>
+    <h3>{name}</h3>
+    {multipleNodes && <p className="muted">This Pod was observed running on multiple nodes. This view shows relationships from the selected node.</p>}
+    <Facts items={[[ multipleNodes ? 'Observation Node' : 'Node', nodeName || node || 'Unknown' ], [ 'Namespace', namespace || 'Unknown' ], [ 'Pod UID', uid ]]}/>
+    <div className="bottom-actions">
+      <a className="btn primary" href={href('network', { node, pod: uid })}>Open Network</a>
+    </div>
+  </div>;
+}
+
+const steps = ['pods', 'containers', 'processes'] as const;
+type Step = typeof steps[number];
+const stepLabels: Record<Step, string> = { pods: 'Pod', containers: 'Containers', processes: 'Processes' };
+
+export default function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations, podList, processList, selectionStep = 'pods' }: {
   pods: WorkloadCard[]; podCount: number; containers: WorkloadCard[]; containerCount: number;
-  processes: WorkloadCard[]; relations: Relation[]; podList: string; processList: string;
+  processes: WorkloadCard[]; relations: Relation[]; podList: string; processList: string; selectionStep?: Step;
 }) {
   const graphRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
+  const pendingFocus = useRef<Step | null>(null);
+  const [stepOverride, setStepOverride] = useState<{ step: Step; selection: Step }>();
+  const step = stepOverride?.selection === selectionStep ? stepOverride.step : selectionStep;
+  const pod = pods.find(item => item.selected);
+  const container = containers.find(item => item.selected);
+
+  function advance(event: React.MouseEvent<HTMLAnchorElement>, next: Step) {
+    if (!stepsRef.current?.offsetParent || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    pendingFocus.current = next;
+    setStepOverride(undefined);
+  }
+
+  useLayoutEffect(() => {
+    if (pendingFocus.current !== step) return;
+    pendingFocus.current = null;
+    stepsRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+  }, [step]);
+
   useLayoutEffect(() => {
     const graph = graphRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!graph || !canvas || !ctx) return;
 
+    const endpoints = new Set(relations.flatMap(({ from, to }) => [from, to]));
+    const lists = Array.from(graph.querySelectorAll<HTMLElement>('.node-list'), list => ({
+      list,
+      cards: Array.from(list.querySelectorAll<HTMLElement>('[data-workload-card]'))
+        .filter(card => endpoints.has(card.dataset.workloadCard!))
+    }));
     const draw = () => {
+      if (!canvas.clientWidth) return;
       const origin = graph.getBoundingClientRect();
       if (!origin.width || !origin.height) return;
       const scale = Math.min(window.devicePixelRatio || 1, 4096 / origin.width, 4096 / origin.height);
-      canvas.width = Math.ceil(origin.width * scale);
-      canvas.height = Math.ceil(origin.height * scale);
+      const width = Math.ceil(origin.width * scale);
+      const height = Math.ceil(origin.height * scale);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.clearRect(0, 0, width / scale, height / scale);
       ctx.lineWidth = 2;
       const colors = getComputedStyle(graph);
       const cards = new Map<string, { left: number; right: number; middle: number }>();
-      for (const list of graph.querySelectorAll<HTMLElement>('.node-list')) {
+      for (const { list, cards: endpointsInList } of lists) {
+        if (!endpointsInList.length) continue;
         const bounds = list.getBoundingClientRect();
-        for (const card of list.querySelectorAll<HTMLElement>('[data-workload-card]')) {
-          const id = card.dataset.workloadCard;
+        for (const card of endpointsInList) {
           const rect = card.getBoundingClientRect();
           const top = Math.max(rect.top, bounds.top);
           const bottom = Math.min(rect.bottom, bounds.bottom);
-          if (id && bottom > top) {
-            cards.set(id, { left: rect.left, right: rect.right, middle: (top + bottom) / 2 });
+          if (bottom > top) {
+            cards.set(card.dataset.workloadCard!, { left: rect.left, right: rect.right, middle: (top + bottom) / 2 });
           }
         }
       }
@@ -105,21 +171,31 @@ export default function RelationshipGraph({ pods, podCount, containers, containe
     };
   }, [relations]);
 
-  return <div className="graph-scroll" role="region" aria-label="워크로드 계층">
-    <div className="graph live-workload-graph" ref={graphRef}>
+  return <div className="graph-scroll" role="region" aria-label="Workload hierarchy">
+    <nav className="workload-steps" aria-label="Workload steps" ref={stepsRef}>
+      {steps.map(item => <button type="button" key={item} className="btn" aria-pressed={step === item}
+        disabled={(item === 'containers' && !pod) || (item === 'processes' && !container)}
+        onClick={() => setStepOverride({ step: item, selection: selectionStep })}>{stepLabels[item]}</button>)}
+    </nav>
+    <div className="graph live-workload-graph" ref={graphRef} data-step={step}>
       {!!relations.length && <canvas ref={canvasRef} className="live-workload-relations" aria-hidden="true"/>}
-      <Column toList={podList} name="POD" color="blue" items={pods} count={podCount} countLabel="현재 목록"
-        icon={<img className="workload-node-icon" src={podIcon} width="20" height="20" alt=""/>}/>
-      <div>
-        <Column key={pods.find(pod => pod.selected)?.id} name="CONTAINER" color="amber"
+      <div className="workload-pods">
+        <Column toList={podList} name="Pod" color="blue" items={pods} count={podCount} activeStep={step === 'pods'}
+          onSelect={event => advance(event, 'containers')}
+          icon={<img className="workload-node-icon" src={podIcon} width="20" height="20" alt=""/>}/>
+      </div>
+      <div className="workload-containers">
+        {pod && <p className="workload-step-context">{pod.title}</p>}
+        <Column key={pod?.id} name="Containers" color="amber" activeStep={step === 'containers'} onSelect={event => advance(event, 'processes')}
           icon={<span className="workload-node-icon workload-container-icon" aria-hidden="true"/>}
           items={containers} count={containerCount}/>
-        {!containers.length && <p className="live-workload-empty">연결된 컨테이너가 없습니다.</p>}
+        {!containers.length && <p className="live-workload-empty">No containers linked to this Pod.</p>}
       </div>
-      <div>
-        <Column key={containers.find(container => container.selected)?.id} toList={processList} name="PROCESS" color="purple" items={processes}
+      <div className="workload-processes">
+        {pod && container && <p className="workload-step-context">{pod.title} / {container.title}</p>}
+        <Column key={container?.id} toList={processList} name="Processes" color="purple" items={processes} activeStep={step === 'processes'}
           icon={<img className="workload-node-icon" src={processIcon} width="20" height="20" alt=""/>}/>
-        {!processes.length && <p className="live-workload-empty">연결된 프로세스가 없습니다.</p>}
+        {!processes.length && <p className="live-workload-empty">No linked processes.</p>}
       </div>
     </div>
   </div>;
