@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useId, useMemo, useRef } from 'react';
 import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
 import FilterMenu from './FilterMenu';
-import { pageSize, usePage, useApi, useScreenPreparation, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
+import { pageSize, usePage, useApi, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import codeIcon from '../assets/cfg/code.png';
 import { InvestigationSkeleton } from '../Skeleton';
@@ -23,8 +23,10 @@ function branchLabel(kind: FlowEdge['kind']) {
 }
 
 function edgeStatusLabel(edge: FlowEdge, hasBlock: boolean) {
-  if (edge.status === 'unresolved' || !edge.target) return '미해결';
-  if (edge.status === 'external' || !hasBlock) return '함수 외부';
+  if (!edge.target) return '미해결';
+  if (edge.status === 'unresolved') return edge.target_scope === 'internal' ? '함수 내부 미해결' : '미해결';
+  if (edge.target_scope === 'external' || edge.status === 'external' || edge.kind === 'tail_call') return '함수 외부';
+  if (!hasBlock) return edge.target_scope === 'internal' ? '함수 내부 미해결' : '미해결';
 }
 
 function layout(cfg: ControlFlow) {
@@ -169,7 +171,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
           return <React.Fragment key={index}>{index > 0 && ', '}{side && side + ' '}{status
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
-        }) : block.terminator === 'return' ? '함수 종료' : '—'],
+        }) : block.terminator === 'trap' ? '트랩 명령' : block.terminator === 'return' ? '함수 종료' : '—'],
         ...(block.goroutine_ids?.length ? [['고루틴', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
         ['원본 레코드', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
       ]}/>
@@ -191,17 +193,13 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
 }
 
 export default function Cfg(props: LiveScreenProps) {
-  return props.params.view === 'investigation' ? <InvestigationRoute {...props}/> : <CfgGraph {...props}/>;
-}
-
-function InvestigationRoute(props: LiveScreenProps) {
-  if (useScreenPreparation(props.onPrepared)) return null;
+  if (props.params.view !== 'investigation') return <CfgGraph {...props}/>;
   return <Suspense fallback={<InvestigationSkeleton/>}>
     <Investigation {...props}/>
   </Suspense>;
 }
 
-function CfgGraph({ params, onPrepared }: LiveScreenProps) {
+function CfgGraph({ params }: LiveScreenProps) {
   const page = usePage(params);
   const targetPage = usePage({ page: params.target_page });
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
@@ -209,7 +207,7 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
   const pickerRef = useRef<HTMLDetailsElement>(null);
   const emptyEditor = view === 'pseudocode' && params.empty === '1' && !params.function_id;
   const targets = useApi<Page<Process>>('/processes', {
-    has_target: true, view: 'cfg', scope: allFunctions ? 'all' : 'key',
+    has_target: true, view, scope: allFunctions ? 'all' : 'key',
     limit: pageSize, offset: (targetPage - 1) * pageSize
   });
   const process = useApi<Process>(params.process_id && '/processes/' + encodeURIComponent(params.process_id));
@@ -217,20 +215,17 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
   const functionOnly = !!requestedFunction && !params.target_id && !params.process_id;
   const linkedDetail = useApi<FunctionDetail>(functionOnly ? requestedFunction : null, { view });
   const candidates = targets.data?.items || [];
-  const orderedCandidates = view === 'cfg' ? [...candidates].sort((a, b) =>
-    Number((b.cfg_units ?? 0) > 0) - Number((a.cfg_units ?? 0) > 0)) : candidates;
-  const defaultTarget = orderedCandidates.find(p => view === 'cfg' ? p.cfg_units : p.code_units);
+  const defaultTarget = candidates.find(p => view === 'cfg' ? p.cfg_units : p.source_units)
+    ?? candidates.find(p => p.unreadable_units || (view === 'cfg' && p.source_units));
   const scopeConflict = !!(params.target_id && process.data && process.data.target_id !== params.target_id);
   let target = params.target_id || defaultTarget?.target_id;
   if (params.process_id) target = scopeConflict ? null : process.data?.target_id ?? null;
   else if (functionOnly) target = linkedDetail.data?.target_id ?? null;
-  const activeProcess = process.data?.target_id === target ? process.data : orderedCandidates.find(p => p.target_id === target);
-  const functions = useApi<Page<FunctionListItem> & { unfiltered_total: number }>(target ? '/functions' : null, {
+  const activeProcess = process.data?.target_id === target ? process.data : candidates.find(p => p.target_id === target);
+  const functions = useApi<Page<FunctionListItem> & { unfiltered_total: number; unreadable_total: number }>(target ? '/functions' : null, {
     target_id: target, view, scope: allFunctions ? 'all' : 'key', limit: pageSize, offset: (page - 1) * pageSize
   });
-  const items = functions.data?.items || [];
-  const availableItems = items.filter(fn => fn.representations?.some(kind => view === 'cfg'
-    ? kind.startsWith('control_flow:') : kind.startsWith('pseudocode:') || kind.startsWith('rust_like:')));
+  const availableItems = functions.data?.items || [];
   const id = target && !emptyEditor ? params.function_id || availableItems[0]?.id : undefined;
   const functionPath = id && '/functions/' + encodeURIComponent(id);
   const scopedDetail = useApi<FunctionDetail>(functionOnly ? null : functionPath, { view, target_id: target });
@@ -250,7 +245,6 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
   const blockSource = useApi<FunctionDetail>(view === 'cfg' && currentDetail ? functionPath : null, {
     view: 'pseudocode', target_id: functionOnly ? undefined : target
   });
-  if (useScreenPreparation(onPrepared, targets, process, functions, detail, blockSource)) return null;
   if (scopeConflict) return <div className="cfg-screen live-screen">
     <Title>CFG</Title><Empty>요청한 분석 대상과 프로세스의 소속이 일치하지 않습니다.</Empty>
   </div>;
@@ -258,6 +252,9 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
   const storedText = sourceDetail?.available && sourceDetail.view === 'pseudocode' && sourceDetail.target_id === target
     ? sourceDetail.pseudocode : undefined;
   const assembly = storedText?.mode === 'machine_listing';
+  const sourceLink = storedText && id
+    ? link({ function_id: id, view: 'pseudocode', block: selected })
+    : activeProcess?.source_units ? link({ function_id: null, unit: null, block: null, page: null, empty: null, view: 'pseudocode' }) : undefined;
   const nonempty = (value: string | null | undefined): value is string => Boolean(value);
   const header = activeProcess ? [
     activeProcess.pod_name, activeProcess.container_name || (activeProcess.container_id && 'ID ' + shortContainerId(activeProcess.container_id)),
@@ -267,9 +264,11 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
     activeProcess.comm, [activeProcess.runtime_family, activeProcess.runtime_version].filter(nonempty).join(' '),
     activeProcess.node_name
   ].filter(nonempty).join(' / ');
+  const unreadable = functions.data?.unreadable_total ?? 0;
+  const readNotice = unreadable > 0 && <span role="status">이 대상의 함수 상세 기록 {unreadable}개를 읽을 수 없습니다.</span>;
   const sourceStatus = <>{!emptyEditor && !id && !targets.loading && !functions.loading && !process.error && !detail.error && !targets.error && !functions.error &&
     <Empty>{target && !allFunctions && functions.data?.unfiltered_total ? <>주요 함수 기준에 맞는 함수가 없습니다. <a className="cfg-all-functions" href={scopeLink(true)}>전체 함수 보기</a></> :
-      target ? view === 'cfg' ? '선택한 대상에 저장된 CFG가 없습니다.' : '선택한 대상에 저장된 의사코드가 없습니다.'
+      unreadable ? readNotice : target ? view === 'cfg' ? '선택한 대상에 저장된 CFG가 없습니다.' : '선택한 대상에 저장된 함수 원문이 없습니다.'
       : view === 'cfg' ? '저장된 CFG 복원 결과가 없습니다.' : '저장된 의사코드가 없습니다.'}</Empty>}
     {!!targets.error && <QueryState query={targets}>{() => null}</QueryState>}
     {!!process.error && <QueryState query={process}>{() => null}</QueryState>}
@@ -296,11 +295,11 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
         ...params, target_id: target, page: next,
         ...(view === 'pseudocode' ? { function_id: id } : { function_id: null, block: null })
       })}/> : null}</QueryState>;
-  const targetOptions = orderedCandidates.reduce<{ id: string; name: string; muted: boolean }[]>((options, p) => {
+  const targetOptions = candidates.reduce<{ id: string; name: string; muted: boolean }[]>((options, p) => {
     if (p.target_id && !options.some(option => option.id === p.target_id)) {
       options.push({
         id: p.target_id, name: p.comm + ' / PID ' + p.pid + ' / ' + p.node_name,
-        muted: (p.cfg_units ?? 0) === 0
+        muted: !p.cfg_units && !p.unreadable_units
       });
     }
     return options;
@@ -309,7 +308,7 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
     const option = {
       id: target,
       name: activeProcess ? activeProcess.comm + ' / PID ' + activeProcess.pid + ' / ' + activeProcess.node_name : target,
-      muted: !!activeProcess && (activeProcess.cfg_units ?? 0) === 0
+      muted: !!activeProcess && !activeProcess.cfg_units && !activeProcess.unreadable_units
     };
     if (option.muted) targetOptions.push(option);
     else targetOptions.unshift(option);
@@ -351,6 +350,7 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
             go('cfg', { ...params, target_id: target, function_id: value, block: null });
           }}/>}</QueryState>
         {functionPager('.live-filter-trigger, .live-filter-options')}
+        {readNotice}
       </div>
     </div>
   </details>;
@@ -364,16 +364,16 @@ function CfgGraph({ params, onPrepared }: LiveScreenProps) {
       entries={entries} selectedId={id} selected={current}
       total={functions.data?.total ?? entries.length} source={source} assembly={assembly}
       state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined : sourceStatus}
-      controls={<div className="live-code-controls">{targetFilter}{scopeSwitch}
+      controls={<div className="live-code-controls">{targetFilter}{scopeSwitch}{readNotice}
         {functionPager('.explorer-items, .explorer-summary', '.function-explorer')}
       </div>}
       codeLink={selectFunction} graphLink={link({ function_id: id, view: null, empty: null })}/>;
   }
 
   return <div className="cfg-screen live-screen cfg-graph-screen">
-    <Title sub={header} end={!!cfg?.blocks?.length && id && storedText && <div className="cfg-page-actions">
-      <a className="btn primary cfg-code-link" href={link({ function_id: id, view: 'pseudocode', block: selected })}>
-        <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : '함수별 의사코드'}
+    <Title sub={header} end={sourceLink && <div className="cfg-page-actions">
+      <a className="btn primary cfg-code-link" href={sourceLink}>
+        <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? '어셈블리 목록' : storedText ? '함수별 의사코드' : '함수 원문 보기'}
       </a>
     </div>}>CFG</Title>
     <div className="cfg-layout">

@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ClueAvailability } from './code-index';
-import type { AnalysisProcess } from './evidence';
+import type { Process } from '../live/contracts';
 
 const groupLabels = {
   clues: '조사 단서 있음',
@@ -10,12 +10,12 @@ const groupLabels = {
 type Group = keyof typeof groupLabels;
 const groupOrder: Group[] = ['clues', 'unknown', 'empty'];
 
-export function hasCode(process: AnalysisProcess) {
+export function hasCode(process: Process) {
   return (process.code_units ?? 0) > 0 || (process.cfg_units ?? 0) > 0;
 }
 
-export function groupProcesses(processes: AnalysisProcess[], availability?: ClueAvailability): Record<Group, AnalysisProcess[]> {
-  const groups: Record<Group, AnalysisProcess[]> = { clues: [], unknown: [], empty: [] };
+export function groupProcesses(processes: Process[], availability?: ClueAvailability): Record<Group, Process[]> {
+  const groups: Record<Group, Process[]> = { clues: [], unknown: [], empty: [] };
   for (const process of processes) {
     const target = process.target_id;
     const hasClues = target ? availability?.[target] : undefined;
@@ -26,15 +26,15 @@ export function groupProcesses(processes: AnalysisProcess[], availability?: Clue
   return groups;
 }
 
-function processLabel(row: AnalysisProcess) {
+function processLabel(row: Process) {
   return row.comm + ' / PID ' + row.pid + ' / ' + row.node_name;
 }
 
 export function ProcessPicker({ groups, selected, onSelect, onPreview }: {
-  groups: Record<Group, AnalysisProcess[]>;
-  selected: AnalysisProcess;
+  groups: Record<Group, Process[]>;
+  selected: Process;
   onSelect: (id: string) => void;
-  onPreview?: (process: AnalysisProcess) => void;
+  onPreview?: (process: Process) => void;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);

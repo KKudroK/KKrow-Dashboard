@@ -458,6 +458,8 @@ export interface Process {
   match_status: string;
   code_units?: number;
   cfg_units?: number;
+  source_units?: number;
+  unreadable_units?: number;
 }
 
 export interface Container {
@@ -499,8 +501,12 @@ type CodeBlock = {
   assembly?: { mnemonic: string; operands: string }[];
   goroutine_ids?: string[];
 };
-type CodeEdge = { source: string; target: string | null; kind: string; status: string };
-type CodeCall = { pc: string; target?: string | null; target_name?: string | null };
+type CodeEdge = { source: string; target: string | null; kind: string; status: string; target_scope?: 'internal' | 'external' | null };
+export type CodeCall = {
+  pc: string; target?: string | null; target_name?: string | null;
+  args?: unknown[]; arg_status?: string; arg_candidates?: string[];
+  arguments?: { position: number; status: string; expression: string | null }[];
+};
 export interface ControlFlow {
   blocks: CodeBlock[];
   edges: CodeEdge[];

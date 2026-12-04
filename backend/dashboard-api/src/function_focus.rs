@@ -4,7 +4,7 @@ use rusqlite::{params_from_iter, Connection, Params};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Priority {
+pub(crate) enum Priority {
     Entry,
     Call,
     EntryCallee,
@@ -224,29 +224,8 @@ impl FunctionFocus {
         Ok(Self { ranks })
     }
 
-    pub fn target_order(&self, target: &str) -> u8 {
-        match self.ranks.get(target) {
-            Some(ranks) if ranks.values().any(|rank| *rank != Priority::ThreadPc) => 0,
-            Some(_) => 1,
-            None => 2,
-        }
-    }
-
-    pub fn select<'a>(&self, units: &[&'a CodeUnitView]) -> Vec<&'a CodeUnitView> {
-        let mut selected: Vec<_> = units
-            .iter()
-            .copied()
-            .filter_map(|unit| {
-                let group = self
-                    .ranks
-                    .get(&scoped_target_id(&unit.node_id, &unit.target_id))?;
-                Some((*group.get(&unit.unit_id)?, unit))
-            })
-            .collect();
-        selected.sort_by(|(rank_a, a), (rank_b, b)| {
-            (rank_a, &a.name, &a.unit_id).cmp(&(rank_b, &b.name, &b.unit_id))
-        });
-        selected.into_iter().map(|(_, unit)| unit).collect()
+    pub fn rank(&self, target: &str, unit_id: &str) -> Option<Priority> {
+        self.ranks.get(target)?.get(unit_id).copied()
     }
 }
 

@@ -1,25 +1,9 @@
-import type { Process, RecoveredPseudocode } from '../live/contracts';
+import type { RecoveredPseudocode } from '../live/contracts';
 import { addressKey, recoveredCalls, type CallArgument, type CallFlow, type CallSite, type RecoveredLiteral } from './calls.ts';
 
-export type AnalysisProcess = Process & { process_key?: string };
 export type Pseudocode = RecoveredPseudocode & {
   literals?: RecoveredLiteral[];
 };
-
-export interface FileRecord {
-  id: string;
-  fd: number;
-  path: string;
-  database: string;
-  inode_address: string | null;
-  unlinked: boolean | number | null;
-  json_pointer: string | null;
-}
-
-export interface FileEvidence {
-  status: 'available' | 'partial' | 'unavailable';
-  by_process: Record<string, FileRecord[]>;
-}
 
 type CodeLocation = { line: number; pcs: string[] };
 export type EvidenceSource = { kind: 'code'; location?: CodeLocation; call?: CallSite; argument?: CallArgument };
@@ -110,12 +94,14 @@ export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
       const quotedValue = argument.text === undefined ? undefined : argument.expression.slice(1, -1);
       const matchingLines = mapped.filter(line => inspected[line - 1]?.strings.some(item => item.value === quotedValue));
       const line = mapped.length === 1 ? mapped[0] : matchingLines.length === 1 ? matchingLines[0] : undefined;
-      if (line && quotedValue !== undefined) {
+      if (!argument.candidate && line && quotedValue !== undefined) {
         const matched = confirmedArgumentsByLine.get(line) ?? new Set<string>();
         matched.add(quotedValue);
         confirmedArgumentsByLine.set(line, matched);
       }
-      add(title, value, { kind: 'code', location: line ? location(line) : undefined, call, argument }, credential);
+      add(argument.candidate ? '호출 인자 후보' : title, value,
+        { kind: 'code', location: line ? location(line) : undefined, call, argument },
+        argument.candidate ? undefined : credential);
     }
   }
 
@@ -136,21 +122,6 @@ export function codeEvidence(source?: Pseudocode, cfg?: CallFlow): Evidence[] {
   });
 
   return results;
-}
-
-export function processFiles(process: AnalysisProcess, files: FileEvidence | undefined): FileRecord[] {
-  const prefix = process.node_name + ':';
-  const matchingFiles = process.process_key ? files?.by_process[JSON.stringify([process.node_name, process.process_key])] : undefined;
-  // The cluster index can prepend the node to the same process key stored in a node DB.
-  const nodeFiles = process.process_key?.startsWith(prefix)
-    ? files?.by_process[JSON.stringify([process.node_name, process.process_key.slice(prefix.length)])] : undefined;
-  return matchingFiles ?? nodeFiles ?? [];
-}
-
-export function matchingOpenFiles(item: Evidence, records: FileRecord[]): FileRecord[] {
-  const path = item.source.argument?.reference?.recoveredText ?? item.value;
-  if (!path.startsWith('/') || (item.credential !== 'path' && item.title !== '파일 접근 호출의 경로 인자')) return [];
-  return records.filter(record => record.path === path);
 }
 
 export function evidenceLocation(source: EvidenceSource): string {

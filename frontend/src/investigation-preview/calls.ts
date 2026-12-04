@@ -1,16 +1,15 @@
-import type { ControlFlow } from '../live/contracts';
+import type { CodeCall, ControlFlow } from '../live/contracts';
 
 export type RecoveredLiteral = { kind?: string; text?: string; address?: string; pc?: string };
-export type CallRecord = { pc: string; target?: string | null; target_name?: string | null; args?: unknown[] };
-export type CallFlow = Pick<ControlFlow, 'blocks'> & { calls?: CallRecord[] | null };
+export type CallFlow = Pick<ControlFlow, 'blocks'> & { calls?: CodeCall[] | null };
 export type StringReference = {
   address: string;
   pc?: string;
   basis: 'argument_address' | 'same_pc' | 'block_value' | 'block_prefix';
   recoveredText?: string;
 };
-export type CallArgument = { position: number; expression: string; text?: string; reference?: StringReference };
-export type CallSite = { pc: string; target?: string | null; targetName?: string | null; arguments: CallArgument[] };
+export type CallArgument = { position: number; expression: string; text?: string; reference?: StringReference; candidate?: boolean };
+export type CallSite = { pc: string; target?: string | null; targetName?: string | null; argumentStatus?: string; arguments: CallArgument[] };
 
 function address(value: unknown): bigint | undefined {
   return typeof value === 'string' && /^0x[0-9a-f]+$/i.test(value) ? BigInt(value.toLowerCase()) : undefined;
@@ -69,10 +68,15 @@ export function recoveredCalls(cfg: CallFlow | undefined, literals: RecoveredLit
       && ref.instruction >= blockStart && ref.instruction < pc
       && (earlierCall === undefined || ref.instruction > earlierCall));
     const atCall = refs.filter(ref => ref.instruction === pc);
-    const args = Array.isArray(record.args) ? record.args : [];
-    const resolved = args.flatMap((arg, index): CallArgument[] => {
-      if (typeof arg !== 'string') return [];
-      const expression = arg.trim();
+    // Earlier API responses put register candidates in args without a recovery status.
+    const candidates = Array.isArray(record.arg_candidates) ? record.arg_candidates
+      : Array.isArray(record.args) ? record.args : [];
+    const args = record.arguments?.length ? record.arguments : candidates.map((expression, index) =>
+      ({ position: index + 1, status: 'candidate', expression }));
+    const hasSignature = record.arg_status === 'identified' || record.arg_status === 'partial';
+    const resolved = args.flatMap((arg): CallArgument[] => {
+      if (typeof arg.expression !== 'string') return [];
+      const expression = arg.expression.trim();
       const text = argumentText(expression);
       const pointer = explicitPointer(expression);
       let reference: StringReference | undefined;
@@ -100,8 +104,9 @@ export function recoveredCalls(cfg: CallFlow | undefined, literals: RecoveredLit
           reference = { address: match.address, pc: match.pc, basis };
         }
       }
-      return [{ position: index + 1, expression, text, reference }];
+      const candidate = !hasSignature || !arg.status || ['candidate', 'unknown', 'unavailable', 'partial', 'conditional'].includes(arg.status);
+      return [{ position: arg.position, expression, text, reference, candidate }];
     });
-    return { pc: record.pc, target: record.target, targetName: record.target_name, arguments: resolved };
+    return { pc: record.pc, target: record.target, targetName: record.target_name, argumentStatus: record.arg_status, arguments: resolved };
   });
 }

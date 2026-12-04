@@ -16,36 +16,6 @@ function ListPanel({ title, count = 5, className = '' }: { title: string; count?
   </section>;
 }
 
-function DetailPanel({ title }: { title: string }) {
-  return <section className="panel skeleton-panel skeleton-detail-panel">
-    <PanelHead title={title}/>
-    <div className="skeleton-detail-body">
-      <span className="skeleton-line skeleton-heading"/><Line size="medium"/>
-      <Rows count={5}/><span className="skeleton-line skeleton-button"/>
-    </div>
-  </section>;
-}
-
-export function CfgSkeleton() {
-  return <div className="cfg-screen live-screen skeleton-screen" role="status" aria-label="CFG를 불러오는 중입니다" aria-busy="true">
-    <Title>CFG</Title>
-    <div className="cfg-layout">
-      <section className="panel cfg-flow-panel skeleton-panel">
-        <PanelHead title="함수 제어 흐름도"/>
-        <div className="skeleton-cfg-graph">
-          <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-          <div className="skeleton-cfg-branches">
-            <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-            <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-          </div>
-          <div className="skeleton-cfg-node"><Line size="medium"/><Line size="wide"/></div>
-        </div>
-      </section>
-      <DetailPanel title="블록 상세"/>
-    </div>
-  </div>;
-}
-
 export function NetworkSkeleton() {
   return <div className="network-screen live-screen skeleton-screen" role="status" aria-label="네트워크를 불러오는 중입니다" aria-busy="true">
     <Title>Network</Title>

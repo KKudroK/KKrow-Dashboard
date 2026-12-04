@@ -217,6 +217,10 @@ impl Filters {
     }
 
     pub fn page(&self, rows: Vec<Value>) -> Value {
+        self.map_page(rows, std::convert::identity)
+    }
+
+    pub fn map_page<T>(&self, rows: Vec<T>, render: impl FnMut(T) -> Value) -> Value {
         let limit = self.limit.unwrap_or(50);
         let offset = self.offset.unwrap_or(0);
         let total = rows.len();
@@ -224,6 +228,7 @@ impl Filters {
             .into_iter()
             .skip(offset)
             .take(limit)
+            .map(render)
             .collect::<Vec<_>>();
         json!({"items": items, "total": total, "limit": limit, "offset": offset})
     }

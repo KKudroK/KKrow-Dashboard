@@ -4,7 +4,7 @@ import EvidencePanels from '../investigation-preview/EvidencePanels';
 import { groupProcesses, hasCode, ProcessPicker } from '../investigation-preview/ProcessPicker';
 import { readJson } from '../investigation-preview/api';
 import type { CallFlow } from '../investigation-preview/calls';
-import { isInvestigationClue, type ClueAvailability, type CodeIndex } from '../investigation-preview/code-index';
+import type { ClueAvailability, CodeIndex } from '../investigation-preview/code-index';
 import { codeEvidence, type Pseudocode } from '../investigation-preview/evidence';
 import { Empty, Title, go, href } from '../ui';
 import { QueryState, useApi, type LiveScreenProps } from './api';
@@ -50,7 +50,7 @@ async function readCluePage(target: string, activeCase: CaseRef, current: ScanSt
   }
   signal.throwIfAborted();
   const functions = page.items.flatMap(({ pseudocode, cfg, complete, ...fn }) => {
-    const evidence = codeEvidence(pseudocode ?? undefined, cfg ?? undefined).filter(isInvestigationClue);
+    const evidence = codeEvidence(pseudocode ?? undefined, cfg ?? undefined);
     const source = pseudocode && { code: pseudocode.code, mode: pseudocode.mode };
     return evidence.length ? [{ ...fn, evidence, source: source ?? undefined }] : [];
   });
@@ -75,7 +75,7 @@ function loadCluePage(key: string, target: string, activeCase: CaseRef, current:
   return request;
 }
 
-export async function preloadClues(target: string, activeCase: CaseRef) {
+async function preloadClues(target: string, activeCase: CaseRef) {
   const key = scanKey(target, activeCase);
   const saved = cachedScans.get(key);
   if (preloading || saved?.done) return;
@@ -129,8 +129,6 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
   process: Process; activeCase: CaseRef; preferredFunction: string;
   onAnalyzed: (target: string, hasClues: boolean) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState('');
   const hasStoredRecords = process.code_units !== 0 || hasCode(process);
   const target = hasStoredRecords ? process.target_id : null;
   const { scan, retry } = useClues(target, activeCase);
@@ -149,9 +147,8 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
       <button type="button" className="btn" onClick={retry}>다시 불러오기</button>
     </div>}
     <div className="ci-workspace">
-      <EvidencePanels process={process} openFiles={[]} index={index} preferredFunction={preferredFunction}
-        sourceMode="live" scopeStatus={status} emptyLabel={scanning ? '이 프로세스의 조사 단서를 찾는 중입니다.' : undefined}
-        query={query} onQuery={setQuery} selected={selected} onSelect={setSelected}/>
+      <EvidencePanels index={index} preferredFunction={preferredFunction} scopeStatus={status}
+        emptyLabel={scanning ? '이 프로세스의 조사 단서를 찾는 중입니다.' : undefined}/>
     </div>
   </>;
 }
