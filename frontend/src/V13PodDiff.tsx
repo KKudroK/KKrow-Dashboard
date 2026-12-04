@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useCollection } from './useCollection';
 import { DataSource, MiniBars } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
+import HelpTip from './live/HelpTip';
 import { Empty, Metrics, PanelHead } from './ui';
 import { LoadingRows } from './Skeleton';
 import { apiUrl, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
@@ -52,20 +53,25 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
   }
   const singleObservation = baseline.length + target.length === 1 ? baseline[0] || target[0] : undefined;
   const singleEvidence = singleObservation && evidence(singleObservation);
-  const observationGroups = [['Observed only in the baseline pod', baseline], ['Observed only in the comparison pod', target]] as const;
+  const observationGroups = [
+    { label: 'Baseline only', records: baseline, help: '두 Pod를 비교했을 때 기준 Pod에서만 관측된 네트워크 기록 수입니다.' },
+    { label: 'Comparison only', records: target, help: '두 Pod를 비교했을 때 해당 행의 비교 Pod에서만 관측된 네트워크 기록 수입니다.' },
+  ];
   return <>
     <Metrics items={[[ 'Baseline pod',field(base,'baseline'),'network-pod-diff-name' ],['Comparison pod',pair ? field(pair.row,'candidate') : '—','network-pod-diff-name'],
-      ['Network observations unique to the baseline pod',baseline.length],['Network observations unique to the comparison pod',target.length]]}/>
+      ...observationGroups.map(({label, records}) => [label, records.length] as const)]}/>
     <div className="network-evidence-grid network-pod-diff-grid"><section className="panel network-pod-diff-list">
       <PanelHead title="Pod Diff" sub={caseId + ' / ' + (podName || selectedPod || shown(base.workload_stem))} end={choices.length > 1 && <FilterMenu language="en" name="Comparison group"
         options={choices.map(row => ({id:podKey(row,'baseline'),name:field(row,'baseline')}))} selected={podKey(base,'baseline')} includeAll={false}
         onChange={value=>{const r=choices.find(row=>podKey(row,'baseline')===value); if(r) location.hash=link(r);}}/>}/>
-      <div className="network-records"><div className="network-pod-diff-bars"><MiniBars items={[[ 'Baseline only',baseline.length ],['Comparison only',target.length]]}/></div>
+      <div className="network-records"><div className="network-pod-diff-bars"><MiniBars items={observationGroups.map(({label, records}) => [label, records.length])}/></div>
         <div className="table-wrap" role="region" aria-label="Pod comparison list" tabIndex={0}>
-          <table className="network-record-table network-pod-diff-table">
-            <caption>Counts include network observations recorded in only one of the two pods.</caption>
-            <thead><tr><th scope="col">Pod to compare</th><th scope="col">Network observations unique to the baseline pod</th>
-              <th scope="col">Network observations unique to this pod</th></tr></thead>
+          <table className="network-record-table network-pod-diff-table" aria-label="Network observations by pod">
+            <thead><tr><th scope="col">Pod to compare</th>
+              {observationGroups.map(({label, help}) => <th key={label} scope="col">
+                {label} <HelpTip lang="ko" text={help}/>
+              </th>)}
+            </tr></thead>
           <tbody>{pairs.map(p=><tr key={podKey(p.row,'candidate')} className={p===pair?'network-selected':undefined}><td><a href={link(p.row)} aria-current={p === pair ? "true" : undefined}>{field(p.row,'candidate')}</a></td>
             <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody></table></div>
       </div><DataSource>analysis.db / replica_differences</DataSource></section>
@@ -74,7 +80,7 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
           <div className="network-detail" tabIndex={0}>
             <h3>{field(base,'baseline')} / {field(pair.row,'candidate')}</h3>
             <div className="network-pod-diff-observations">
-              {observationGroups.map(([label, records]) => records.length > 0 && <section key={label}>
+              {observationGroups.map(({label, records}) => records.length > 0 && <section key={label}>
                 <h4>{label}</h4>
                 <ul className="network-pod-diff-changes">
                   {records.map(row => {

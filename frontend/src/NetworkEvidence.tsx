@@ -4,6 +4,8 @@ import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, so
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
 import type { RouteParams, UrlParams } from './routeTypes';
 import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
+import { metricHelp, panelHelp } from './NetworkEvidenceHelp';
+import HelpTip from './live/HelpTip';
 
 const tabs = [['evidence', 'Overview'] as const, ...evidenceSections.map(([id, label]) => [id, label] as const)];
 const categories = [['tcp', 'TCP sockets'], ['time-wait', 'TIME_WAIT'], ['conntrack', 'conntrack'], ['external', 'External candidate']] as const;
@@ -171,13 +173,13 @@ function labViews(setTab: TabLink) {
   };
 }
 
-function Records<Row extends { id: string }>({ model, rows, total, selected, select, page, size, link, categories: options, kind, provenance }: {
+function Records<Row extends { id: string }>({ model, rows, total, selected, select, page, size, link, categories: options, kind, provenance, titleHelp }: {
   model: RecordModel<Row>; rows: readonly Row[]; total: number; selected?: Row; select: (id: string) => string;
-  page: number; size: number; link: NetworkLink; categories?: typeof categories; kind: SocketCategory; provenance: string;
+  page: number; size: number; link: NetworkLink; categories?: typeof categories; kind: SocketCategory; provenance: string; titleHelp?: string;
 }) {
   return <div className="network-evidence-grid">
     <section className="panel">
-      <PanelHead title={model.title} sub={model.source}/>
+      <PanelHead title={<>{model.title}{titleHelp && <HelpTip lang="ko" text={titleHelp}/>}</>} sub={model.source}/>
       <div className="network-records">
         {options && <nav className="network-categories" aria-label="Socket record types">
           {options.map(([id, label]) => <a key={id} className="btn" aria-current={kind === id ? 'true' : undefined}
@@ -244,9 +246,10 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     const rows = items.slice((page - 1) * size, page * size);
     const selected = rows.find(row => row.id === params.selected) || rows[0];
     const model = buildModel(selected, page);
-    return <>{heading}<Metrics items={model.metrics}/>
+    const titleHelp = tab === 'arp' || tab === 'sessions' || tab === 'unix' ? panelHelp[tab] : undefined;
+    return <>{heading}<Metrics items={model.metrics} labelExtra={titleHelp || tab === 'queues' ? metricHelp : undefined}/>
       <Records model={model} rows={rows} total={items.length} selected={selected} select={id => link({ selected: id, p: page })}
-        page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind}
+        page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind} titleHelp={titleHelp}
         provenance={legacy ? 'K-024 / sample records' : tab === 'unix' ? 'control-socket-lab / analysis-verified' : 'api-usage-lab / analysis-verified'}/>
     </>;
   }

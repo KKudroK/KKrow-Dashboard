@@ -246,7 +246,6 @@
 .network-pod-diff-bars span { overflow-wrap: anywhere; }
 .network-pod-diff-bars b { white-space: nowrap; }
 .network-pod-diff-table { min-width: 0; }
-.network-pod-diff-table caption { padding: 0 12px 7px; color: var(--muted); font-size: 12px; text-align: left; }
 .network-pod-diff-table th { white-space: normal; word-break: keep-all; }
 .network-pod-diff-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
 .network-pod-diff-table :is(th, td):nth-child(n + 2) { text-align: right; }
@@ -265,12 +264,6 @@
 .network-pod-diff-changes .network-pod-diff-record-link { margin-top: 8px; }
 .network-pod-diff-evidence-footer { flex: none; padding: 0 18px 18px; }
 .network-pod-diff-record-link { width: 100%; }
-
-.network-control-evidence { margin-top: auto; }
-.network-control-evidence summary { display: block; text-align: center; cursor: pointer; list-style: none; }
-.network-control-evidence summary::-webkit-details-marker { display: none; }
-.network-control-evidence ul { max-height: 175px; overflow: auto; padding: 10px 14px; margin: 8px 0 0; border: 1px solid var(--subtle); border-radius: 6px; color: var(--muted); font-size: 11px; }
-.network-control-evidence li { overflow-wrap: anywhere; margin-block: 3px; }
 
 .network-screen .live-network-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 476px; }
 .live-network-pods { overflow: auto; max-height: 344px; scrollbar-width: thin; scrollbar-color: #5f7790 #202831; }
