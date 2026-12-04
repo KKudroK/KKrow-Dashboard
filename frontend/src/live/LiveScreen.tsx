@@ -62,7 +62,9 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 
 export default function LiveScreen({ page, params }: { page: string; params: UrlParams }) {
   const query = useApi<CaseSummary>('/case');
-  return <QueryState query={query} fallback={<LoadingRows/>}>{activeCase =>
+  const workloadGraph = page === 'workload' && !params.evidence;
+  return <QueryState query={query} language={workloadGraph ? 'en' : 'ko'}
+    fallback={<LoadingRows label={workloadGraph ? 'Loading workloads' : undefined}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>
     </CaseApiCache>}</QueryState>;

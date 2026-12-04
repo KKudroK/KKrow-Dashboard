@@ -1,6 +1,5 @@
 import { Database, GitFork } from 'lucide-react';
 import { href } from './ui';
-import logo from './assets/shell/kkudrok.png';
 import workloadIcon from './assets/shell/workload.png';
 import cfgIcon from './assets/shell/cfg.png';
 import networkIcon from './assets/shell/network.png';
@@ -14,13 +13,15 @@ const screens = [
   { id: 'indicators', name: 'Indicators', icon: indicatorsIcon },
   { id: 'evidence', name: 'Evidence', icon: null },
 ];
-export default function Sidebar({ current, showEvidence }: { current: string; showEvidence?: boolean }) {
+export default function Sidebar({ current, showEvidence, language = 'ko' }: {
+  current: string; showEvidence?: boolean; language?: 'en' | 'ko';
+}) {
+  const english = language === 'en';
   return <aside className="sidebar">
-    <a className="brand" href={href('workload')} aria-label="KKudroK 홈">
-      <img src={logo} alt="" width="48" height="48"/>
-      <strong>KKudroK</strong>
+    <a className="brand" href={href('workload')} aria-label={english ? 'KKudroK Home' : 'KKudroK 홈'}>
+      <span className="brand-mark" aria-hidden="true"/>
     </a>
-    <nav className="main-nav" aria-label="주 탐색">
+    <nav className="main-nav" aria-label={english ? 'Main navigation' : '주 탐색'}>
       {screens.filter(screen => screen.id !== 'evidence' || showEvidence).map(({ id, name, icon }) => <a
         key={id}
         className="nav-item"

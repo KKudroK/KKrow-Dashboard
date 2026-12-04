@@ -166,12 +166,7 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   .live-filter-trigger { padding-inline: 8px }
 }
 @media (max-width: 736px) {
-  .workload-screen.live-screen .work-grid { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) }
   .workload-screen.live-screen .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-  .workload-screen.live-screen .graph.live-workload-graph {
-    gap: clamp(8px, 2.5vw, 22px);
-    padding-inline: 12px;
-  }
 }
 @media (max-width: 736px), (max-height: 640px) {
   main:has(> .workload-screen.live-screen) { padding-block: clamp(8px, 2dvh, 16px) }
@@ -194,7 +189,6 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   }
   .workload-screen.live-screen .graph-panel .live-filter-control { flex: none }
   .workload-screen.live-screen .graph-panel .live-filter-trigger span { max-width: 95px }
-  .workload-screen.live-screen .work-grid { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) }
 }
 .workload-screen .graph.live-workload-graph {
   position: relative;
@@ -226,9 +220,59 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
 .live-workload-graph .workload-card-label small { color: var(--muted); margin-top: 3px }
 .workload-screen .workload-identity { display: grid; gap: 3px }
 .workload-screen .workload-identity small { color: var(--muted); font-size: 11px }
+.workload-steps, .workload-step-context { display: none }
 .live-field { font: 13px/1.6 var(--font-family); overflow: auto; margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere }
 .live-field { max-height: 240px }
 @media (max-width: 680px) {
   .live-screen .work-grid, .live-screen .ioc-grid, .live-screen .code-grid { grid-template-columns: minmax(0, 1fr) }
   .live-screen .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+@media (max-width: 736px) {
+  .app:has(> .workspace > main > .workload-screen.live-screen) {
+    height: auto;
+    min-height: var(--layout-dynamic-height);
+    overflow: visible;
+  }
+  .workload-screen.live-screen .work-grid {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+  .workload-screen.live-screen .graph-scroll { flex: 0 0 auto }
+  .workload-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 12px 12px 0;
+  }
+  .workload-steps .btn { min-height: 44px; padding-inline: 3px }
+  .workload-steps .btn[aria-pressed="true"] {
+    color: var(--fg);
+    background: var(--accent-selection, #213c5d);
+    border-color: var(--blue);
+  }
+  .workload-screen .graph.live-workload-graph {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    padding: 14px 12px;
+  }
+  .live-workload-graph > canvas,
+  .live-workload-graph:not([data-step="pods"]) > .workload-pods,
+  .live-workload-graph:not([data-step="containers"]) > .workload-containers,
+  .live-workload-graph:not([data-step="processes"]) > .workload-processes { display: none }
+  .workload-step-context {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+  }
+  .workload-screen .live-workload-graph .node-list { max-height: min(360px, 44dvh) }
+  .workload-screen .live-workload-graph .node { height: auto; min-height: 54px }
+  .live-workload-graph .workload-card-label :is(b, small) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

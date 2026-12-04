@@ -464,6 +464,8 @@ export interface Container {
   id: string;
   container_id: string;
   container_name?: string | null;
+  name_from_pod_inventory?: boolean;
+  is_pod_sandbox?: boolean;
   processes: Process[];
 }
 
@@ -475,6 +477,7 @@ export interface Workload {
   pod_name: string | null;
   namespace: string | null;
   observation_ids?: string[];
+  conflict_id?: string;
   containers: Container[];
   processes_unattributed: Process[];
 }

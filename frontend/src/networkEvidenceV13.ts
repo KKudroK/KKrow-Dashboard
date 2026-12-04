@@ -90,6 +90,10 @@ export function missingSocketReferences(refs: readonly Row[], sockets: readonly 
   return [...missing.values()].map(owners => ({ node_id: owners[0].node_id, sk_addr: owners[0].sk_addr, reference_count: owners.length, owners }));
 }
 export const evidenceSectionsV13 = { sockets: 'socket', arp: 'arp', sessions: 'session', unix: 'control_socket' } as const;
+export function networkFilters(params: UrlParams) {
+  return { node: params.node, pid: params.pid, pod: params.pod || params.pod_uid };
+}
+
 export function evidenceLink(tab: string, scope: RouteParams = {}, extra: RouteParams = {}) {
   const kind = evidenceSectionsV13[tab as keyof typeof evidenceSectionsV13];
   return href('network', { ...scope, view: tab === 'diff' ? 'pod-diff' : 'evidence',
