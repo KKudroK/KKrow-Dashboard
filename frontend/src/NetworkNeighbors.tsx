@@ -1,4 +1,4 @@
-import { ChevronDown, Code2, Network } from 'lucide-react';
+import { Network } from 'lucide-react';
 import { Facts } from './ui';
 import { metricHelp } from './NetworkEvidenceHelp';
 import { field, rowKey, shown, tables, type Row } from './networkEvidenceV13';
@@ -56,8 +56,5 @@ export function NeighborDetails({ row }: { row: Row }) {
       <NeighborState value={row.state}/>
     </header>
     <Facts items={tables.arp.fields.map(([label, key]) => [label, field(row, key)])}/>
-    <details className="neighbor-stored"><summary><Code2 size={15} aria-hidden="true"/>Stored fields<ChevronDown size={15} aria-hidden="true"/></summary>
-      <pre aria-label="Stored neighbor JSON"><code>{JSON.stringify(row, null, 2)}</code></pre>
-    </details>
   </div>;
 }

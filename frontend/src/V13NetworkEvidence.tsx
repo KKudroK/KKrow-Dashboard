@@ -99,12 +99,31 @@ function SourceRecords({ row, tab }: { row: Row; tab: string }) {
     {tab === 'unix' && <><h4>Calls recovered from this socket</h4>
       {calls?.error ? <p role="alert">{calls.error}</p> : !decoded ? <LoadingRows label="Loading records"/> : !decoded.length ? <small>No linked calls were recorded.</small> :
         decoded.map(call => <details key={String(call.session_id)}><summary>{shown(call.method || call.session_id)}</summary>
-          <pre>{JSON.stringify(call, null, 2)}</pre></details>)}</>}
+          <Facts items={tables.calls.fields.map(([label, key]) => [label, field(call, key)])}/>
+          {typeof call.preview_text === 'string' && call.preview_text && <pre className="live-field">{call.preview_text}</pre>}
+        </details>)}</>}
     <h4>{tab === 'queues' ? 'Recovered queue buffers' : 'Recovered Unix socket buffers'}</h4>
     {buffers?.error ? <p role="alert">{buffers.error}</p> : !data ? <LoadingRows label="Loading records"/> : !data.length ? <small>No buffers were recorded for this socket address.</small> :
       data.map(buffer => <details key={String(buffer.buffer_id)}><summary>{shown(buffer.direction)} / {shown(buffer.byte_length)} B</summary>
-        <pre>{JSON.stringify(buffer, null, 2)}</pre></details>)}
+        <Facts items={[['Recovery source', shown(buffer.buffer_kind)], ['Observation state', shown(buffer.temporal_state)],
+          ['Socket address', shown(buffer.sock_addr)], ['Owning process', shown(buffer.comm)], ['PID', shown(buffer.host_pid)],
+          ['FD', shown(buffer.fd)], ['TCP sequence', shown(buffer.tcp_seq)]]}/>
+        {typeof buffer.preview_text === 'string' && buffer.preview_text && <pre className="live-field">{buffer.preview_text}</pre>}
+      </details>)}
   </div>;
+}
+
+function ConnectionEvidence({ row }: { row: Row }) {
+  const fields = [['Conntrack node', 'conntrack_node'], ['Original flow', 'orig'], ['Reply flow', 'reply'],
+    ['Socket recorded for A', 'src_socket'], ['Socket recorded for B', 'dst_socket']] as const;
+  const sources = [row.detail_json, row.basis].filter((value): value is Row =>
+    value != null && typeof value === 'object' && !Array.isArray(value));
+  const items = fields.flatMap(([label, key]) => {
+    const value = sources.find(source => source[key] != null)?.[key];
+    return value == null ? [] : [[label, shown(value)] as const];
+  });
+  if (!items.length) return typeof row.basis === 'string' && row.basis ? <p>{row.basis}</p> : null;
+  return <><h4>Supporting evidence</h4><Facts items={items}/></>;
 }
 
 function Details({ row, table, tab, scope, sockets, unixPeers, params }: {
@@ -115,7 +134,6 @@ function Details({ row, table, tab, scope, sockets, unixPeers, params }: {
   const unixDetail = table === tables.unix || (table === tables.sockets && isUnix(row));
   const unixPeer = unixDetail && row.peer_sk_addr ? unixPeers.get(JSON.stringify([row.node_id,row.peer_sk_addr])) : undefined;
   const fields = unixDetail ? tables.unix.fields : table.fields;
-  const { connection_direction, ...storedRow } = row;
   const record = shown(row[table.id]);
   const title = table === tables.queues ? 'Socket ' + evidenceCell(row, 'queueSocket')
     : table === tables.sessions ? evidenceCell(row, 'sessionPod')
@@ -130,15 +148,13 @@ function Details({ row, table, tab, scope, sockets, unixPeers, params }: {
   return <div className={tab === 'sessions' ? 'network-detail network-session-detail' : 'network-detail'} tabIndex={0} aria-label={table.detail}>
     <h3>{title}</h3><p className="mono">{subtitle}</p>
     <Facts items={fields.map(([label, key]) => [label, socketDetail && key === 'owner' ? <SocketOwners row={row}/> : field(row, key)])}/>
-    {table === tables.relations && <p className="muted">{connection_direction === 'Unknown'
+    {table === tables.relations && <p className="muted">{row.connection_direction === 'Unknown'
       ? 'The evidence does not establish which endpoint initiated the connection.'
       : 'Direction is based on the original and reply tuples in conntrack.'}</p>}
     {(table === tables.sessions || table === tables.calls) && row.preview_text != null &&
       <><h4>Recovered content</h4><pre className="live-field">{String(row.preview_text)}</pre></>}
-    {table === tables.relations && <><h4>Supporting evidence</h4>
-      <pre className="live-field">{JSON.stringify(row.detail_json ?? row.basis, null, 2)}</pre></>}
+    {table === tables.relations && <ConnectionEvidence row={row}/>}
     {(tab === 'queues' || unixDetail) && <SourceRecords row={row} tab={unixDetail ? 'unix' : tab}/>}
-    <details className="network-control-evidence"><summary className="btn">View stored fields</summary><pre className="live-field">{JSON.stringify(storedRow, null, 2)}</pre></details>
     <div className="network-detail-actions">
       {(table === tables.sessions || table === tables.calls) && row.process_key != null && row.pod_uid != null &&
         <a className="btn" href={href('workload',{node:String(row.node_id),pod:JSON.stringify([row.node_id,row.pod_uid]),process:String(row.process_key)})}>View owning process</a>}

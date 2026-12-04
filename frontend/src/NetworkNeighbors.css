@@ -38,7 +38,7 @@
 .neighbor-grid .network-record-table td small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.25; color: var(--muted); }
 .neighbor-grid .network-record-table tr:hover td { background: var(--surface-mid); }
 .neighbor-grid .network-record-table tr.network-selected td { background: #20334a; }
-.neighbor-address, .neighbor-detail .facts dd, .neighbor-stored pre, .neighbor-stored code {
+.neighbor-address, .neighbor-detail .facts dd {
   font-family: ui-monospace, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
@@ -51,13 +51,6 @@
 .neighbor-detail .facts { margin: 6px 0 14px; }
 .neighbor-detail .facts div { min-height: 32px; padding-block: 6px; grid-template-columns: minmax(94px, 40%) minmax(0, 1fr); }
 .neighbor-detail .facts dd { font-size: 12px; }
-.neighbor-stored { border: 1px solid var(--border); border-radius: 7px; background: var(--surface-deep); }
-.neighbor-stored summary { display: flex; align-items: center; gap: 9px; padding: 10px 12px; font-size: 12px; cursor: pointer; list-style: none; }
-.neighbor-stored summary::-webkit-details-marker { display: none; }
-.neighbor-stored summary svg { color: var(--muted); }
-.neighbor-stored summary svg:last-child { margin-left: auto; }
-.neighbor-stored[open] summary svg:last-child { transform: rotate(180deg); }
-.neighbor-stored pre { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .network-screen .neighbor-back { display: none; }
 
 @media (max-width: 736px) {
