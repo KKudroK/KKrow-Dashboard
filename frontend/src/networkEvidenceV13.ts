@@ -293,35 +293,45 @@ export function relationDirection(row: Row, index: ConnectionIndex) {
   return matches.has('original') ? 'A → B' : 'B → A';
 }
 
+function hasNetns(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function scopedFlow(tuple: string, netns: number) {
+  return JSON.stringify([tuple, netns]);
+}
+
 export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly Row[], pods: readonly Row[], hostNetns: readonly (readonly [string, number])[]) {
   const capturedFlows = new Map<string, string>();
   const listeners = new Set<string>();
   const hostNamespaces = new Set(hostNetns.map(ns => JSON.stringify(ns)));
   const hostAddresses = new Set<string>();
   const podAddresses = new Set<string>();
-  const nodePodNamespaces = new Map<string, Set<number>>();
+  // A reused Pod IP cannot identify which namespace owns a host-observed flow.
+  const nodePodNamespaces = new Map<string, number | null>();
   for (const pod of pods) {
     const ip = canonicalIp(pod.pod_ip);
     if (!ip) continue;
     podAddresses.add(ip);
-    if (typeof pod.netns_inum !== 'number') continue;
+    if (!hasNetns(pod.netns_inum)) continue;
     const key = JSON.stringify([pod.node_id, ip]);
-    const namespaces = nodePodNamespaces.get(key) ?? new Set<number>();
-    namespaces.add(pod.netns_inum);
-    nodePodNamespaces.set(key, namespaces);
+    const known = nodePodNamespaces.get(key);
+    nodePodNamespaces.set(key, known === undefined || known === pod.netns_inum ? pod.netns_inum : null);
   }
   for (const row of sockets) {
+    const ns = row.netns_inum;
+    if (!hasNetns(ns)) continue;
     const protocol = String(row.protocol).toLowerCase();
     const local = connectedEndpoint(row.src_ip, row.src_port);
-    if (local && hostNamespaces.has(JSON.stringify([row.node_id, row.netns_inum]))) {
-      hostAddresses.add(JSON.stringify([row.node_id, row.netns_inum, canonicalIp(row.src_ip)]));
+    if (local && hostNamespaces.has(JSON.stringify([row.node_id, ns]))) {
+      hostAddresses.add(JSON.stringify([row.node_id, ns, canonicalIp(row.src_ip)]));
     }
     if (protocol === 'tcp' && String(row.state).toUpperCase() === 'LISTEN') {
-      if (local && typeof row.netns_inum === 'number') listeners.add(JSON.stringify([row.node_id, row.netns_inum, protocol, local]));
+      if (local) listeners.add(JSON.stringify([row.node_id, ns, protocol, local]));
       continue;
     }
     const pair = flowKeys(row.node_id, protocol, local, connectedEndpoint(row.dst_ip, row.dst_port));
-    if (pair) capturedFlows.set(pair.key, pair.reverse);
+    if (pair) capturedFlows.set(scopedFlow(pair.key, ns), scopedFlow(pair.reverse, ns));
   }
 
   const flows = new Set<string>();
@@ -330,7 +340,8 @@ export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly 
   }
   for (const row of conntrack) {
     const status = Number(row.status_bits);
-    if (!(status & seenReply)) continue;
+    const ns = row.netns_inum;
+    if (!(status & seenReply) || !hasNetns(ns)) continue;
     const protocol = String(row.protocol).toLowerCase();
     const originalTarget = connectedEndpoint(row.orig_dst_ip, row.orig_dst_port);
     const replySource = connectedEndpoint(row.reply_src_ip, row.reply_src_port);
@@ -339,16 +350,22 @@ export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly 
     if (!translated && originalTarget !== replySource) continue;
     const pod = canonicalIp(row.reply_src_ip);
     const reachesPod = translated && !!pod && podAddresses.has(pod);
-    const reachesListener = typeof row.netns_inum === 'number' && listeners.has(JSON.stringify([row.node_id, row.netns_inum, protocol, replySource]));
+    const reachesListener = listeners.has(JSON.stringify([row.node_id, ns, protocol, replySource]));
     const { original, reply } = conntrackTuples(row);
-    if (original && (reachesPod || reachesListener)) flows.add(original.key);
-    // For a direct Pod flow, require a matching host-local endpoint before treating its reply peer as internal.
     const initiator = canonicalIp(row.orig_src_ip);
-    if (!translated && original && reply && reply.key === original.reverse &&
-        hostAddresses.has(JSON.stringify([row.node_id, row.netns_inum, initiator]))) {
-      for (const ns of nodePodNamespaces.get(JSON.stringify([row.node_id, pod])) ?? []) {
-        flows.add(JSON.stringify([reply.key, ns]));
+    if (original && (reachesPod || reachesListener)) {
+      flows.add(scopedFlow(original.key, ns));
+      // A host conntrack record can also describe the initiating Pod's socket.
+      if (hostNamespaces.has(JSON.stringify([row.node_id, ns]))) {
+        const sourceNs = nodePodNamespaces.get(JSON.stringify([row.node_id, initiator]));
+        if (sourceNs != null) flows.add(scopedFlow(original.key, sourceNs));
       }
+    }
+    // For a direct Pod flow, require a matching host-local endpoint before treating its reply peer as internal.
+    if (!translated && original && reply && reply.key === original.reverse &&
+        hostAddresses.has(JSON.stringify([row.node_id, ns, initiator]))) {
+      const destinationNs = nodePodNamespaces.get(JSON.stringify([row.node_id, pod]));
+      if (destinationNs != null) flows.add(scopedFlow(reply.key, destinationNs));
     }
   }
   return flows;
@@ -361,16 +378,16 @@ export function socketScope(row: Row, addresses: ReadonlySet<string>, internal?:
   if (internal && typeof row.node_id === 'string' && typeof row.protocol === 'string' && typeof row.dst_port === 'number') {
     if (internal.services.has(serviceKey(row.node_id, row.protocol, ip, row.dst_port))) return 'cluster';
     const pair = flowKeys(row.node_id, row.protocol.toLowerCase(), connectedEndpoint(row.src_ip, row.src_port), connectedEndpoint(ip, row.dst_port));
-    if (pair && (internal.flows.has(pair.key) || internal.flows.has(JSON.stringify([pair.key, row.netns_inum])))) return 'cluster';
+    if (pair && hasNetns(row.netns_inum) && internal.flows.has(scopedFlow(pair.key, row.netns_inum))) return 'cluster';
   }
   return 'external_candidate';
 }
 export function externalConntrack(row: Row, addresses: ReadonlySet<string>, internal: InternalSocketEvidence) {
   const { original } = conntrackTuples(row);
-  if (original && internal.flows.has(original.key)) return false;
+  if (original && hasNetns(row.netns_inum) && internal.flows.has(scopedFlow(original.key, row.netns_inum))) return false;
   const translated = destinationNat(row);
   return socketScope({
-    node_id: row.node_id, protocol: row.protocol, src_ip: row.orig_src_ip, src_port: row.orig_src_port,
+    node_id: row.node_id, netns_inum: row.netns_inum, protocol: row.protocol, src_ip: row.orig_src_ip, src_port: row.orig_src_port,
     dst_ip: translated ? row.reply_src_ip : row.orig_dst_ip,
     dst_port: translated ? row.reply_src_port : row.orig_dst_port,
   }, addresses, internal) === 'external_candidate';
