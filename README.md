@@ -1,162 +1,122 @@
 # KKudroK 조사 대시보드
 
-KKudroK은 Kubernetes 메모리 포렌식 결과를 탐색하는 조사 대시보드입니다. React 화면과 Rust Dashboard API를 통해 러드럭 Schema v13에 저장된 Pod, 프로세스, 코드 함수, 네트워크, 지표와 활동 기록을 조회합니다.
+KKudroK은 러드럭이 Kubernetes 메모리 덤프에서 복원한 결과를 읽는 웹 대시보드입니다. 완료된 analysis.db를 열면 Pod와 프로세스의 관계를 살펴보고, 네트워크 연결이나 함수에 어떤 근거가 남았는지 확인할 수 있습니다.
 
-## 빠른 시작
+## Docker로 실제 분석 결과 열기
 
-### GHCR 이미지로 실행
+Docker Compose가 프런트엔드와 백엔드 컨테이너를 함께 실행합니다. 브라우저는 프런트엔드에 접속하고, 프런트엔드의 Nginx가 조회 요청을 백엔드로 전달합니다. **백엔드만 결과 폴더를 /case에 읽기 전용으로 연결해 /case/analysis.db를 읽습니다.** 러드럭 분석 프로그램은 호스트에서 별도로 실행합니다.
 
-Docker와 Docker Compose를 준비합니다. Windows와 macOS에서는 Docker Desktop에서 Linux 컨테이너를 실행합니다. 배포 태그는 **2026.12.05-6ce70b2**이며, 프런트엔드와 백엔드 모두 linux/amd64 및 linux/arm64 이미지를 제공합니다. [프런트엔드 패키지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-dashboard), [백엔드 패키지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-backend)
+![브라우저에서 프런트엔드를 거쳐 백엔드에 연결하는 흐름과 호스트 결과 폴더의 읽기 전용 마운트](docs/images/gui-container-deployment.png)
 
-![KKudroK GUI 컨테이너와 analysis.db 읽기 전용 마운트 구조](docs/images/gui-container-deployment.png)
+### 1. 분석 결과와 Compose 파일 준비
 
-#### 1. 분석 결과 준비
+- **분석 결과**는 러드럭이 분석을 끝낸 Schema v13 결과 폴더를 사용합니다. analysis.db와 함께 생성된 파일도 같은 위치에 둡니다.
+- **실행 환경**은 Docker와 Docker Compose가 필요합니다. 배포 이미지는 linux/amd64와 linux/arm64를 지원합니다. Windows와 macOS에서는 Docker Desktop으로 Linux 컨테이너를 실행할 수 있습니다.
+- **Compose 파일**은 이 GUI 저장소를 내려받으면 함께 들어 있습니다. 아래 Docker 명령은 저장소의 최상위 폴더에서 실행합니다. 두 파일만 받는 경우에도 같은 폴더 구조를 유지합니다. [compose.yaml](compose.yaml), [deploy/docker/compose.ghcr.yaml](deploy/docker/compose.ghcr.yaml)
 
-러드럭 CLI는 컨테이너 밖에서 실행합니다. 새로 분석하려면 rrudrok init case.json으로 템플릿을 만들고, case.json에 수집한 덤프와 해당 커널의 ISF 경로를 지정합니다. 아래 명령은 GUI 저장소의 최상위 폴더에서 실행하는 예입니다.
+이미 결과 폴더가 있다면 2단계로 이동합니다. 새 덤프에서 시작한다면 호스트에서 case.json에 덤프와 커널 심볼 경로를 지정한 뒤 아래 명령으로 ./result/analysis.db를 생성합니다. [러드럭 사용법](https://github.com/KKudroK/rrudrok#readme)
 
-~~~shell
+~~~sh
 rrudrok analyze --case case.json -o result
 ~~~
 
-분석이 끝나면 result/analysis.db가 생성됩니다. 완료된 Schema v13 결과를 이미 가지고 있다면 해당 결과 폴더를 사용합니다.
+### 2. 결과 폴더 지정
 
-#### 2. Compose 설정
-
-[compose.yaml](compose.yaml)과 [deploy/docker/compose.ghcr.yaml](deploy/docker/compose.ghcr.yaml)을 저장소의 폴더 구조에 맞춰 준비합니다. compose.yaml 옆에 .env 파일을 만들고 CASE_DIR에 analysis.db가 들어 있는 폴더를 지정합니다. ./result는 compose.yaml 옆의 result 폴더를 가리킵니다.
+compose.yaml 옆에 .env 파일을 만듭니다. 예를 들어 DB가 ./result/analysis.db에 있다면 아래 설정을 그대로 쓸 수 있습니다.
 
 ~~~dotenv
 KKUDROK_IMAGE_TAG=2026.12.05-6ce70b2
 CASE_DIR=./result
 ~~~
 
-#### 3. 이미지 받기와 실행
+결과가 다른 위치에 있으면 **CASE_DIR에 analysis.db가 들어 있는 폴더 경로**를 적습니다. Windows에서는 C:/cases/RS01/result처럼 적을 수 있습니다.
 
-비공개 패키지를 받으려면 두 패키지의 읽기 권한이 있는 GitHub 계정으로 로그인합니다. GITHUB_USER에는 GitHub 사용자 이름을, 비밀번호 입력에는 read:packages 권한이 있는 클래식 토큰을 사용합니다. [GitHub 패키지 인증 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+### 3. 이미지 받기와 실행
 
-~~~shell
+비공개 패키지를 처음 받을 때는 두 패키지에 읽기 권한이 있는 GitHub 계정으로 로그인합니다. GITHUB_USER를 본인 계정 이름으로 바꾸고, 비밀번호를 물으면 read:packages 권한이 있는 클래식 토큰을 입력합니다. [GitHub 패키지 인증 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+
+~~~sh
 docker login ghcr.io -u GITHUB_USER
+~~~
+
+아래 두 명령으로 같은 태그의 프런트엔드와 백엔드를 받아 실행합니다. 이미 두 이미지를 받았다면 두 번째 명령만 실행해도 됩니다. [프런트엔드 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-dashboard), [백엔드 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-backend)
+
+~~~sh
 docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml pull
 docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml up --no-build --wait --wait-timeout 300
 ~~~
 
-지정한 태그의 이미지 두 개를 이미 받았다면 마지막 실행 명령부터 사용합니다.
+두 컨테이너가 시작되면 같은 컴퓨터의 브라우저에서 대시보드를 엽니다. 첫 화면인 **Workload Relation**에서 연결한 사건의 Pod를 선택할 수 있습니다. [127.0.0.1:8765에서 대시보드 열기](http://127.0.0.1:8765/)
 
-시작이 끝나면 [대시보드 열기](http://127.0.0.1:8765/)에서 결과를 확인합니다. Compose는 결과 폴더를 백엔드의 /case에 읽기 전용으로 연결합니다. [Docker 빌드와 배포 방법](deploy/docker/README.md)
+사용을 마치면 같은 폴더에서 종료합니다.
 
-## 현재 분석 DB 지원 범위
-
-기본 화면은 러드럭 Schema v13의 완료된 analysis.db를 읽습니다. Dashboard API는 시작할 때 스키마 버전과 view_state를 확인합니다. 화면별로 저장된 행의 상세 정보와 관련 필터를 제공합니다. CFG 함수는 저장된 흐름과 호출 관계도 조회합니다.
-
-Indicators는 관측 지표와 저장된 평판을 함께 표시합니다.
-
-기존 관계 그래프와 평판 조회 예시는 ?demo=1 화면에만 남아 있습니다. 이 화면의 값은 예시 데이터이며, 아래의 화면별 사용법은 실제 Schema v13 DB 화면에 적용되지 않습니다.
-
-기본 화면은 러드럭 CLI가 저장한 결과를 표시합니다. Rust Dashboard API와 React 화면은 같은 로컬 주소를 사용합니다.
-
-### Indicators와 rrudrok 평판 결과 연동
-
-Indicators는 analysis.db에 관측 출처가 있는 IP와 도메인을 표시합니다. VirusTotal 조회와 키 관리는 rrudrok CLI에서 수행합니다. 대시보드는 저장된 보고서가 있는 지표의 상세 화면에 판정 집계와 시각을 표시합니다.
-
-현재 ioc_reputation 테이블은 indicator_kind와 normalized_value를 복합 기본 키로 사용합니다. last_analysis_stats에 판정 집계를, last_analysis_date와 fetched_at에 각각 분석 시각과 조회 시각을 Unix 초로 저장합니다. 예전 형식의 DB에서는 run_id로 현재 분석 실행을 선택하고 indicator_value, stats_json, vt_analyzed_at, looked_up_at을 읽습니다.
-
-## 소스에서 실행
-
-### 예시 화면 둘러보기
-
-Node.js 22.12 이상과 pnpm을 설치한 뒤 GUI 저장소의 최상위 폴더에서 실행합니다.
-
-~~~powershell
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend dev
+~~~sh
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml down
 ~~~
 
-Vite가 출력한 주소에 ?demo=1을 붙이면 예시 사건을 둘러볼 수 있습니다. [기본 데모 주소](http://127.0.0.1:5173/?demo=1)
+다른 사건을 열려면 종료한 뒤 .env의 CASE_DIR을 바꾸고 실행 명령을 다시 사용합니다. 포트 변경, 시작 오류 확인, 소스에서 이미지 빌드는 별도 안내에 있습니다. [Docker 빌드와 배포](deploy/docker/README.md)
 
-### 실제 분석 결과 열기
+## 실제 DB에서 볼 수 있는 화면
 
-Windows에서 소스로 실행하려면 Git, Node.js 22.12 이상, pnpm, Rust 1.89 이상과 MSVC C++ 빌드 도구가 필요합니다. Cargo가 첫 빌드 때 rrudrok-storage를 고정된 Git 커밋에서 자동으로 가져오므로 GUI 저장소만 클론하면 됩니다. 현재 rrudrok 저장소는 비공개이므로 해당 저장소를 읽을 수 있는 GitHub 계정으로 Git을 인증해야 합니다. [rrudrok 저장소](https://github.com/KKudroK/rrudrok)
+| 화면 | 확인할 수 있는 내용 |
+| --- | --- |
+| **Workload Relation** | 노드를 고르고 Pod → 컨테이너 → 프로세스를 따라갑니다. 프로세스 상세에서 PID를 확인하고 **Open Network**로 해당 프로세스의 통신 기록을 엽니다. |
+| **Provenance Graph** | 프로세스가 접근한 파일이나 소켓을 그래프에서 따라갑니다. 활동을 선택해 근거를 읽고, 캡처 전에 끝난 흔적과 메모리에 남아 있던 흔적, 캡처 당시 진행 중인 활동을 구분합니다. |
+| **CFG** | 대상 프로세스와 함수를 선택해 기본 블록과 호출 관계를 봅니다. 복원된 의사코드가 있는 함수에서는 **View Pseudocode**를 열 수 있습니다. |
+| **Network** | Pod 또는 상대 IP와 포트에서 연결을 찾습니다. **Evidence**에서 소켓과 conntrack 기록을, **TCP Queues**에서 수신과 송신 큐에 남은 바이트 수를 확인합니다. |
+| **Indicators** | 관측된 IP 또는 도메인을 선택해 발견 위치를 확인합니다. 러드럭이 VirusTotal 평판을 저장한 지표에는 판정 집계와 조회 시각도 표시됩니다. |
 
-GUI 저장소의 최상위 폴더에서 실행합니다. CaseDir에는 러드럭 CLI가 만든 analysis.db와 동반 근거가 함께 들어 있는 결과 폴더를 지정합니다.
+## 소스에서 실행하기
+
+아래 명령은 GUI 저장소의 최상위 폴더에서 실행합니다. 프런트엔드 도구는 Node.js 22.13 이상과 pnpm 11.25.0을 기준으로 합니다. 먼저 의존성을 설치합니다.
+
+~~~sh
+pnpm --dir frontend install --frozen-lockfile
+~~~
+
+### 실제 분석 결과로 개발하기
+
+백엔드를 빌드하려면 Git, Rust 도구 체인과 C/C++ 빌드 도구가 필요합니다. 워크스페이스에 선언된 Rust 최소 버전은 1.89입니다. Windows에서는 MSVC C++ 빌드 도구를 사용합니다. Cargo는 러드럭 저장소의 고정 커밋에서 DB 조회 라이브러리를 받으므로 Git에 해당 저장소의 읽기 권한이 있어야 합니다. [백엔드 빌드 설정](backend/Cargo.toml)
+
+**Windows PowerShell**에서 실행하면 결과 폴더 경로를 입력할 수 있습니다.
 
 ~~~powershell
-pnpm --dir frontend install --frozen-lockfile
-$caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
+$caseDir = Read-Host '분석 결과 폴더 경로'
 .\scripts\Start-Dashboard.ps1 -CaseDir $caseDir
 ~~~
 
-서버가 Schema v13 분석 DB를 확인하고 주소를 출력하면 브라우저에서 엽니다. 기본 포트는 8765입니다. -CaseId로 화면에 표시할 사건 이름을, -Port로 포트 번호를 지정할 수 있습니다. [기본 대시보드 주소](http://127.0.0.1:8765/)
-
-프런트엔드 개발 중에는 Dashboard API를 기본 포트에서 실행하고 pnpm --dir frontend dev를 사용하면 Vite가 조회 요청을 전달합니다.
-
-Linux에서는 Node.js, pnpm, Rust와 rrudrok 저장소 접근 권한을 준비한 뒤 아래처럼 실행합니다. 이 스크립트는 GUI와 Dashboard를 빌드하고 결과 폴더를 엽니다.
+**Linux**에서는 마지막 인수를 실제 결과 폴더로 바꿉니다.
 
 ~~~bash
-pnpm --dir frontend install --frozen-lockfile
-bash ./scripts/Start-Dashboard.sh /path/to/analysis --port 8765
+bash ./scripts/Start-Dashboard.sh /path/to/result
 ~~~
 
-## 화면별 사용법
+두 스크립트 모두 프런트엔드와 백엔드를 빌드합니다. 터미널에 Dashboard 주소가 표시되면 브라우저에서 엽니다. 기본 포트는 8765입니다. 화면을 수정하면서 확인하려면 서버를 기본 포트에 둔 채 다른 터미널에서 아래 명령을 실행합니다. 개발 서버가 조회 요청을 같은 백엔드에 전달합니다.
 
-이 절은 ?demo=1 예시 화면의 기존 동작을 설명합니다. 현재 실제 DB 화면은 위의 Schema v13 지원 범위를 기준으로 사용합니다.
-
-프로세스에서 시작하면 **Workload Relation**, 상대 IP와 포트에서 시작하면 **Network**, 관측된 지표에서 시작하면 **Indicators**를 엽니다. 선택한 프로세스, 필터, 상세 근거가 주소에 반영되므로 주소를 복사해 같은 화면을 다시 열 수 있습니다.
-
-### Workload Relation
-
-1. **워크로드 탐색**에서 노드로 범위를 좁힐 수 있습니다. **POD**, **CONTAINER**, **PROCESS** 순서로 조사할 프로세스를 선택합니다.
-2. 오른쪽 **프로세스 상세**에서 PID, 노드, 런타임, Pod UID, 컨테이너 ID를 확인합니다.
-3. **Network 열기**를 누르면 이 프로세스의 통신 근거가 열립니다. **함수 흐름 보기**가 표시되면 같은 프로세스의 코드 분석 결과를 **CFG**에서 열 수 있습니다.
-
-### CFG
-
-1. **함수 흐름 보기**로 들어오거나, **CFG**를 직접 열고 **함수 탐색**에서 **분석 대상**을 고릅니다.
-2. 목록에서 함수 이름과 시작 주소를 확인해 함수를 선택합니다. 그래프에는 블록의 어셈블리가 표시됩니다. 블록을 누르면 오른쪽에 호출 함수, 후속 블록, 고루틴 관측, 원본 레코드와 주소가 대응하는 복원 의사코드가 표시됩니다.
-3. **함수별 의사코드**를 눌러 같은 함수에 저장된 의사코드를 확인합니다.
-
-### Network
-
-1. 통신 범위나 **Pod별 통신 분포**로 목록을 좁힌 뒤 **주요 통신 상대**에서 상대 IP와 포트를 선택합니다. 워크로드에서 이동했다면 **전체 통신 보기**로 범위를 넓힐 수 있습니다.
-2. 상대의 **연결 소켓**이 열립니다. **Evidence → Sockets**에서 TCP 소켓, TIME_WAIT, conntrack, 외부 후보를 확인합니다. ARP는 IP로 연결됩니다.
-3. **Socket Detail**에서 선택한 소켓의 주소, FD와 TCP 큐를 확인합니다. **Conntrack Detail**에는 원본과 응답 방향의 출발지 및 목적지가 각각 표시됩니다. 관련 근거가 저장된 경우 **소유 프로세스**와 **관련 지표**를 열 수 있습니다.
-4. **TCP Queues**에서 소켓별 수신 미열람, 미송신, ACK 미수신 바이트를 확인할 수 있습니다. 큐 수치가 저장되지 않은 결과에는 **데이터 없음**이 표시됩니다.
-
-### Indicators
-
-1. **Observed Indicators**에서 실제 관측된 IP와 도메인을 유형별로 확인합니다. URL에서 확인된 호스트도 목록에 포함됩니다. 같은 지표는 정규화한 값으로 묶고 관측 출처는 상세에서 확인합니다. 저장된 평판이 있으면 평판 필터도 표시됩니다.
-2. **Indicator Details**에서 노드, Pod UID, PID, 출처 테이블과 레코드 ID를 확인합니다. VirusTotal 판정 집계와 분석 및 조회 시각은 analysis.db의 ioc_reputation에서 읽습니다. 저장된 평판이 없으면 관측 기록만 표시합니다.
-3. 평판을 수집하려면 rrudrok CLI에서 결과 디렉터리를 선택하고 API 키를 등록한 다음 조회를 실행합니다. Dashboard는 완료된 analysis.db를 읽기 전용으로 엽니다.
-
-~~~text
-rrudrok use ./result
-rrudrok ioc --key
-rrudrok ioc search
+~~~sh
+pnpm --dir frontend dev
 ~~~
 
-## 개별 빌드
+서버를 띄우지 않고 개별 빌드만 하려면 아래 명령을 사용합니다. 기본 설정에서는 저장소와 같은 상위 폴더의 kkudrok_GUI-build/dist에 화면 파일이, kkudrok_GUI-build/rust/debug에 서버 실행 파일이 생성됩니다.
 
-GUI 저장소에서 다음 명령으로 각 구성 요소를 개별 빌드할 수 있습니다.
-
-~~~powershell
+~~~sh
 pnpm --dir frontend build
-cargo build --locked --manifest-path backend/dashboard-api/Cargo.toml
+cargo build --locked --manifest-path backend/Cargo.toml -p rrudrok-dashboard
 ~~~
 
-빌드하면 GUI 저장소에 인접한 kkudrok_GUI-build 폴더 아래 dist에 정적 파일이, rust/debug에 실행 파일이 생성됩니다. 이미 빌드된 파일을 사용하려면 Dashboard 실행 파일에 결과 폴더와 정적 파일 폴더를 전달합니다.
+### DB 없이 예시 화면만 둘러보기
 
-~~~powershell
-$caseDir = Read-Host '러드럭 분석 결과 폴더 경로'
-& ..\kkudrok_GUI-build\rust\debug\rrudrok-dashboard.exe --case-dir $caseDir --gui-dir ..\kkudrok_GUI-build\dist --port 8766
+아래 명령은 개발 서버를 시작하고, 브라우저에서 예시 사건 **K-024**를 바로 엽니다. Workload Relation, CFG, Network, Indicators를 예시 데이터로 볼 수 있습니다. Provenance Graph를 보려면 위의 실제 분석 결과 실행 방법을 사용합니다.
+
+~~~sh
+pnpm --dir frontend run dev --open "/?demo=1"
 ~~~
 
-## 코드 구성
+## 저장소 구성
 
-| 경로 | 구조도에서 맡는 역할 |
+| 경로 | 내용 |
 | --- | --- |
-| [frontend](frontend) | GUI Dashboard의 React 화면, 이미지, 폰트와 빌드 설정 |
-| [frontend/src/V13Dashboard.tsx](frontend/src/V13Dashboard.tsx) | Schema v13 분석 결과 화면과 Dashboard API 연결 |
-| [backend/dashboard-api](backend/dashboard-api) | GUI BE의 Schema v13 Dashboard API |
-| [backend](backend) | Dashboard API의 Rust 작업공간과 Schema v13 저장소 의존성 |
-| [scripts](scripts) | Windows와 Linux의 로컬 실행 스크립트 |
-| [deploy/docker](deploy/docker) | GUI Dashboard와 GUI BE의 이미지 빌드, API 프록시, 배포 방법 |
-| [compose.yaml](compose.yaml) | 저장소 루트에서 실행하는 Compose 설정 |
-| [docs](docs) | 대시보드 이미지 자료 |
+| [frontend](frontend) | React 대시보드와 프런트엔드 빌드 설정 |
+| [backend/dashboard-api](backend/dashboard-api) | 결과 폴더에서 조사 화면에 필요한 데이터를 읽는 Rust 서버 |
+| [scripts](scripts) | Windows와 Linux에서 소스로 실행하는 스크립트 |
+| [deploy/docker](deploy/docker) | 컨테이너 이미지 빌드, 프록시와 배포 설정 |
