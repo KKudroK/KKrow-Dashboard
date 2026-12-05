@@ -4,6 +4,8 @@ import {
   Binary,
   Box,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Cpu,
   Database,
@@ -72,6 +74,7 @@ function ActivityClassificationHelp() {
           </button>
         </header>
         <div className="pg-drawer-body pg-classification-body">
+          <p>기본 범위에는 Pod와 관련된 활동, 복구 데이터가 있는 활동, 메모리 근거가 있는 활동이 표시됩니다.</p>
           <section>
             <h3>캡처할 때 어떤 상태였나요?</h3>
             <dl>
@@ -1259,6 +1262,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   // Keep the committed results visible until the requested filter or page is available.
   const shownGraph = graphQuery.loading ? lastGraph.current : graphQuery.data;
   const updating = graphQuery.loading && shownGraph !== undefined;
+  const pageCount = shownGraph ? Math.ceil(shownGraph.total / shownGraph.limit) : 0;
 
   const edges = shownGraph?.edges;
   const selectedActivityId = chosenId != null && edges?.some(edge => edge.activity_id === chosenId)
@@ -1338,20 +1342,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
   return (
     <div className="pg-screen live-screen provenance-screen" data-theme="dark">
-      <Title
-        end={
-          <div className="pg-head-actions">
-            <HelpTip
-              align="right"
-              lang="ko"
-              text="기본 범위에는 Pod와 관련된 활동, 복구 데이터가 있는 활동, 메모리 근거가 있는 활동이 표시됩니다."
-            />
-            <ActivityClassificationHelp/>
-          </div>
-        }
-      >
-        Provenance Graph
-      </Title>
+      <Title end={<ActivityClassificationHelp/>}>Provenance Graph</Title>
 
       {summary && (
         <section className="panel pg-kpi-strip" aria-label="Activity summary">
@@ -1448,10 +1439,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <Search size={14} aria-hidden="true" />
             <input
               type="search"
-              lang="ko"
-              placeholder="프로세스, Pod, 주소 또는 내용 검색"
+              lang="en"
+              placeholder="Search processes, Pods, addresses, or content"
               value={searchInput}
-              aria-label="활동 검색"
+              aria-label="Search activities"
               onChange={e => setSearchInput(e.target.value)}
             />
             {searchInput && (
@@ -1523,6 +1514,17 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                   <span className="panel-meta-pill" role="status">
                     {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} (${data.summary.total_all.toLocaleString('en-US')} total)`}
                   </span>
+                  {pageCount > 1 && <div className="pg-page-controls" role="group" aria-label="Activity pages" lang="en">
+                    <button type="button" className="btn" aria-label="Previous page" disabled={updating || page <= 1}
+                      onClick={() => updateRoute({ page: Math.min(page - 1, pageCount) })}>
+                      <ChevronLeft aria-hidden="true"/>
+                    </button>
+                    <span>{page.toLocaleString('en-US')} / {pageCount.toLocaleString('en-US')}</span>
+                    <button type="button" className="btn" aria-label="Next page" disabled={updating || page >= pageCount}
+                      onClick={() => updateRoute({ page: page + 1 })}>
+                      <ChevronRight aria-hidden="true"/>
+                    </button>
+                  </div>}
                 </div>
                 <div className="pg-canvas-right">
                   {focusedNodeId ? (
@@ -1581,8 +1583,8 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                 />
               )}
 
-              {!updating && data.total > data.limit && (
-                <Pager dragSelector=".pg-canvas-head, .pg-mobile-list"
+              {isCompactFlow && !updating && pageCount > 1 && (
+                <Pager dragSelector=".pg-mobile-list"
                   page={page}
                   size={data.limit}
                   total={data.total}

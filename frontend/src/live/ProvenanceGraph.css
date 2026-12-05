@@ -13,14 +13,6 @@
   gap: 12px;
 }
 
-.pg-head-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  max-width: 100%;
-}
-
 .pg-seg-mini button.is-on {
   background: var(--selection-bg);
   color: var(--fg);
@@ -389,6 +381,18 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
   color: var(--fg);
 }
 
+.pg-page-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pg-page-controls .btn { width: 32px; min-height: 32px; padding: 0; }
+
 .pg-canvas-loading {
   flex: 1;
   align-items: center;
@@ -611,6 +615,7 @@ dialog.pg-sheet-backdrop::backdrop { background: transparent; }
 .pg-classification-body dt .dot.danger { background: var(--accent-danger); }
 .pg-classification-body dt .dot.success { background: var(--accent-success); }
 .pg-classification-body p { margin: 10px 0 0; }
+.pg-classification-body > p { margin: 0; color: var(--muted); }
 .pg-classification-example { padding: 9px 11px; border-radius: 7px; background: var(--surface-hover); }
 .pg-classification-body details { padding-top: 10px; border-top: 1px solid var(--subtle); }
 .pg-classification-body summary { cursor: pointer; font-weight: 700; }

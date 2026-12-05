@@ -87,7 +87,6 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
       border-radius: 8px;
     }
     :is(.live-workload-graph .node-list, .live-filter-options, .ioc-finding-list, .dashboard-scrollbar)::-webkit-scrollbar-thumb:hover { background: var(--blue) }
-    .live-workload-graph .node-list::-webkit-scrollbar-thumb:hover { background: #88a5c3 }
     :is(.live-workload-graph .node-list, .live-filter-options, .ioc-finding-list, .dashboard-scrollbar)::-webkit-scrollbar-button { display: none }
   }
   @supports not selector(::-webkit-scrollbar) {
@@ -124,10 +123,6 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   background: var(--selection-bg);
   border-color: transparent;
 }
-#main .workload-screen .live-filter-menu[open] > .live-filter-trigger {
-  background: var(--button-sheen), #29303a;
-  border-color: var(--blue);
-}
 .live-filter-menu[open] .live-filter-trigger svg { transform: rotate(180deg) }
 .panel:has(.live-filter-menu[open]) { position: relative; z-index: 2; overflow: visible }
 .workload-screen.live-screen .graph-panel > .panel-head { border-radius: 15px 15px 0 0 }
@@ -154,8 +149,6 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
 }
 .live-filter-options button:hover { background: var(--selection-hover-bg) }
 .live-filter-options button[aria-pressed="true"] { background: var(--selection-bg) }
-.workload-screen .live-filter-options button:hover { background: #323c48 }
-.workload-screen .live-filter-options button[aria-pressed="true"] { border-color: #3975ae; background: #213c5d }
 .live-filter-options button svg { flex: none; color: var(--blue) }
 .live-filter-menu.muted-selection .live-filter-trigger {
   color: var(--muted);
@@ -212,15 +205,10 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
 .live-workload-empty { color: var(--muted); font-size: 13px; line-height: 1.5; padding: 8px 0 }
 .live-workload-graph .node { padding: 8px 12px; color: var(--fg); min-width: 0; overflow: hidden }
 .workload-screen .live-workload-graph .node.without-relations {
-  background: #242a30;
-  border-color: #444d56;
   color: var(--muted);
-  box-shadow: none;
 }
-.workload-screen .live-workload-graph .node.without-relations:is(:hover, .selected) {
-  background: #2b323a;
-  border-color: #68747f;
-  filter: none;
+.workload-screen .live-workload-graph .node.without-relations:not(.selected, :hover) {
+  background: var(--surface-low);
 }
 .live-workload-graph .node.without-relations .workload-node-icon { filter: grayscale(1); opacity: .7 }
 .live-workload-graph .node.without-relations:focus-visible { outline-color: var(--muted) }
@@ -255,11 +243,10 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
     gap: 6px;
     padding: 12px 12px 0;
   }
-  .workload-steps .btn { min-height: 44px; padding-inline: 3px }
+  .workload-steps .btn { min-height: 44px; padding-inline: 3px; color: var(--fg) }
   .workload-steps .btn[aria-pressed="true"] {
-    color: var(--fg);
-    background: #001aff;
-    border-color: var(--blue);
+    background: var(--workload-active-gradient) var(--workload-active-bg);
+    border-color: var(--workload-active-border);
   }
   .workload-screen .graph.live-workload-graph {
     height: auto;

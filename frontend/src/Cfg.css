@@ -76,7 +76,7 @@ main:has(> .cfg-screen) {
   position: absolute;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(141deg, var(--panel) 10%, var(--surface-light) 40%, var(--surface-mid) 82%) padding-box,
+  background: var(--graph-card-sheen) padding-box,
     linear-gradient(141deg, #555e69, #3e4851 66%, #353d47) border-box;
   color: var(--fg);
   border: 1px solid transparent;

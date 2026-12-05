@@ -22,6 +22,7 @@
   --panel-edge: linear-gradient(140deg, #49545e, #353e48);
   --metric-edge: linear-gradient(142deg, #49545e, #2e353e);
   --graph-sheen: linear-gradient(114deg, var(--surface-low), var(--surface-deep));
+  --graph-card-sheen: linear-gradient(141deg, var(--panel) 10%, var(--surface-light) 40%, var(--surface-mid) 82%);
   --button-sheen: linear-gradient(180deg, color-mix(in srgb, var(--panel) 32%, transparent), color-mix(in srgb, var(--bg) 28%, transparent));
   --border: #353e48;
   --subtle: #2d353e;

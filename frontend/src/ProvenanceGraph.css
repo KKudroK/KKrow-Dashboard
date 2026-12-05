@@ -20,6 +20,16 @@
   --radius-card: 9px;
   --shadow-card: inset 0 1px 0 #ffffff05;
 }
+
+.pg-screen {
+  --pg-card-active-sheen: linear-gradient(141deg,
+    color-mix(in srgb, var(--surface-active) 76%, var(--blue)) 10%,
+    color-mix(in srgb, var(--surface-active) 90%, var(--blue)) 40%,
+    var(--surface-active) 82%);
+  --pg-card-hover-sheen: linear-gradient(141deg,
+    color-mix(in srgb, var(--panel) 64%, var(--surface-hover)) 10%,
+    var(--surface-hover) 82%);
+}
 /* Directed SVG Flow Graph (Height clamped cleanly for 50%~75% zoom / 4K) */
 .pg-flow-scroll {
   position: relative;
@@ -98,25 +108,25 @@
   padding: 11px 13px;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--graph-card-sheen);
   box-shadow: var(--shadow-card);
   text-align: left;
   transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
 }
 
 .pg-entity-card:hover {
-  background: var(--surface-hover);
+  background: var(--pg-card-hover-sheen);
   border-color: var(--border-strong);
 }
 
 .pg-entity-card.is-focused {
-  background: var(--surface-active);
+  background: var(--pg-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }
 
 .pg-entity-card.is-connected {
-  background: var(--selection-hover-bg);
+  background: var(--pg-card-hover-sheen);
   border-color: transparent;
   box-shadow: none;
 }
@@ -198,19 +208,19 @@
   padding: 11px 13px;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--graph-card-sheen);
   box-shadow: var(--shadow-card);
   text-align: left;
   transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
 }
 
 .pg-action-pill:hover {
-  background: var(--surface-hover);
+  background: var(--pg-card-hover-sheen);
   border-color: var(--border-strong);
 }
 
 .pg-action-pill.is-selected {
-  background: var(--surface-active);
+  background: var(--pg-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }
@@ -231,7 +241,7 @@
   padding: 14px;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--graph-card-sheen);
   box-shadow: var(--shadow-card);
   text-align: left;
   width: 100%;
@@ -240,7 +250,7 @@
 
 .pg-mobile-card:active,
 .pg-mobile-card.is-selected {
-  background: var(--surface-active);
+  background: var(--pg-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }
@@ -381,7 +391,7 @@
   gap: 7px;
   padding: 7px 10px;
   border-radius: 8px;
-  background: var(--code-bg);
+  background: var(--graph-sheen);
   border: 1px solid var(--border);
   font-size: 12px;
   color: var(--code-fg);

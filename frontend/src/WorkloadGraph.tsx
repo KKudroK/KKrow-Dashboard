@@ -1,6 +1,4 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import podIcon from './assets/workload/pod.png';
-import processIcon from './assets/workload/process.png';
 import { Empty, Facts, href } from './ui';
 import './Workload.css';
 import './WorkloadGraph.css';
@@ -72,7 +70,11 @@ export function PodDetails({ name, uid, node, nodeName, namespace, multipleNodes
 
 const steps = ['pods', 'containers', 'processes'] as const;
 type Step = typeof steps[number];
-const stepLabels: Record<Step, string> = { pods: 'Pod', containers: 'Containers', processes: 'Processes' };
+const stepMeta = {
+  pods: { name: 'Pod', color: 'blue' },
+  containers: { name: 'Containers', color: 'amber' },
+  processes: { name: 'Processes', color: 'purple' },
+} satisfies Record<Step, { name: string; color: string }>;
 
 export default function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations, podList, processList, selectionStep = 'pods' }: {
   pods: WorkloadCard[]; podCount: number; containers: WorkloadCard[]; containerCount: number;
@@ -124,6 +126,10 @@ export default function RelationshipGraph({ pods, podCount, containers, containe
       ctx.clearRect(0, 0, width / scale, height / scale);
       ctx.lineWidth = 2;
       const colors = getComputedStyle(graph);
+      const connectorColors = {
+        amber: colors.getPropertyValue('--workload-orange').trim(),
+        purple: colors.getPropertyValue('--workload-purple').trim(),
+      };
       const cards = new Map<string, { left: number; right: number; middle: number }>();
       for (const { list, cards: endpointsInList } of lists) {
         if (!endpointsInList.length) continue;
@@ -145,7 +151,7 @@ export default function RelationshipGraph({ pods, podCount, containers, containe
         const x1 = source.right - origin.left, x2 = target.left - origin.left;
         const y1 = source.middle - origin.top, y2 = target.middle - origin.top;
         const midX = (x1 + x2) / 2;
-        ctx.strokeStyle = colors.getPropertyValue('--' + tone).trim();
+        ctx.strokeStyle = connectorColors[tone];
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.bezierCurveTo(midX, y1, midX, y2, x2, y2);
@@ -173,28 +179,28 @@ export default function RelationshipGraph({ pods, podCount, containers, containe
 
   return <div className="graph-scroll" role="region" aria-label="Workload hierarchy">
     <nav className="workload-steps" aria-label="Workload steps" ref={stepsRef}>
-      {steps.map(item => <button type="button" key={item} className="btn" aria-pressed={step === item}
+      {steps.map(item => <button type="button" key={item} className={'btn ' + stepMeta[item].color} aria-pressed={step === item}
         disabled={(item === 'containers' && !pod) || (item === 'processes' && !container)}
-        onClick={() => setStepOverride({ step: item, selection: selectionStep })}>{stepLabels[item]}</button>)}
+        onClick={() => setStepOverride({ step: item, selection: selectionStep })}>{stepMeta[item].name}</button>)}
     </nav>
     <div className="graph live-workload-graph" ref={graphRef} data-step={step}>
       {!!relations.length && <canvas ref={canvasRef} className="live-workload-relations" aria-hidden="true"/>}
       <div className="workload-pods">
-        <Column toList={podList} name="Pod" color="blue" items={pods} count={podCount} activeStep={step === 'pods'}
+        <Column toList={podList} {...stepMeta.pods} items={pods} count={podCount} activeStep={step === 'pods'}
           onSelect={event => advance(event, 'containers')}
-          icon={<img className="workload-node-icon" src={podIcon} width="20" height="20" alt=""/>}/>
+          icon={<span className="workload-node-icon workload-pod-icon" aria-hidden="true"/>}/>
       </div>
       <div className="workload-containers">
         {pod && <p className="workload-step-context">{pod.title}</p>}
-        <Column key={pod?.id} name="Containers" color="amber" activeStep={step === 'containers'} onSelect={event => advance(event, 'processes')}
+        <Column key={pod?.id} {...stepMeta.containers} activeStep={step === 'containers'} onSelect={event => advance(event, 'processes')}
           icon={<span className="workload-node-icon workload-container-icon" aria-hidden="true"/>}
           items={containers} count={containerCount}/>
         {!containers.length && <p className="live-workload-empty">No containers linked to this Pod.</p>}
       </div>
       <div className="workload-processes">
         {pod && container && <p className="workload-step-context">{pod.title} / {container.title}</p>}
-        <Column key={container?.id} toList={processList} name="Processes" color="purple" items={processes} activeStep={step === 'processes'}
-          icon={<img className="workload-node-icon" src={processIcon} width="20" height="20" alt=""/>}/>
+        <Column key={container?.id} toList={processList} {...stepMeta.processes} items={processes} activeStep={step === 'processes'}
+          icon={<span className="workload-node-icon workload-process-icon" aria-hidden="true"/>}/>
         {!processes.length && <p className="live-workload-empty">No linked processes.</p>}
       </div>
     </div>

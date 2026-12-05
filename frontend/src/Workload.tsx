@@ -3,8 +3,6 @@ import { pods, contexts, contextFor } from './data';
 import type { DemoContext, DemoProcess } from './data';
 import type { UrlParams } from './routeTypes';
 import { go, href, Metrics, PanelHead, Title, Facts } from './ui';
-import podIcon from './assets/workload/pod.png';
-import processIcon from './assets/workload/process.png';
 import './Workload.css';
 
 const nodeHeight = 69;
@@ -63,13 +61,13 @@ export default function Workload({params}: { params: UrlParams }) {
     <div className="work-grid">
       <section className="panel graph-panel"><PanelHead title="워크로드 탐색" sub="worker-01 / namespace: commerce"/>
         <div className="graph-scroll" role="region" tabIndex={0} aria-label="워크로드 계층 그래프"><div className="graph" style={graphGeometry}>
-          <NodeColumn label="POD" color="blue" icon={<img className="workload-node-icon" src={podIcon} width="20" height="20" alt=""/>}
+          <NodeColumn label="POD" color="blue" icon={<span className="workload-node-icon workload-pod-icon" aria-hidden="true"/>}
             items={pods} selected={pi} onPick={p=>pick(p.containers[0].processes[0])}/>
           <Edges source={pi} count={pod.containers.length} color="amber"/>
           <NodeColumn label="CONTAINER" color="amber" icon={<span className="workload-node-icon workload-container-icon" aria-hidden="true"/>}
             items={pod.containers} selected={ci} onPick={c=>pick(c.processes[0])}/>
           <Edges source={ci} count={container.processes.length} color="purple"/>
-          <NodeColumn label="PROCESS" color="purple" icon={<img className="workload-node-icon" src={processIcon} width="20" height="20" alt=""/>}
+          <NodeColumn label="PROCESS" color="purple" icon={<span className="workload-node-icon workload-process-icon" aria-hidden="true"/>}
             items={container.processes} selected={container.processes.indexOf(process)} onPick={pick}/>
         </div></div>
       </section>
