@@ -69,13 +69,20 @@ ssh -N -L 8765:127.0.0.1:8765 user@deployment-host
 
 ## 비공개 GHCR 이미지로 실행
 
-패키지 읽기 권한이 있는 GitHub 계정으로 ghcr.io에 로그인하고 저장소 루트에서 실행합니다. 로그인에는 패키지 읽기 권한이 있는 GitHub 토큰을 사용합니다.
+프런트엔드와 백엔드의 배포 태그는 **2026.12.05-6ce70b2**입니다. 두 이미지가 linux/amd64와 linux/arm64를 제공하므로 Docker가 호스트 CPU에 맞는 버전을 선택합니다.
+
+저장소 루트에서 compose.yaml 옆에 .env 파일을 만듭니다. CASE_DIR에는 완료된 analysis.db가 들어 있는 폴더를 지정합니다.
+
+~~~dotenv
+KKUDROK_IMAGE_TAG=2026.12.05-6ce70b2
+CASE_DIR=./result
+CASE_ID=example-case
+~~~
+
+패키지 읽기 권한이 있는 GitHub 계정과 read:packages 권한이 있는 클래식 토큰으로 ghcr.io에 로그인한 뒤 저장소 루트에서 실행합니다.
 
 ~~~bash
-docker login ghcr.io
-export KKUDROK_IMAGE_TAG=2026.12.02-1
-export CASE_DIR=/srv/rrudrok/example-case/analysis
-export CASE_ID=example-case
+docker login ghcr.io -u GITHUB_USER
 docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml pull
 docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml up --no-build --wait --wait-timeout 300
 ~~~
@@ -83,7 +90,7 @@ docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml up --no-build 
 새 버전을 게시할 때는 패키지 쓰기 권한으로 로그인한 뒤 검증한 두 이미지에 같은 버전 태그를 붙여 비공개 GHCR 패키지에 올립니다.
 
 ~~~bash
-version=2026.12.02-1
+version=NEW_RELEASE_TAG
 for image in gui-dashboard gui-backend; do
   docker tag "kkudrok/$image:$version" "ghcr.io/kkudrok/kkudrok-$image:$version"
   docker push "ghcr.io/kkudrok/kkudrok-$image:$version"
