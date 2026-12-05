@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useCollection } from './useCollection';
+import { useCollectionRead } from './useCollection';
 import { DataSource, MiniBars } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
@@ -16,7 +16,7 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
   const selectedPod = scope.workload_pod || scope.pod;
   const workloadPodKey = scope.workload_pod && scope.node && JSON.stringify([scope.node, scope.workload_pod]);
   const missingPod = scope.pid && !selectedPod;
-  const result = useCollection<Row>(missingPod ? undefined : apiUrl('pod-diff', {node:scope.node, pod:selectedPod}));
+  const { result, firstPage } = useCollectionRead<Row>(missingPod ? undefined : apiUrl('pod-diff', {node:scope.node, pod:selectedPod}));
   const groups = useMemo(() => {
     const grouped = new Map<string, Map<string, Pair>>();
     for (const row of result?.items || []) {
@@ -29,7 +29,14 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
     return grouped;
   },[result, workloadPodKey]);
   if (missingPod) return <section className="panel"><PanelHead title="Pod Diff"/><Empty>The owning pod could not be determined for this process.</Empty></section>;
-  if (!result) return <LoadingRows label="Loading comparisons"/>;
+  if (!result) {
+    const hasComparison = firstPage?.some(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey) &&
+      (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
+      (!params.baseline_node || row.baseline_node_id === params.baseline_node) &&
+      (!params.target_pod_uid || row.candidate_pod_uid === params.target_pod_uid) &&
+      (!params.target_node || row.candidate_node_id === params.target_node));
+    return <LoadingRows label="Loading comparisons" hasRecords={hasComparison ?? false}/>;
+  }
   if (result.error) return <p className="v13-error" role="alert">{result.error}</p>;
   const choices = [...groups.values()].map(group => [...group.values()][0].row);
   const base = params.baseline_pod_uid ? choices.find(r => r.baseline_pod_uid === params.baseline_pod_uid && (!params.baseline_node || r.baseline_node_id === params.baseline_node)) : choices[0];
@@ -93,9 +100,6 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
                 </ul>
               </section>)}
               {!baseline.length && !target.length && <p className="network-pod-diff-note">No differences were found in the recorded network evidence.</p>}
-            </div>
-            <div className="network-detail-actions">
-              <a className="btn" href={evidenceLink('diff',{node:String(pair.row.candidate_node_id),pod:String(pair.row.candidate_pod_uid)},{group:'relations'})}>View comparison pod connections</a>
             </div>
           </div>
           {singleEvidence && <footer className="network-pod-diff-evidence-footer">

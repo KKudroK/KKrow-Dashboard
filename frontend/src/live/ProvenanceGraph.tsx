@@ -1,6 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   ArrowRight,
   Binary,
   Box,
@@ -48,6 +47,68 @@ const TEMPORAL_META = {
   in_progress: { label: 'In progress', description: '캡처 시점에 진행 중이던 활동', tone: 'success' },
   unknown: { label: 'Timing unknown', description: '근거만으로 활동 시점을 판단하기 어렵습니다.', tone: 'unknown' },
 } as const;
+
+function ActivityClassificationHelp() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const timingExamples = {
+    residual: '이미 끝났거나 삭제된 뒤에 남은 기록이에요. 예를 들어 닫힌 연결에서도 이전 송수신 기록을 찾을 수 있어요.',
+    retained: '캡처 때 유지 중이던 연결이나 열린 파일에서 찾은 기록이에요. 예를 들어 아직 연결된 소켓에 앞서 주고받은 기록이 남아 있을 수 있어요.',
+    in_progress: '캡처 순간에 진행 중이었어요. 예를 들어 실행 중이던 시스템 콜이에요.',
+  } satisfies Record<TemporalState, string>;
+
+  return <>
+    <button type="button" className="btn pg-classification-trigger" lang="ko" aria-haspopup="dialog"
+      onClick={() => dialog.current?.showModal()}>
+      <HelpCircle size={15} aria-hidden="true"/> 분류 기준
+    </button>
+    <dialog ref={dialog} className="pg-sheet-backdrop pg-classification-dialog" lang="ko" aria-labelledby={titleId}
+      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+      <div className="panel pg-drawer-sheet">
+        <header className="pg-drawer-head">
+          <h2 className="pg-drawer-title" id={titleId}>활동 분류 기준</h2>
+          <button type="button" className="pg-icon-btn" aria-label="닫기" onClick={() => dialog.current?.close()}>
+            <X size={18} aria-hidden="true"/>
+          </button>
+        </header>
+        <div className="pg-drawer-body pg-classification-body">
+          <section>
+            <h3>캡처할 때 어떤 상태였나요?</h3>
+            <dl>
+              {(['residual', 'retained', 'in_progress'] as const).map(state => <div key={state}>
+                <dt><i className={'dot ' + TEMPORAL_META[state].tone} aria-hidden="true"/><span lang="en">{TEMPORAL_META[state].label}</span></dt>
+                <dd>{timingExamples[state]}</dd>
+              </div>)}
+            </dl>
+            <p className="pg-classification-example">파일이 삭제돼도 열어 둔 프로그램이 있으면 메모리에 남을 수 있어요. 이 파일의 읽기나 쓰기 기록은 <strong lang="en">Before capture</strong>로 분류돼요.</p>
+          </section>
+          <section>
+            <h3>어떤 근거를 찾았나요?</h3>
+            <dl>
+              <div>
+                <dt><i className="dot blue" aria-hidden="true"/><span lang="en">Recovered data</span></dt>
+                <dd>HTTP 본문이나 파일 조각처럼 실제 내용을 찾아낸 활동이에요.</dd>
+              </div>
+              <div>
+                <dt><i className="dot purple" aria-hidden="true"/><span lang="en">Memory evidence</span></dt>
+                <dd>프로그램이 실행하던 함수의 흔적이나 전송을 기다리던 데이터처럼 메모리에서 구체적인 근거를 찾은 활동이에요.</dd>
+              </div>
+            </dl>
+            <p>같은 활동이 왼쪽의 상태 카드 한 곳과 오른쪽의 근거 카드 두 곳에 함께 잡힐 수 있어요.</p>
+          </section>
+          <details>
+            <summary>실제 판정에 쓰는 값 보기</summary>
+            <ul>
+              <li><strong>열린 파일</strong> — inode의 링크 수가 0이면 삭제된 흔적으로 분류해요.</li>
+              <li><strong>TCP 소켓</strong> — TIME_WAIT나 CLOSE_WAIT 같은 종료 단계면 Before capture, ESTABLISHED면 Retained in memory로 분류해요.</li>
+              <li><strong>프로세스</strong> — 종료된 태스크의 흔적은 Before capture, live 또는 core_only 상태에서 확인한 시작 기록은 Retained in memory에 들어가요.</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+    </dialog>
+  </>;
+}
 
 const VERB_HINT: Record<string, string> = {
   start: '프로세스 시작',
@@ -118,10 +179,6 @@ function parseEntityDisplay(label: string): { title: string; pid?: string } {
     return { title: podMatch[1].trim() };
   }
   return { title: cleaned };
-}
-
-function countAfterClearing(count: number): string {
-  return '필터 해제 시 ' + count.toLocaleString('ko-KR') + '건';
 }
 
 function verbTitle(verb: string): string {
@@ -572,114 +629,6 @@ function DirectedFlowCanvas({
         <EntityTrack side="object" nodes={objects} focusedId={focusedNodeId} connectedId={activeEdge?.target}
           onFocus={onFocusNode} onHover={setHoveredNode} />
       </div>
-    </div>
-  );
-}
-
-function LaneEntity({ roleLabel, kind, label }: { roleLabel: string; kind: string; label: string }) {
-  const entityKind = effectiveEntityKind(kind, label);
-  const { title, pid } = parseEntityDisplay(label);
-  return (
-    <span className="pg-lane-entity" title={label}>
-      <EntityIcon kind={entityKind} />
-      <span className="pg-lane-entity-role">{roleLabel}</span>
-      <span className="pg-lane-entity-value">
-        <strong>{entityKind === 'pod' ? title.replace(/^pod:/, '') : title}</strong>
-        {pid && <small>PID {pid}</small>}
-      </span>
-    </span>
-  );
-}
-
-function TemporalSwimlanes({
-  edges,
-  selectedId,
-  onSelectEdge,
-}: {
-  edges: ProvenanceGraphEdge[];
-  selectedId: number | null;
-  onSelectEdge: (edge: ProvenanceGraphEdge) => void;
-}) {
-  const laneId = useId();
-  const grouped = useMemo(() => {
-    const map: Record<keyof typeof TEMPORAL_META, ProvenanceGraphEdge[]> = {
-      residual: [],
-      retained: [],
-      in_progress: [],
-      unknown: [],
-    };
-    for (const e of edges) {
-      map[temporalGroup(e.temporal_state)].push(e);
-    }
-    return map;
-  }, [edges]);
-
-  if (!edges.length) {
-    return <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>;
-  }
-
-  const lanes: (keyof typeof TEMPORAL_META)[] = ['residual', 'retained', 'in_progress'];
-  if (grouped.unknown.length) lanes.push('unknown');
-
-  return (
-    <div className="pg-lanes dashboard-scrollbar">
-      {lanes.map(state => {
-        const meta = TEMPORAL_META[state];
-        const list = grouped[state];
-        return (
-          <section key={state} className={`pg-lane${list.length ? '' : ' is-empty'}`} aria-labelledby={`${laneId}-${state}`}>
-            <header className="pg-lane-head">
-              <div className="pg-lane-title">
-                <span className={`pg-temp-dot pg-temp-${meta.tone}`}>
-                  <i aria-hidden="true" />
-                </span>
-                <h3 id={`${laneId}-${state}`}>{meta.label}</h3>
-              </div>
-              <b className="pg-lane-count">{list.length}</b>
-            </header>
-            <div className="pg-lane-list dashboard-scrollbar" tabIndex={list.length ? 0 : undefined}>
-              {list.length === 0 ? (
-                <p className="pg-lane-empty" lang="ko">이 상태에 해당하는 활동이 없습니다.</p>
-              ) : (
-                list.map(e => {
-                  const isSelected = e.activity_id === selectedId;
-                  return (
-                    <button
-                      key={e.activity_id}
-                      type="button"
-                      className={`pg-lane-card${isSelected ? ' is-selected' : ''}`}
-                      aria-pressed={isSelected}
-                      onClick={() => onSelectEdge(e)}
-                    >
-                      <span className="pg-lane-relation">
-                        <LaneEntity roleLabel="Subject" kind={e.subject_kind} label={e.subject_label} />
-                        <span className="pg-lane-action">
-                          <span className="pg-lane-connection">
-                            <span className="pg-lane-verb" title={verbTitle(e.verb)}>{e.verb}</span>
-                            <span className="pg-lane-direction" role="img" aria-label="Subject to object">
-                              <ArrowRight size={16} aria-hidden="true" />
-                            </span>
-                          </span>
-                          <DataDirection verb={e.verb}/>
-                          {e.memory_badges.length > 0 && (
-                            <span className="pg-lane-badges">
-                              {e.memory_badges.slice(0, 2).map(b => (
-                                <span key={b} className={`pg-badge ${badgeTone(b)}`}>{b}</span>
-                              ))}
-                            </span>
-                          )}
-                        </span>
-                        <LaneEntity roleLabel="Object" kind={e.object_kind} label={e.object_label} />
-                      </span>
-                      <ActivityDataChip edge={e}/>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </section>
-        );
-      })}
     </div>
   );
 }
@@ -1267,7 +1216,6 @@ function EvidenceDrawer({
 export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveScreenProps, 'params' | 'activeCase'>) {
   const scope: ProvenanceScope =
     params.scope === 'memory_only' || params.scope === 'all' ? params.scope : 'focus';
-  const viewMode: 'graph' | 'lanes' = params.mode === 'lanes' ? 'lanes' : 'graph';
   const page = usePage(params);
 
   const isOverlayDrawer = useMediaQuery('(max-width: 1080px)');
@@ -1325,7 +1273,6 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       verb: params.verb,
       state: params.state,
       scope,
-      mode: viewMode,
       data: params.data,
       mem: params.mem,
       q: params.q,
@@ -1337,11 +1284,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
   const resetFilters = () => {
     setSearchInput('');
-    go('provenance', { scope: 'focus', mode: viewMode });
+    go('provenance', { scope: 'focus' });
   };
 
   const summary = shownGraph?.summary;
-  const clearStateHint = summary && countAfterClearing(Object.values(summary.temporal).reduce((sum, n) => sum + n, 0));
   const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : shownGraph?.total);
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
@@ -1395,45 +1341,12 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       <Title
         end={
           <div className="pg-head-actions">
-            <div className="pg-seg" role="group" aria-label="Analysis scope">
-              {(
-                [
-                  ['focus', 'Focused'],
-                  ['memory_only', 'Memory evidence only'],
-                  ['all', 'All'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={scope === key ? 'is-on' : ''}
-                  onClick={() => updateRoute({ scope: key })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             <HelpTip
               align="right"
               lang="ko"
-              text="Focused는 Pod와 관련된 활동 또는 복구 데이터나 메모리 근거가 있는 활동을 표시합니다. 전체 기록을 보려면 All을 선택하세요."
+              text="기본 범위에는 Pod와 관련된 활동, 복구 데이터가 있는 활동, 메모리 근거가 있는 활동이 표시됩니다."
             />
-            <div className="pg-seg" role="group" aria-label="View mode">
-              <button
-                type="button"
-                className={viewMode === 'graph' ? 'is-on' : ''}
-                onClick={() => updateRoute({ mode: 'graph', page })}
-              >
-                <Activity size={14} /> Graph
-              </button>
-              <button
-                type="button"
-                className={viewMode === 'lanes' ? 'is-on' : ''}
-                onClick={() => updateRoute({ mode: 'lanes', page })}
-              >
-                <Layers size={14} /> Temporal view
-              </button>
-            </div>
+            <ActivityClassificationHelp/>
           </div>
         }
       >
@@ -1442,68 +1355,39 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
       {summary && (
         <section className="panel pg-kpi-strip" aria-label="Activity summary">
+          {(['residual', 'retained', 'in_progress'] as const).map(state => {
+            const { label, tone } = TEMPORAL_META[state];
+            const active = params.state === state;
+            return (
+              <button key={state} type="button" className="pg-kpi" aria-pressed={active}
+                onClick={() => updateRoute({ state: active ? null : state })}>
+                <span className="pg-kpi-label"><i className={'dot ' + tone} aria-hidden="true" />{label}</span>
+                <strong>{summary.temporal[state].toLocaleString('en-US')}</strong>
+              </button>
+            );
+          })}
           <button
             type="button"
-            className={`pg-kpi${params.state === 'residual' ? ' is-active' : ''}`}
-            onClick={() => updateRoute({ state: params.state === 'residual' ? null : 'residual' })}
-          >
-            <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot danger" aria-hidden="true" />Before capture</span>
-              <span className="pg-kpi-desc" lang="ko">{params.state === 'residual' ? clearStateHint : TEMPORAL_META.residual.description}</span>
-            </div>
-            <strong>{summary.temporal.residual.toLocaleString('en-US')}</strong>
-          </button>
-          <button
-            type="button"
-            className={`pg-kpi${params.state === 'retained' ? ' is-active' : ''}`}
-            onClick={() => updateRoute({ state: params.state === 'retained' ? null : 'retained' })}
-          >
-            <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot amber" aria-hidden="true" />Retained in memory</span>
-              <span className="pg-kpi-desc" lang="ko">{params.state === 'retained' ? clearStateHint : TEMPORAL_META.retained.description}</span>
-            </div>
-            <strong>{summary.temporal.retained.toLocaleString('en-US')}</strong>
-          </button>
-          <button
-            type="button"
-            className={`pg-kpi${params.state === 'in_progress' ? ' is-active' : ''}`}
-            onClick={() => updateRoute({ state: params.state === 'in_progress' ? null : 'in_progress' })}
-          >
-            <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot success" aria-hidden="true" />In progress</span>
-              <span className="pg-kpi-desc" lang="ko">{params.state === 'in_progress' ? clearStateHint : TEMPORAL_META.in_progress.description}</span>
-            </div>
-            <strong>{summary.temporal.in_progress.toLocaleString('en-US')}</strong>
-          </button>
-          <button
-            type="button"
-            className={`pg-kpi${params.data === '1' ? ' is-active' : ''}`}
+            className="pg-kpi"
+            aria-pressed={params.data === '1'}
             onClick={() => updateRoute({ data: params.data === '1' ? null : '1' })}
           >
-            <div className="pg-kpi-top">
-              <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />Recovered data</span>
-              <span className="pg-kpi-desc" lang="ko">{params.data === '1' ? countAfterClearing(summary.without_data_filter) : '복구한 데이터가 있는 활동'}</span>
-            </div>
+            <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />Recovered data</span>
             <strong>{summary.with_data_count.toLocaleString('en-US')}</strong>
           </button>
           <button
             type="button"
-            className={`pg-kpi${params.mem === '1' ? ' is-active' : ''}`}
+            className="pg-kpi"
+            aria-pressed={params.mem === '1'}
             onClick={() => updateRoute({ mem: params.mem === '1' ? null : '1' })}
           >
-            <div className="pg-kpi-top">
-              <span className="pg-kpi-label">
-                <i className="dot purple" aria-hidden="true" />
-                Memory evidence
-                <HelpTip
-                  align="right"
-                  lang="ko"
-                  text="페이지 캐시 내용, 스택, 커널 큐, 종료된 프로세스의 흔적 등 메모리 근거와 연결된 활동입니다."
-                />
-              </span>
-              <span className="pg-kpi-desc" lang="ko">{params.mem === '1' ? countAfterClearing(summary.without_memory_filter) : '메모리 근거가 있는 활동'}</span>
-            </div>
+            <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />Memory evidence</span>
             <strong>{summary.memory_only_count.toLocaleString('en-US')}</strong>
+            <HelpTip
+              align="right"
+              lang="ko"
+              text="페이지 캐시 내용, 스택, 커널 큐, 종료된 프로세스의 흔적 등 메모리 근거와 연결된 활동입니다."
+            />
           </button>
         </section>
       )}
@@ -1635,11 +1519,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <section className="panel pg-canvas-panel">
               <header className="pg-canvas-head">
                 <div className="pg-canvas-status">
-                  <strong>
-                    {viewMode === 'graph'
-                      ? 'Subject → Activity → Object'
-                      : 'Activities by temporal state'}
-                  </strong>
+                  <strong>Subject → Activity → Object</strong>
                   <span className="panel-meta-pill" role="status">
                     {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} (${data.summary.total_all.toLocaleString('en-US')} total)`}
                   </span>
@@ -1654,7 +1534,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)} / {updating ? '불러오는 중' : 'Connections: ' + focusedEdgeCount.toLocaleString('en-US')}</span>
                       <X size={12} aria-hidden="true" />
                     </button>
-                  ) : viewMode === 'graph' && !isCompactFlow && (
+                  ) : !isCompactFlow && (
                     <div className="pg-legend-inline" aria-hidden="true">
                       <span><i className="pg-legend-dash" />Before capture</span>
                       <span><i className="dot amber" />Retained in memory</span>
@@ -1677,40 +1557,32 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
               {showGuide && (
                 <div className="pg-guide-bar" role="note" lang="ko">
-                  {viewMode === 'lanes' ? <span>활동을 선택하면 복구 데이터와 커널 근거를 확인할 수 있습니다.</span> : <span>
+                  <span>
                     왼쪽 <strong>Subject</strong> 또는 오른쪽 <strong>Object</strong>를 선택하면 연결된 활동을 볼 수 있습니다.{' '}
                     가운데 <strong>Activity</strong>를 선택하면 복구 데이터와 커널 근거를 확인할 수 있습니다.
-                  </span>}
+                  </span>
                 </div>
               )}
 
-              {viewMode === 'graph' ? (
-                isCompactFlow ? (
-                  <MobileFlowList
-                    edges={data.edges}
-                    selectedId={selectedActivityId}
-                    onSelectEdge={handleSelectEdge}
-                  />
-                ) : (
-                  <DirectedFlowCanvas
-                    nodes={data.nodes}
-                    edges={data.edges}
-                    selectedId={selectedActivityId}
-                    focusedNodeId={focusedNodeId}
-                    onSelectEdge={handleSelectEdge}
-                    onFocusNode={handleFocusNode}
-                  />
-                )
-              ) : (
-                <TemporalSwimlanes
+              {isCompactFlow ? (
+                <MobileFlowList
                   edges={data.edges}
                   selectedId={selectedActivityId}
                   onSelectEdge={handleSelectEdge}
                 />
+              ) : (
+                <DirectedFlowCanvas
+                  nodes={data.nodes}
+                  edges={data.edges}
+                  selectedId={selectedActivityId}
+                  focusedNodeId={focusedNodeId}
+                  onSelectEdge={handleSelectEdge}
+                  onFocusNode={handleFocusNode}
+                />
               )}
 
               {!updating && data.total > data.limit && (
-                <Pager dragSelector=".pg-canvas-head, .pg-mobile-list, .pg-lanes"
+                <Pager dragSelector=".pg-canvas-head, .pg-mobile-list"
                   page={page}
                   size={data.limit}
                   total={data.total}

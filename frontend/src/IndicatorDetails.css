@@ -1,5 +1,4 @@
 .ioc-details {
-  --blue: #399dff;
   color: var(--fg);
 }
 
@@ -32,8 +31,6 @@
 .ioc-report-counts { padding: 0; margin: 16px 0 0; }
 .ioc-report-counts div { display: flex; justify-content: space-between; align-items: center; min-height: 38px; gap: 12px; border-bottom: 1px solid #374049; }
 .ioc-report-counts dt { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 10px; }
-.ioc-report-counts .dot.amber { --tone: #ffb744; }
-.ioc-report-counts .dot.purple { --tone: #aa70ff; }
 .ioc-report-counts .dot.gray { --tone: #a9b5be; }
 .ioc-report-counts dd { margin: 0; font-family: var(--font-family); font-size: 14px; }
 .ioc-report-times { margin-top: auto; border-top: 1px solid #374049; padding: 4px 19px 12px; }

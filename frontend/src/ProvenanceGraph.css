@@ -1,19 +1,19 @@
 .pg-screen, .memory-grid, .memory-workload {
   --surface-2: var(--panel);
-  --surface-active: linear-gradient(148deg, #193d67 10%, #1b3659 53%, #213451 84%);
-  --surface-hover: #2a343f;
+  --surface-active: var(--selection-bg);
+  --surface-hover: var(--selection-hover-bg);
   --fg-secondary: var(--fg);
   --blue-fg: var(--blue);
-  --blue-soft: #203349;
-  --danger: #ed827d;
-  --danger-fg: #f49a95;
-  --danger-soft: #3e2b30;
-  --success: #73cda0;
-  --success-fg: #9ae4b4;
-  --success-soft: #243a32;
+  --blue-soft: var(--selection-bg);
+  --danger: var(--accent-danger);
+  --danger-fg: var(--red);
+  --danger-soft: color-mix(in srgb, var(--accent-danger) 17%, var(--surface-low));
+  --success: var(--accent-success);
+  --success-fg: var(--green);
+  --success-soft: color-mix(in srgb, var(--accent-success) 14%, var(--surface-low));
   --border-strong: #49545e;
   --curve-default: #68798a;
-  --curve-active: var(--accent-selection);
+  --curve-active: var(--blue);
   --code-bg: var(--panel);
   --code-fg: var(--fg);
   --radius-ctrl: 7px;
@@ -111,12 +111,14 @@
 
 .pg-entity-card.is-focused {
   background: var(--surface-active);
-  border-color: var(--blue);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .pg-entity-card.is-connected {
-  background: var(--panel);
-  border-color: rgba(49, 130, 246, 0.55);
+  background: var(--selection-hover-bg);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 
@@ -209,7 +211,8 @@
 
 .pg-action-pill.is-selected {
   background: var(--surface-active);
-  border-color: var(--blue);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 
@@ -238,7 +241,8 @@
 .pg-mobile-card:active,
 .pg-mobile-card.is-selected {
   background: var(--surface-active);
-  border-color: var(--blue);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .pg-mobile-triple {
@@ -305,7 +309,7 @@
 
 .pg-temp-danger i { background: var(--danger); }
 .pg-temp-unknown i { background: var(--muted); }
-.pg-temp-amber i { background: var(--amber); }
+.pg-temp-amber i { background: var(--accent-comparison); }
 .pg-temp-success i { background: var(--success); }
 
 .pg-temp-pill {

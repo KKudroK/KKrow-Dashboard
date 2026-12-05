@@ -5,7 +5,6 @@ import FilterMenu from './FilterMenu';
 import { pageSize, usePage, useApi, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
 import codeIcon from '../assets/cfg/code.png';
-import { InvestigationSkeleton } from '../Skeleton';
 import '../Cfg.css';
 
 const Investigation = lazy(() => import('./CfgInvestigation'));
@@ -194,7 +193,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
 
 export default function Cfg(props: LiveScreenProps) {
   if (props.params.view !== 'investigation') return <CfgGraph {...props}/>;
-  return <Suspense fallback={<InvestigationSkeleton/>}>
+  return <Suspense fallback={<div className="cfg-screen live-screen"><Title>Investigation Clues</Title></div>}>
     <Investigation {...props}/>
   </Suspense>;
 }

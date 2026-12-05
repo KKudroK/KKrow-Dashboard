@@ -29,8 +29,9 @@ export function go(page: string, params?: RouteParams) { window.location.hash = 
 export function PanelHead({ title, sub, end }: { title: ReactNode; sub?: ReactNode; end?: ReactNode }) {
   return <header className="panel-head"><div><h2>{title}</h2>{sub && <small>{sub}</small>}</div>{end}</header>;
 }
-export function Title({ children, sub, end }: { children: ReactNode; sub?: ReactNode; end?: ReactNode }) {
-  return <div className="page-title"><div><h1>{children}</h1>{sub && <p>{sub}</p>}</div>{end}</div>;
+export function Title({ children, sub, start, end }: { children: ReactNode; sub?: ReactNode; start?: ReactNode; end?: ReactNode }) {
+  const heading = <div><h1>{children}</h1>{sub && <p>{sub}</p>}</div>;
+  return <div className="page-title">{start ? <div className="page-title-start">{start}{heading}</div> : heading}{end}</div>;
 }
 export function Metrics({ items, labelExtra }: { items: readonly Metric[]; labelExtra?: (label: string) => ReactNode }) {
   const style: CSSProperties & { '--count': number } = { '--count': items.length };
@@ -42,6 +43,9 @@ export function Facts({ items }: { items: readonly Fact[] }) {
 }
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty"><SearchX size={23}/><p>{children}</p></div>;
+}
+export function Pending({ label = '목록을 불러오는 중입니다' }: { label?: string } = {}) {
+  return <span className="visually-hidden" role="status">{label}</span>;
 }
 
 export function usePreventDrag(enabled: boolean) {

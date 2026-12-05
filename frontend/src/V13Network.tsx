@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { Empty, Pager, PanelHead, Title, go, href } from './ui';
-import { useCollection } from './useCollection';
-import { NetworkSkeleton } from './Skeleton';
+import { Empty, Pager, PanelHead, Pending, Title, go, href } from './ui';
+import { useCollection, useCollectionRead } from './useCollection';
+import { LoadingRows, NetworkSkeleton } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
@@ -17,12 +17,16 @@ type Socket = Row & {
 type Bucket = { label: string; count: number; scopes: Record<string, number>; node?: string; pod?: string; namespace?: string; ip?: string; port?: string };
 const percent = (count: number, total: number) => total ? 100 * count / total : 0;
 const externalCandidateHelp = [
-  '소켓은 커널 소켓에서 복원한 상대 IP를 봅니다.',
-  'conntrack은 노드의 연결 추적 기록에서 목적지 IP를 봅니다.',
-  '수집된 Pod와 Service IP는 클러스터 내부로 분류합니다.',
-  '소켓은 같은 노드의 conntrack에서 내부 Pod로 연결된 서비스 IP, 포트, 프로토콜이 일치하는 경우도 내부로 분류합니다.',
-  '개별 연결의 conntrack이나 양쪽 소켓에서 내부 상대가 확인된 경우도 포함합니다.',
-].join(' ');
+  { heading: '판정에 쓰는 IP', items: [
+    '소켓에서 복원한 상대 IP',
+    '노드의 conntrack에 기록된 목적지 IP',
+  ] },
+  { heading: '클러스터 내부로 분류하는 경우', items: [
+    '수집된 Pod 또는 Service의 IP와 일치',
+    '같은 노드의 conntrack에서 Service IP, 포트, 프로토콜이 일치하고 내부 Pod로 연결됨',
+    '해당 연결의 conntrack이나 양쪽 소켓에서 내부 상대를 확인함',
+  ] },
+];
 const unknownScopeHelp = [
   '소켓은 본체를 복원했지만 상대 IP가 없거나 해석되지 않은 기록입니다.',
   'FD 참조는 파일 디스크립터가 가리키는 주소에 해당하는 소켓 본체를 같은 노드에서 찾지 못한 경우입니다.',
@@ -60,9 +64,9 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
   </section>;
 }
 
-function PeerSockets({ params, sockets, caseId, addresses, internal, connectionIndex, scopeLabel }: {
+function PeerSockets({ params, sockets, caseId, addresses, internal, connectionIndex, scopeLabel, pending }: {
   params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string>;
-  internal: InternalSocketEvidence; connectionIndex: ConnectionIndex; scopeLabel?: string;
+  internal: InternalSocketEvidence; connectionIndex: ConnectionIndex; scopeLabel?: string; pending: boolean;
 }) {
   const rows = sockets.filter(row => matchesPeer(row, params.peerIp, params.peerPort) &&
     (!params.scope || (!separateSocketGroup(row) && socketScope(row, addresses, internal) === params.scope)));
@@ -76,6 +80,7 @@ function PeerSockets({ params, sockets, caseId, addresses, internal, connectionI
     <a className="btn" href={evidenceLink('sockets', peer, {kind:'all-sockets'})}>Evidence</a>
     <a className="btn" href={evidenceLink('queues', peer)}>TCP Queues</a>
   </div>}>Network</Title><div className="network-body">
+    {pending ? <LoadingRows label="Loading linked sockets" hasRecords={rows.length > 0 && !params.scope}/> : <>
     <section className="panel network-peer-summary"><div><small>Peer address</small>
       <p className="network-address mono"><i className={'dot ' + tone}/>{endpoint(params.peerIp,params.peerPort)}</p></div>
       <div className="network-scope-total"><b>{rows.length}</b> sockets</div></section>
@@ -97,6 +102,7 @@ function PeerSockets({ params, sockets, caseId, addresses, internal, connectionI
               <td>{destinations.length > 1 ? 'Multiple candidates' : destinations[0] || '—'}</td></tr>;
           })}</tbody></table></div> : <Empty>No sockets recorded for this peer.</Empty>}
       <footer className="network-source mono">{caseId} / analysis.db</footer></section>
+    </>}
   </div></div>;
 }
 
@@ -105,7 +111,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
   const scope = { ...filters, workload_pod: params.workload_pod };
   const plan = networkReadPlan(params);
   const { unknown, evidence, peer: peerView, statistics: statsView, nodeOnly: nodeEvidenceInScope } = plan;
-  const result = useCollection<Socket>(plan.scopedSockets ? apiUrl('sockets', filters) : undefined);
+  const { result, firstPage } = useCollectionRead<Socket>(plan.scopedSockets ? apiUrl('sockets', filters) : undefined);
   const processResult = useNetworkRead<{ total: number; items: { comm: string | null; pod_uid: string | null }[] }>(
     scope.pid ? apiUrl('processes', {node: scope.node, pid: scope.pid, limit: 1}) : undefined
   );
@@ -126,8 +132,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
   const unmatched = useMemo(() => refs?.items?.length ? missingSocketReferences(refs.items, capturedSockets?.items || []) : [], [refs, capturedSockets]);
   const config = useNetworkRead<{ service_ips: string[]; host_netns?: [string, number][] }>(plan.classify ? apiUrl('network-config', {node:scope.node}) : undefined);
   const dnat = useCollection<Row>(plan.classify ? apiUrl('peer-relations', {kind:'conntrack_dnat', node:scope.node}) : undefined);
-  // A relation can span two nodes. Either endpoint may hold its conntrack record.
-  const connections = useCollection<Row>(plan.conntrack ? apiUrl('conntrack', {node:plan.relations ? undefined : scope.node}) : undefined);
+  const connections = useCollection<Row>(plan.conntrack ? apiUrl('conntrack', {node:scope.node}) : undefined);
   const connectionIndex = useMemo(() => indexConnections(plan.connectionIndex ? connections?.items || [] : []), [plan.connectionIndex, connections]);
   const podAddresses = useMemo(() => new Set((pods?.items || []).map(p => canonicalIp(p.pod_ip))
     .filter((ip): ip is string => ip != null)), [pods]);
@@ -192,20 +197,21 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
   const resolveDiffPod = plan.resolvePod;
   const failure = result?.error || pods?.error || config?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error || (resolveDiffPod && processResult?.error);
   if (failure) return <div className="network-screen"><Title sub={scopeLabel}>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
-  if ((plan.scopedSockets && !result) || (plan.nodeSockets && !capturedSockets) || (plan.pods && !pods) ||
+  const pending = (plan.scopedSockets && !result) || (plan.nodeSockets && !capturedSockets) || (plan.pods && !pods) ||
       (plan.classify && (!config || !dnat)) || (plan.conntrack && !connections) ||
-      (plan.references && !refs) || (resolveDiffPod && !processPage)) return <NetworkSkeleton/>;
-  const sockets = result?.items || [];
+      (plan.references && !refs) || (resolveDiffPod && !processPage);
+  const sockets = result?.items || firstPage || [];
   if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal}
-    connectionIndex={connectionIndex} caseId={caseId} scopeLabel={scopeLabel}/>;
+    connectionIndex={connectionIndex} caseId={caseId} scopeLabel={scopeLabel} pending={pending}/>;
   if (evidence) {
     const workloadPod = scope.workload_pod || (resolveDiffPod && processPage?.total === 1 ? processPage.items[0]?.pod_uid : undefined);
     const diffPod = workloadPod || scope.pod;
     return <V13NetworkEvidence params={workloadPod ? {...params, workload_pod: workloadPod} : params} diffPodName={findPodName(diffPod)}
       sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
-      capturedSockets={capturedSockets?.items || []} connectionRows={connections?.items || []} connectionIndex={connectionIndex}
-      caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel}/>;
+      capturedSockets={capturedSockets?.items || []} connectionRows={connections?.items || []}
+      caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel} pending={pending}/>;
   }
+  if (pending && statsView && !selectedScope && sockets.length > 0) return <NetworkSkeleton/>;
   const incomplete = summary.scopes.unknown || 0;
   const classified = summary.withPeer + incomplete + unmatched.length;
   const scopeCounts = { ...summary.scopes, unknown: incomplete + unmatched.length } as Record<string,number>;
@@ -220,6 +226,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
       <a className="btn" href={evidenceLink('overview', scope)}>Evidence</a>
     </div>}>{unknown ? 'Unknown evidence' : 'Network'}</Title>
     <div className="network-body">
+      {pending ? <Pending label="Loading Network"/> : <>
       {!unknown && <section className="panel network-scope"><div className="network-scope-heading"><h2>Network scope</h2>
         <FilterMenu language="en" name="Node" allLabel="All nodes" options={nodes.map(n => ({id:n.node_id,name:n.node_name || n.node_id}))} selected={scope.node} onChange={node => go('network',{node})}/>
         <span className="network-scope-total">{emptySocketsLabel || <><b>{total}</b> recorded sockets</>}</span></div>
@@ -276,6 +283,7 @@ export default function V13Network({ params, caseId, nodes }: { params: UrlParam
         <Distribution title="Top peers" column="Peer IP:port" buckets={summary.peers}
           page={Number(params.peerPage)} onPage={peerPage => go('network', { ...params, peerPage })}
           to={b => evidenceLink('sockets', { ...scope, scope:selectedScope, peerIp: b.ip, peerPort: b.port }, {kind:'all-sockets'})}/>
-      </div>}</div>
+      </div>}</>}
+    </div>
   </div>;
 }

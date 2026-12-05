@@ -17,7 +17,7 @@
 .help-tip:hover,
 .help-tip:focus-visible {
   color: var(--blue-fg, var(--blue));
-  background: var(--blue-soft, var(--surface-mid));
+  background: var(--blue-soft, var(--selection-bg));
 }
 
 .help-tip-pop {
@@ -41,9 +41,15 @@
   z-index: 9999;
 }
 
-.help-tip-pop-top.help-tip-pop-center { transform: translate(-50%, -100%); }
-.help-tip-pop-top.help-tip-pop-left { transform: translate(0, -100%); }
-.help-tip-pop-top.help-tip-pop-right { transform: translate(-100%, -100%); }
-.help-tip-pop-bottom.help-tip-pop-center { transform: translate(-50%, 0); }
-.help-tip-pop-bottom.help-tip-pop-left { transform: translate(0, 0); }
-.help-tip-pop-bottom.help-tip-pop-right { transform: translate(-100%, 0); }
+.help-tip-pop-sections {
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: normal;
+}
+
+.help-tip-pop-sections > div + div { margin-top: 10px; }
+.help-tip-pop-sections ul { margin: 4px 0 0; padding-inline-start: 17px; }
+.help-tip-pop-sections li + li { margin-top: 3px; }

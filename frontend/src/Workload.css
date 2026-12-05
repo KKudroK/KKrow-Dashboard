@@ -9,6 +9,9 @@
 
 .workload-screen .page-title { min-height: 49px; }
 .workload-screen .metrics { margin-bottom: 20px; }
+.workload-screen > .metrics strong.blue { color: #0619f5; }
+.workload-screen > .metrics strong.amber { color: #f09737; }
+.workload-screen > .metrics strong.purple { color: #7f24d9; }
 .workload-screen h1 { letter-spacing: -.022em; font-weight: 600; }
 .workload-screen h2 { letter-spacing: -.015em; font-weight: 600; }
 .workload-screen .metric {
@@ -61,6 +64,17 @@
   box-shadow: 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
 }
 .workload-screen .node.selected::before { content: none; }
+.workload-screen .btn.primary {
+  background: var(--button-sheen), #106bf4;
+  border-color: #267cff;
+  box-shadow: 0 2px 8px #0067ff26;
+}
+.workload-screen .btn.primary:hover:not(:disabled) { background: var(--button-sheen), #207cff; }
+
+.v13-app:has(.workload-screen) .nav-item[aria-current] {
+  background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
+  box-shadow: 0 0 10px #001aff2e;
+}
 .workload-node-icon {
   flex: none;
   width: 20px;

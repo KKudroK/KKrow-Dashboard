@@ -6,9 +6,8 @@ import { readJson } from '../investigation-preview/api';
 import type { CallFlow } from '../investigation-preview/calls';
 import type { ClueAvailability, CodeIndex } from '../investigation-preview/code-index';
 import { codeEvidence, type Pseudocode } from '../investigation-preview/evidence';
-import { Empty, Title, go, href } from '../ui';
+import { Empty, Pending, Title, go, href } from '../ui';
 import { QueryState, useApi, type LiveScreenProps } from './api';
-import { InvestigationSkeleton } from '../Skeleton';
 import type { CaseRef, FunctionListItem, Page, Process } from './contracts';
 import '../investigation/style.css';
 import '../investigation-preview/style.css';
@@ -169,8 +168,6 @@ export default function CfgInvestigation({ params, activeCase }: LiveScreenProps
     setAvailability(known => known[target] === hasClues ? known : { ...known, [target]: hasClues });
   }, []);
 
-  if (!process && (list.loading || exact.loading)) return <InvestigationSkeleton/>;
-
   return <div className="cfg-screen live-screen ci-general ci-embedded">
     <Title sub={process && !mismatch && [process.pod_name, process.comm + ' (PID ' + process.pid + ')', process.node_name].filter(Boolean).join(' / ')}
       end={<div className="cfg-page-actions">
@@ -187,6 +184,7 @@ export default function CfgInvestigation({ params, activeCase }: LiveScreenProps
     {mismatch ? <Empty>The selected process belongs to a different target.</Empty>
       : process ? <InvestigationBoard key={JSON.stringify([activeCase.case_id, activeCase.run_id, process.id])} process={process} activeCase={activeCase}
         preferredFunction={params.function_id || ''} onAnalyzed={recordClues}/>
+      : list.loading || exact.loading ? <Pending label="Loading investigation clues"/>
       : exact.error ? <QueryState language="en" query={exact}>{() => null}</QueryState>
       : list.error ? <QueryState language="en" query={list}>{() => null}</QueryState>
       : <Empty>Process not found.</Empty>}

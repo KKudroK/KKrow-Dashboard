@@ -1,4 +1,4 @@
-import { PanelHead, Title } from './ui';
+import { PanelHead, Pending, Title } from './ui';
 import './Skeleton.css';
 
 function Line({ size = 'full' }: { size?: 'full' | 'wide' | 'medium' | 'short' }) {
@@ -35,24 +35,8 @@ export function NetworkSkeleton() {
   </div>;
 }
 
-export function LoadingRows({ label = '목록을 불러오는 중입니다' }: { label?: string } = {}) {
+export function LoadingRows({ label = '목록을 불러오는 중입니다', hasRecords = true }: { label?: string; hasRecords?: boolean } = {}) {
+  if (!hasRecords) return <Pending label={label}/>;
   return <div className="skeleton-screen" role="status" aria-label={label} aria-busy="true"><Rows/></div>;
-}
-
-export function InvestigationSkeleton() {
-  return <div className="cfg-screen live-screen ci-general ci-embedded skeleton-screen skeleton-investigation"
-    role="status" aria-label="Loading investigation clues" aria-busy="true">
-    <Title>Investigation Clues</Title>
-    <div className="ci-workspace">
-      <section className="ci-panel skeleton-investigation-list">
-        <div className="ci-panel-head"><h2>Clues</h2></div>
-        <div className="skeleton-investigation-content"><Line size="wide"/><Line size="medium"/><Rows count={6}/></div>
-      </section>
-      <section className="ci-panel skeleton-investigation-detail">
-        <div className="ci-panel-head"><h2>Source evidence</h2></div>
-        <div className="skeleton-investigation-content"><Line size="medium"/><Rows count={5}/></div>
-      </section>
-    </div>
-  </div>;
 }
 

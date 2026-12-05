@@ -2,7 +2,6 @@
   --editor-face: var(--bg);
   --editor-edge: #37424f;
   --editor-foreground: var(--fg);
-  --editor-accent: #399dff;
   --editor-chrome: var(--surface-low);
   color: var(--editor-foreground);
 }
@@ -48,19 +47,10 @@
   white-space: nowrap;
 }
 .explorer-items a { position: relative; padding-inline: 15px; border-radius: 4px }
-.function-symbol { flex: 0 0 13px; color: #b58aff; font-style: italic; font-weight: 700; font-size: 18px; line-height: 1 }
+.function-symbol { flex: 0 0 13px; color: var(--purple); font-style: italic; font-weight: 700; font-size: 18px; line-height: 1 }
 .function-name { min-width: 0; overflow: hidden; text-overflow: ellipsis }
-.explorer-items a:hover, .function-tabs a:hover { background: #293442 }
-.explorer-items a[aria-current] { background: #243a51; font-weight: 700 }
-.explorer-items a[aria-current]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  background: var(--editor-accent);
-}
+.explorer-items a:hover, .function-tabs a:hover { background: var(--selection-hover-bg) }
+.explorer-items a[aria-current] { background: var(--selection-bg); font-weight: 700 }
 .recovered-document { min-width: 0; min-height: 0; display: flex; flex-direction: column }
 .function-tabs {
   display: flex;
@@ -84,8 +74,8 @@
   color: #aeb8c5;
 }
 .function-tab:has(a[aria-selected="true"]) {
-  background: var(--editor-face);
-  box-shadow: inset 0 1px var(--editor-accent);
+  background: var(--selection-bg);
+  border-color: transparent;
 }
 .function-tab a[aria-selected="true"] {
   color: var(--editor-foreground);
@@ -104,29 +94,29 @@
   background: transparent;
   color: #aeb8c5;
 }
-.function-tab-close:hover { background: #344150; color: var(--editor-foreground); }
+.function-tab-close:hover { background: var(--selection-hover-bg); color: var(--editor-foreground); }
 .function-tab-close:focus-visible { outline-offset: -2px; }
 .source-path { flex: none; padding: 12px 18px 11px; border-bottom: 1px solid var(--editor-edge); color: #abb4c0; font-size: 14px; line-height: 17px; overflow-wrap: anywhere }
 .recovered-source { flex: 1; min-height: 0; padding-block: 12px; overflow: auto; overscroll-behavior-inline: contain }
 .recovered-source ol { list-style: none; padding: 0; margin: 0; width: max-content; min-width: 100% }
 .recovered-source li { display: flex; align-items: baseline; line-height: 25px; font-size: 14px }
-.recovered-source li:hover { background: #212d3b }
+.recovered-source li:hover { background: var(--selection-hover-bg) }
 .source-number { width: 66px; padding-right: 12px; flex: none; color: #a9b5be; text-align: right; user-select: none }
 .recovered-source code, .cfg-screen .cfg-snippet pre { font-family: var(--font-family); tab-size: 4 }
 .recovered-source code { white-space: pre; padding-right: 16px; color: #c9cfd6 }
 .syntax-comment { color: #828a95 }
-.syntax-keyword { color: #ba96f6 }
-.syntax-function { color: #94bae8 }
+.syntax-keyword { color: var(--purple) }
+.syntax-function { color: var(--blue) }
 .syntax-label { color: #acb8c4 }
-.syntax-number { color: #f1b65b }
-.syntax-string { color: #99cfac }
+.syntax-number { color: var(--amber) }
+.syntax-string { color: var(--green) }
 .cfg-function-scope { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-deep); }
 .cfg-function-scope a { flex: 1; padding: 5px 4px; text-align: center; font-size: 12px; border-radius: 3px; color: #aeb8c5; }
-.cfg-function-scope a[aria-current] { background: #243a51; color: #dbebff; font-weight: 700; }
+.cfg-function-scope a[aria-current] { background: var(--selection-bg); color: var(--fg); font-weight: 700; }
 .cfg-function-scope a:hover { color: #fff; }
-.cfg-all-functions { color: #94bae8; text-decoration: underline; }
+.cfg-all-functions { color: var(--blue); text-decoration: underline; }
 .live-code-controls .cfg-function-scope { margin-top: 10px; }
-.source-status { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 19px; align-items: center; padding-inline: 15px; background: var(--editor-chrome); border-top: 1px solid var(--editor-edge); color: #9dbbde; font-size: 12px }
+.source-status { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 19px; align-items: center; padding-inline: 15px; background: var(--editor-chrome); border-top: 1px solid var(--editor-edge); color: var(--muted); font-size: 12px }
 .function-tabs a:focus-visible, .recovered-source:focus-visible { outline-offset: -3px }
 .recovered-live .function-explorer { display: flex; flex-direction: column; min-height: 0; }
 .live-code-controls { padding: 12px 10px 0; }

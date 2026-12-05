@@ -1,8 +1,5 @@
 .indicators-screen {
   --muted: #a9b5be;
-  --blue: #399dff;
-  --amber: #ffb744;
-  --purple: #aa70ff;
   --border: #373f48;
   --subtle: #373f48;
   color: var(--fg);
@@ -66,20 +63,10 @@
 .indicators-row-status { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .indicators-row-status .dot { width: 5px; height: 5px; flex: none; }
 .indicators-column-head { min-height: 41px; border: 0; color: var(--muted); font-size: 12px; }
-.indicators-select:hover { background: #273542; border-radius: 6px; }
+.indicators-select:hover { background: var(--selection-hover-bg); border-radius: 6px; }
 .indicators-select[aria-current] {
-  background: url('./assets/indicators/selected-surface.png') center / 100% 100% no-repeat border-box;
+  background: var(--selection-bg);
   border-radius: 7px;
-}
-.indicators-select[aria-current]::before {
-  content: "";
-  position: absolute;
-  inset: 50% auto auto 0;
-  width: 3px;
-  height: 46px;
-  transform: translateY(-50%);
-  border-radius: 1.5px;
-  background: #399dff;
 }
 .indicators-active-filters { padding: 8px 18px; display: flex; gap: 14px; align-items: center; }
 .indicators-active-filters .btn:where(:not(.live-filter-trigger)) { min-height: 32px; }
@@ -176,7 +163,7 @@
 .indicators-context-reputation strong { font-size: 28px; margin: 43px 0 25px; }
 .indicators-context-reputation .facts div { min-height: 50px; }
 .indicators-context-reputation .btn { margin-top: auto; align-self: flex-start; min-width: 220px; }
-.indicators-context-reputation .btn.primary:not(:hover) { background: #0664ff; border-color: #0664ff; box-shadow: none; }
+.indicators-context-reputation .btn.primary:not(:hover) { box-shadow: none; }
 
 .live-indicators .indicators-grid { min-height: 0; }
 .live-indicators .indicators-grid > .panel { overflow: visible; }

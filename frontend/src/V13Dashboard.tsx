@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Metrics, Pager, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
 import Sidebar from './Sidebar';
 import { LoadingRows } from './Skeleton';
-import { useCollection } from './useCollection';
+import { useCollectionRead } from './useCollection';
 import LiveScreen from './live/LiveScreen';
 import { shortContainerId, useApi } from './live/api';
 import type { CaseSummary } from './live/contracts';
@@ -197,7 +197,7 @@ export default function V13Dashboard() {
   }, []);
 
   useEffect(() => {
-    setNode(params.node || ''); setPod(params.pod || ''); setDraft(initialSearch); setSearch(initialSearch); setPageNumber(1); setSelectedKey(''); setLoadedPage(null);
+    setNode(params.node || ''); setPod(params.pod || ''); setDraft(initialSearch); setSearch(initialSearch); setPageNumber(1); setSelectedKey('');
   }, [section.id, params.node, params.pod, initialSearch, workload, containerScoped, containerId]);
 
   const { pid: routePid, target_id: routeTarget, port: routePort } = params;
@@ -219,10 +219,14 @@ export default function V13Dashboard() {
   }, [requestNode, requestPod, pageNumber, pageSize, search, section.id, section.searchKey, routePid, routeTarget, routePort, networkRecords, podRecords, containerScoped, containerId]);
   const requestKey = section.id + '?' + query;
   const rows = loadedPage?.key === requestKey ? loadedPage.data : null;
-  const networkRows = useCollection<Row>(!live && networkRecords ? `${apiRoot}/${requestKey}` : undefined);
+  const { result: networkRows, firstPage } = useCollectionRead<Row>(!live && networkRecords ? `${apiRoot}/${requestKey}` : undefined);
   const items = networkRecords ? networkRows?.items : rows?.items;
   const recordsError = networkRecords ? networkRows?.error : rowsError;
   const recordTotal = networkRecords ? items?.length : rows?.total;
+  const unfilteredCount = section.id === 'pods' ? summary?.total_pods : section.id === 'processes' ? summary?.total_processes
+    : section.id === 'code' ? summary?.counts.code_units : summary?.counts[section.id];
+  const hasKnownRecords = networkRecords ? !!firstPage?.length :
+    pageNumber === 1 && new URLSearchParams(query).size === 2 && (unfilteredCount ?? 0) > 0;
 
   useEffect(() => {
     if (live) return;
@@ -233,7 +237,7 @@ export default function V13Dashboard() {
       .then(result => { if (!controller.signal.aborted) setLoadedPage({key: requestKey, data: result.data}); })
       .catch(cause => { if (!controller.signal.aborted) setRowsError(String(cause)); });
     return () => controller.abort();
-  }, [section.id, query, live, page, networkRecords]);
+  }, [section.id, query, live, networkRecords]);
 
   const selected = items?.find(row => rowKey(row, section.id) === selectedKey) ?? items?.[0];
   const totals = summary?.counts;
@@ -311,7 +315,7 @@ export default function V13Dashboard() {
           </form>
             </div>
             {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : !items ?
-              <LoadingRows label={english ? 'Loading records' : undefined}/> : items.length === 0 ?
+              <LoadingRows label={english ? 'Loading records' : undefined} hasRecords={hasKnownRecords}/> : items.length === 0 ?
               <div className="v13-empty">{english ? 'No matching records.' : '이 조건에 맞는 기록이 없습니다.'}</div> :
               <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords ? 0 : undefined}
                 role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? 'Recorded network evidence' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>

@@ -27,9 +27,6 @@ export const tables = {
   calls: { title: 'Unix & CRI', detail: 'Call Detail', id: 'session_id',
     columns: [['Method', 'method'], ['Process', 'comm'], ['Recovery source', 'source_kind'], ['State', 'temporal_state']],
     fields: [['Method', 'method'], ['Target', 'path_or_uri'], ['Source', 'source_kind'], ['Protocol', 'protocol'], ['State', 'temporal_state'], ['Response code', 'status_code'], ['PID', 'host_pid'], ['FD', 'fd'], ['Socket address', 'sock_addr']] },
-  relations: { title: 'Pod connections', detail: 'Connection details', id: 'relation_id',
-    columns: [['Endpoint A', 'src_endpoint'], ['Endpoint B', 'dst_endpoint'], ['Initiator direction', 'connection_direction'], ['Relation', 'relation_kind'], ['Evidence level', 'tier']],
-    fields: [['Initiator direction', 'connection_direction'], ['Pod A', 'src_pod_name'], ['Node A', 'src_node_id'], ['Endpoint A', 'src_endpoint'], ['Pod B', 'dst_pod_name'], ['Node B', 'dst_node_id'], ['Endpoint B', 'dst_endpoint'], ['Service IP', 'service_vip'], ['Relation type', 'relation_kind'], ['Confidence', 'confidence']] },
   references: { title: 'FD references without a recovered socket', detail: 'Socket reference details', id: 'sk_addr',
     columns: [['FD target address', 'sk_addr'], ['Node', 'node_id'], ['FD references', 'reference_count']],
     fields: [['Node', 'node_id'], ['Socket address', 'sk_addr'], ['FD references', 'reference_count'], ['Owning process / FD', 'owner']] },
@@ -119,7 +116,6 @@ export function networkReadPlan(params: UrlParams) {
   const conntrackTable = tab === 'sockets' && params.kind === 'conntrack';
   const referenceTable = tab === 'sockets' && params.kind === 'socket_reference';
   const socketTable = tab === 'sockets' && !conntrackTable && !referenceTable;
-  const relations = tab === 'diff' && params.group === 'relations';
   const unixSockets = tab === 'unix' && (!params.group || params.group === 'sockets');
   const { pod, pid } = networkFilters(params);
   const nodeOnly = !pod && !pid;
@@ -132,12 +128,12 @@ export function networkReadPlan(params: UrlParams) {
     (params.socket_group === 'unix' || (!socketScope && !params.socket_group && params.kind === 'all-sockets')));
 
   return {
-    evidence, statistics, unknown, peer, classify, references, relations,
+    evidence, statistics, unknown, peer, classify, references,
     scopedSockets: statistics || unknown || peer || socketTable || tab === 'overview' ||
       tab === 'queues' || tab === 'sessions' || tab === 'unix',
     nodeSockets: classify || references || capturedUnix,
-    conntrack: classify || relations || (nodeOnly && conntrackTable && !params.ip && !params.port),
-    connectionIndex: peer || relations,
+    conntrack: classify || (nodeOnly && conntrackTable && !params.ip && !params.port),
+    connectionIndex: peer,
     resolvePod: tab === 'diff' && !!pid && !params.workload_pod && !pod,
     pods: classify || (!!pod && !pid) || (tab === 'diff' && !!(pod || pid || params.workload_pod)),
     nodeOnly,
@@ -278,19 +274,6 @@ export function splitEndpoint(value: unknown) {
   const ip = canonicalIp(parts[1].replace(/^\[|\]$/g, ''));
   const port = Number(parts[2]);
   if (ip && port > 0 && port <= 65535) return { ip, port };
-}
-
-export function relationDirection(row: Row, index: ConnectionIndex) {
-  const a = splitEndpoint(row.src_endpoint), b = splitEndpoint(row.dst_endpoint);
-  if (!a || !b) return 'Unknown';
-  const protocol = String(row.protocol).toLowerCase();
-  const matches = new Set<ConnectionMatch['direction']>();
-  for (const node of new Set([row.src_node_id, row.dst_node_id])) {
-    const tuple = flowKeys(node, protocol, endpoint(a.ip, a.port), endpoint(b.ip, b.port));
-    if (tuple) for (const match of index.get(tuple.key) || []) matches.add(match.direction);
-  }
-  if (matches.size !== 1) return 'Unknown';
-  return matches.has('original') ? 'A → B' : 'B → A';
 }
 
 export function knownInternalFlows(sockets: readonly Row[], conntrack: readonly Row[], pods: readonly Row[], hostNetns: readonly (readonly [string, number])[]) {

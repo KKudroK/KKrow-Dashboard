@@ -10,8 +10,8 @@
 .ci-findings-title span { color: #a4b6c5; font-size: 12px; }
 .ci-finding-scroll { flex: 1; overflow: auto; padding: 0 11px 16px; }
 .ci-finding-card { display: flex; flex-direction: column; gap: 7px; width: 100%; margin-bottom: 9px; padding: 12px 13px; border: 1px solid #41505e; border-radius: 8px; background: var(--panel); color: var(--fg); text-align: left; }
-.ci-finding-card:hover { border-color: #71b9ff; }
-.ci-finding-card.active { border-color: #65b2ff; background: #243d54; box-shadow: inset 3px 0 #65b2ff; }
+.ci-finding-card:hover { border-color: var(--blue); }
+.ci-finding-card.active { border-color: transparent; background: var(--selection-bg); }
 .ci-finding-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #9db0c1; font-size: 10px; }
 .ci-finding-card > strong { font-size: 13px; }
 .ci-finding-value { color: var(--fg); font: 11px/1.4 var(--font-family); overflow-wrap: anywhere; }
@@ -24,14 +24,14 @@
 .ci-document-head > span { flex: none; padding: 6px 8px; border: 1px solid #455767; border-radius: 5px; background: #2a3642; color: #c1d0dc; font-size: 10px; }
 .ci-code-scroll { flex: 1; overflow: auto; padding: 14px 0 18px; scrollbar-color: #50657a #1c242d; }
 .ci-code-row { display: grid; grid-template-columns: 54px minmax(0, 1fr); align-items: start; padding-right: 16px; color: #ccd7e0; font: 12px/23px var(--font-family); }
-.ci-code-row.relevant { background: #202f3c; }
-.ci-code-row.active { background: #22415e; box-shadow: inset 3px 0 #65b2ff; }
+.ci-code-row.relevant { background: var(--selection-hover-bg); }
+.ci-code-row.active { background: var(--selection-bg); }
 .ci-line-number { padding-right: 12px; color: #8197a9; text-align: right; user-select: none; }
-.ci-code-row.active .ci-line-number { color: #bee1ff; }
+.ci-code-row.active .ci-line-number { color: var(--blue); }
 .ci-code-row code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .ci-syntax-comment { color: #8296a5; }
-.ci-syntax-keyword { color: #c6a8f6; }
-.ci-syntax-string { color: #edc080; }
+.ci-syntax-keyword { color: var(--purple); }
+.ci-syntax-string { color: var(--green); }
 .ci-gap { padding: 11px 0 11px 54px; color: #8ca2b4; font-size: 11px; border-block: 1px dashed #354657; margin-block: 5px; }
 .ci-document-foot { padding: 10px 17px; border-top: 1px solid #34404c; background: var(--panel); color: #b1c2cf; font-size: 10px; line-height: 1.5; }
 @media (max-width: 1100px) {
