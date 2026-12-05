@@ -55,7 +55,9 @@
 .network-socket-groups h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 9px; font-size: 13px; }
 .network-socket-groups h3 span { color: var(--muted); font-size: 12px; font-weight: 500; }
 .network-socket-group-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
-.network-socket-group-list a { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 10px; border: 1px solid transparent; border-radius: 7px; background: var(--surface-low); font-size: 13px; }
+.network-socket-group-list a { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-low); font-size: 13px; }
+.network-socket-group-list a:active,
+#main .network-active-socket-filter { background: var(--selection-bg); border-color: transparent; }
 .network-socket-group-list strong { margin-left: auto; font-weight: 550; font-variant-numeric: tabular-nums; }
 .network-socket-group-list svg { flex: none; color: var(--muted); }
 .network-overview-grid { min-height: 476px; }

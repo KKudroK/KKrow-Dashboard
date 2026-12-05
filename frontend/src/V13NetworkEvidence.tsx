@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href } from './ui';
 import { useCollectionRead } from './useCollection';
 import { LoadingRows } from './Skeleton';
@@ -10,7 +10,7 @@ import { NeighborDetails, NeighborRows, NeighborSummary } from './NetworkNeighbo
 import { metricHelp, panelHelp, unixGroupHelp } from './NetworkEvidenceHelp';
 import HelpTip from './live/HelpTip';
 import type { RouteParams, UrlParams } from './routeTypes';
-import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceSocketScope, evidenceTab, field, isTcp, isUnix, matchesPeer, networkFilters, separateSocketGroup, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
+import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceSocketScope, evidenceTab, field, isTcp, isUnix, matchesPeer, networkFilters, separateSocketGroup, separateSocketGroups, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, useNetworkRead, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
 
 type Page = { total: number; items: Row[] };
 
@@ -286,12 +286,17 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
     if (id === 'conntrack') Object.assign(changes, {peerIp:null, peerPort:null});
     return edit(changes);
   }
+  const socketGroupLabel = separateSocketGroups.find(([id]) => id === params.socket_group)?.[1];
   const filters = <>
     <FilterMenu language="en" name="Node" allLabel="All nodes" selected={scope.node} options={nodes.map(n => ({id:n.node_id, name:n.node_name || n.node_id}))}
       onChange={node => { location.hash = edit({...clearEvidenceScope, node}); }}/>
     {params.scope && <a className="btn" href={edit({scope:null, queue_socket:null,
       ...(kind === 'external' ? {kind:'all-sockets'} : {})})}>Clear scope filter</a>}
-    {params.socket_group && <a className="btn" href={edit({socket_group:null, queue_socket:null})}>Clear socket type</a>}
+    {params.socket_group && <a className={socketGroupLabel ? 'btn network-active-socket-filter' : 'btn'}
+      href={edit({socket_group:null, queue_socket:null})}
+      aria-label={socketGroupLabel ? `Clear ${socketGroupLabel} filter` : undefined}>
+      {socketGroupLabel ? <>{socketGroupLabel}<X size={13} aria-hidden="true"/></> : 'Clear socket type'}
+    </a>}
     {scope.pod && <a className="btn" href={edit({pod:null, pod_uid:null, queue_socket:null})}>Clear pod filter</a>}
     {scope.pid && <a className="btn" href={edit({pid:null, process_id:null, workload_pod:null, queue_socket:null})}>Clear process filter</a>}
   </>;
