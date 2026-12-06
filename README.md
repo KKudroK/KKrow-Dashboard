@@ -50,49 +50,29 @@ Docker가 현재 폴더의 **./result**를 읽기 전용으로 연결하면, 컨
 
 ## 소스에서 실행하기
 
-아래 명령은 GUI 저장소의 최상위 폴더에서 실행합니다. 프런트엔드 도구는 Node.js 22.13 이상과 pnpm 11.25.0을 기준으로 합니다. 먼저 의존성을 설치합니다.
+Node.js 22.13 이상, pnpm 11.25.0, Git, Rust 1.89 이상, C/C++ 빌드 도구(Windows는 MSVC)가 필요합니다. 백엔드 빌드에는 KKrow 저장소 읽기 권한이 필요합니다. [백엔드 빌드 설정](backend/Cargo.toml)
+
+GUI 저장소의 최상위 폴더에서 의존성을 설치합니다.
 
 ~~~sh
 pnpm --dir frontend install --frozen-lockfile
 ~~~
 
-### 실제 분석 결과로 개발하기
+**[결과폴더]**를 analysis.db가 들어 있는 실제 폴더 경로로 바꿔 실행합니다.
 
-백엔드를 빌드하려면 Git, Rust 도구 체인과 C/C++ 빌드 도구가 필요합니다. 워크스페이스에 선언된 Rust 최소 버전은 1.89입니다. Windows에서는 MSVC C++ 빌드 도구를 사용합니다. Cargo는 KKrow 저장소의 고정 커밋에서 DB 조회 라이브러리를 받으므로 Git에 해당 저장소의 읽기 권한이 있어야 합니다. [백엔드 빌드 설정](backend/Cargo.toml)
-
-**Windows PowerShell**에서 실행하면 결과 폴더 경로를 입력할 수 있습니다.
+**Windows PowerShell**
 
 ~~~powershell
-$caseDir = Read-Host '분석 결과 폴더 경로'
-.\scripts\Start-Dashboard.ps1 -CaseDir $caseDir
+.\scripts\Start-Dashboard.ps1 -CaseDir "[결과폴더]"
 ~~~
 
-**Linux**에서는 마지막 인수를 실제 결과 폴더로 바꿉니다.
+**Linux**
 
 ~~~bash
-bash ./scripts/Start-Dashboard.sh /path/to/result
+bash ./scripts/Start-Dashboard.sh "[결과폴더]"
 ~~~
 
-두 스크립트 모두 프런트엔드와 백엔드를 빌드합니다. 터미널에 Dashboard 주소가 표시되면 브라우저에서 엽니다. 기본 포트는 8765입니다. 화면을 수정하면서 확인하려면 서버를 기본 포트에 둔 채 다른 터미널에서 아래 명령을 실행합니다. 개발 서버가 조회 요청을 같은 백엔드에 전달합니다.
-
-~~~sh
-pnpm --dir frontend dev
-~~~
-
-서버를 띄우지 않고 개별 빌드만 하려면 아래 명령을 사용합니다. 기본 설정에서는 저장소와 같은 상위 폴더의 kkudrok_GUI-build/dist에 화면 파일이, kkudrok_GUI-build/rust/debug에 서버 실행 파일이 생성됩니다.
-
-~~~sh
-pnpm --dir frontend build
-cargo build --locked --manifest-path backend/Cargo.toml -p rrudrok-dashboard
-~~~
-
-### DB 없이 예시 화면만 둘러보기
-
-아래 명령은 개발 서버를 시작하고, 브라우저에서 예시 사건 **K-024**를 바로 엽니다. Workload Relation, CFG, Network, Indicators를 예시 데이터로 볼 수 있습니다. Provenance Graph를 보려면 위의 실제 분석 결과 실행 방법을 사용합니다.
-
-~~~sh
-pnpm --dir frontend run dev --open "/?demo=1"
-~~~
+빌드가 끝나고 서버 주소가 표시되면 브라우저에서 대시보드를 엽니다. [대시보드 열기](http://127.0.0.1:8765/)
 
 ## 저장소 구성
 
