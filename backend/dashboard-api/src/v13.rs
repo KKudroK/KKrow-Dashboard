@@ -3,6 +3,8 @@ use rrudrok_storage_v13::{reader::Page, AnalysisReader, QueryFilter};
 use serde::Deserialize;
 use serde_json::{json, to_value, Value};
 
+mod network_overview;
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
@@ -84,6 +86,40 @@ impl Query {
     }
 }
 
+fn network_config(
+    config: &Config,
+    reader: &AnalysisReader,
+    node: Option<String>,
+) -> Result<network_overview::NetworkConfig, ApiError> {
+    let scope = match std::fs::read(config.case_dir.join("case_scope.json")) {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
+        Err(e) => return Err(e.into()),
+    };
+    let namespaces = reader.namespaces(
+        &QueryFilter {
+            node,
+            limit: Some(0),
+            ..Default::default()
+        },
+        Some("net"),
+        true,
+        None,
+    )?;
+    Ok(network_overview::NetworkConfig {
+        service_ips: scope
+            .get("service_ips")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+        host_netns: namespaces
+            .items
+            .into_iter()
+            .map(|ns| (ns.node_id, ns.ns_inum))
+            .collect(),
+    })
+}
+
 pub fn read(
     config: &Config,
     collection: &str,
@@ -95,29 +131,8 @@ pub fn read(
     let filter = query.filter();
     let data = match (collection, id) {
         ("summary", None) => to_value(reader.summary()?)?,
-        ("network-config", None) => {
-            let scope = match std::fs::read(config.case_dir.join("case_scope.json")) {
-                Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
-                Err(e) => return Err(e.into()),
-            };
-            let namespaces = reader.namespaces(
-                &QueryFilter {
-                    node: query.node.clone(),
-                    limit: Some(0),
-                    ..Default::default()
-                },
-                Some("net"),
-                true,
-                None,
-            )?;
-            json!({
-                "service_ips": scope.get("service_ips").and_then(Value::as_array).cloned().unwrap_or_default(),
-                "host_netns": namespaces.items.into_iter()
-                    .map(|ns| (ns.node_id, ns.ns_inum))
-                    .collect::<Vec<_>>(),
-            })
-        }
+        ("network-config", None) => to_value(network_config(config, &reader, query.node.clone())?)?,
+        ("network-overview", None) => to_value(network_overview::read(config, &reader, query)?)?,
         ("socket-references", None) => {
             to_value(reader.open_files(&filter, None, Some("socket"), None, false)?)?
         }

@@ -3,20 +3,20 @@ import { useCollectionRead } from './useCollection';
 import { DataSource, MiniBars } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
-import { Empty, Metrics, PanelHead } from './ui';
-import { LoadingRows } from './Skeleton';
+import { Empty, Metrics, PanelHead, Pending } from './ui';
+import { LoadingRows, SkeletonLine, SkeletonTableRows } from './Skeleton';
 import { apiUrl, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 
 type Pair = { row: Row; records: Row[] };
 const podKey = (r: Row, side: string) => JSON.stringify([r[side + '_node_id'], r[side + '_pod_uid']]);
 const detail = (row: Row) => (row.detail_json ?? {}) as Row;
-export default function V13PodDiff({ params, caseId, podName }: {params: UrlParams; caseId: string; podName?: string}) {
+export default function V13PodDiff({ params, caseId, podName, resolvingScope = false }: {params: UrlParams; caseId: string; podName?: string; resolvingScope?: boolean}) {
   const scope = { ...networkFilters(params), workload_pod: params.workload_pod };
   const selectedPod = scope.workload_pod || scope.pod;
   const workloadPodKey = scope.workload_pod && scope.node && JSON.stringify([scope.node, scope.workload_pod]);
   const missingPod = scope.pid && !selectedPod;
-  const { result, firstPage } = useCollectionRead<Row>(missingPod ? undefined : apiUrl('pod-diff', {node:scope.node, pod:selectedPod}));
+  const { result, firstPage } = useCollectionRead<Row>(resolvingScope || missingPod ? undefined : apiUrl('pod-diff', {node:scope.node, pod:selectedPod}));
   const groups = useMemo(() => {
     const grouped = new Map<string, Map<string, Pair>>();
     for (const row of result?.items || []) {
@@ -28,14 +28,34 @@ export default function V13PodDiff({ params, caseId, podName }: {params: UrlPara
     }
     return grouped;
   },[result, workloadPodKey]);
-  if (missingPod) return <section className="panel"><PanelHead title="Pod Diff"/><Empty>The owning pod could not be determined for this process.</Empty></section>;
+  if (!resolvingScope && missingPod) return <section className="panel"><PanelHead title="Pod Diff"/><Empty>The owning pod could not be determined for this process.</Empty></section>;
   if (!result) {
     const hasComparison = firstPage?.some(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey) &&
       (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
       (!params.baseline_node || row.baseline_node_id === params.baseline_node) &&
       (!params.target_pod_uid || row.candidate_pod_uid === params.target_pod_uid) &&
       (!params.target_node || row.candidate_node_id === params.target_node));
-    return <LoadingRows label="Loading comparisons" hasRecords={hasComparison ?? false}/>;
+    return <>
+      {hasComparison && <Metrics items={['Baseline pod', 'Comparison pod', 'Baseline only', 'Comparison only']
+        .map(label => [label, <SkeletonLine/>] as const)}/>}
+      <div className="network-evidence-grid network-pod-diff-grid">
+      <section className="panel network-pod-diff-list" aria-busy="true">
+        <PanelHead title="Pod Diff" sub={podName || selectedPod}/>
+        <Pending label="Loading comparisons"/>
+        {hasComparison && <div className="network-records"><div className="table-wrap">
+          <table className="network-record-table network-pod-diff-table">
+            <thead><tr><th scope="col">Pod to compare</th><th scope="col">Baseline only</th><th scope="col">Comparison only</th></tr></thead>
+            <SkeletonTableRows columns={3}/>
+          </table>
+        </div></div>}
+        <DataSource>analysis.db / replica_differences</DataSource>
+      </section>
+      <section className="panel network-pod-diff-result" aria-busy="true">
+        <PanelHead title="Difference Detail"/>
+        {hasComparison && <LoadingRows label="Loading comparison details" count={4}/>}
+      </section>
+      </div>
+    </>;
   }
   if (result.error) return <p className="v13-error" role="alert">{result.error}</p>;
   const choices = [...groups.values()].map(group => [...group.values()][0].row);

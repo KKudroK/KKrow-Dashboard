@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Metrics, Pager, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
+import { Metrics, Pager, Pending, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
 import Sidebar from './Sidebar';
-import { LoadingRows } from './Skeleton';
+import { LoadingRows, SkeletonTableRows } from './Skeleton';
 import { useCollectionRead } from './useCollection';
 import LiveScreen from './live/LiveScreen';
 import { shortContainerId, useApi } from './live/api';
@@ -227,6 +227,7 @@ export default function V13Dashboard() {
     : section.id === 'code' ? summary?.counts.code_units : summary?.counts[section.id];
   const hasKnownRecords = networkRecords ? !!firstPage?.length :
     pageNumber === 1 && new URLSearchParams(query).size === 2 && (unfilteredCount ?? 0) > 0;
+  const recordsPending = !items && !recordsError;
 
   useEffect(() => {
     if (live) return;
@@ -290,7 +291,7 @@ export default function V13Dashboard() {
         <Metrics items={visibleMetrics}/>
 
         <div className="network-evidence-grid">
-          <section className="panel v13-list">
+          <section className="panel v13-list" aria-busy={recordsPending}>
             <header className="panel-head">
               <div><h2>{({ pods: 'Pod Observations', processes: 'Process List', activities: '활동 그래프', indicators: '관측 지표', sockets: 'Sockets', conntrack: 'Conntrack', code: 'Function Explorer' } as Record<string, string>)[section.id] || section.title + ' 목록'}</h2></div>
               <small>{recordTotal != null && (podRecords ? `${recordTotal} node ${recordTotal === 1 ? 'observation' : 'observations'}`
@@ -314,22 +315,25 @@ export default function V13Dashboard() {
             }}>{english ? 'Reset' : '초기화'}</button>}
           </form>
             </div>
-            {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : !items ?
-              <LoadingRows label={english ? 'Loading records' : undefined} hasRecords={hasKnownRecords}/> : items.length === 0 ?
+            {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : !items && !hasKnownRecords ?
+              <Pending label={english ? 'Loading records' : undefined}/> : items?.length === 0 ?
               <div className="v13-empty">{english ? 'No matching records.' : '이 조건에 맞는 기록이 없습니다.'}</div> :
-              <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords ? 0 : undefined}
+              <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords && !recordsPending ? 0 : undefined}
                 role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? 'Recorded network evidence' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>
-                <tbody>{items.map((row, index) => <tr key={`${rowKey(row, section.id)}:${index}`}
+                {items ? <tbody>{items.map((row, index) => <tr key={`${rowKey(row, section.id)}:${index}`}
                   className={selected === row ? 'network-selected' : ''}
                   tabIndex={0} onKeyDown={event => {
                     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedKey(rowKey(row, section.id)); }
                   }} onClick={() => setSelectedKey(rowKey(row, section.id))}>
                   {section.fields.map(field => <td key={field.key} title={cell(row[field.key], english)}>{cell(row[field.key], english)}</td>)}
-                </tr>)}</tbody></table></div></div>}
+                </tr>)}</tbody> : <SkeletonTableRows columns={section.fields.length}/>}</table>
+                {recordsPending && <Pending label={english ? 'Loading records' : undefined}/>}
+              </div></div>}
             {!networkRecords && rows && <Pager dragSelector=".table-wrap, .panel-head" page={pageNumber} size={pageSize} total={rows.total} onChange={setPageNumber}/>}
           </section>
-          <section className="panel v13-detail"><header className="panel-head"><h2>{detailHeading}</h2></header>
-            <Detail section={section.id} row={selected} english={english}/></section>
+          <section className="panel v13-detail" aria-busy={recordsPending}><header className="panel-head"><h2>{detailHeading}</h2></header>
+            {recordsPending ? <LoadingRows label={english ? 'Loading record details' : undefined} hasRecords={hasKnownRecords} count={4}/> :
+              <Detail section={section.id} row={selected} english={english}/>}</section>
         </div>
         </div></div>}
       </main>

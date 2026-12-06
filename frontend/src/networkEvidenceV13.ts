@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { href } from './ui';
 import type { RouteParams, UrlParams } from './routeTypes';
 
@@ -362,18 +361,4 @@ export function apiUrl(collection: string, params: RouteParams = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value != null && value !== '') query.set(key, String(value));
   return '/api/v1/v13/' + collection + '?' + query;
-}
-export function useNetworkRead<T>(url?: string) {
-  const [state, setState] = useState<{ url: string; data?: T; error?: string }>();
-  useEffect(() => {
-    if (!url) return;
-    const ctl = new AbortController();
-    fetch(url, { signal: ctl.signal }).then(async res => {
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error?.message || String(res.status));
-      if (!ctl.signal.aborted) setState({ url, data: body.data });
-    }).catch(e => { if (!ctl.signal.aborted) setState({ url, error: String(e) }); });
-    return () => ctl.abort();
-  }, [url]);
-  return state?.url === url ? state : undefined;
 }

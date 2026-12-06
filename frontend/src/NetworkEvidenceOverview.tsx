@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
 import { Facts, PanelHead } from './ui';
+import { LoadingRows, SkeletonLine } from './Skeleton';
 
 export const evidenceSections = [
   ['sockets', 'Sockets', 'Socket Records', Database],
@@ -30,8 +31,9 @@ export function MiniBars({ items, max = Math.max(1, ...items.map(([, value]) => 
   </div>;
 }
 
-export default function NetworkEvidenceOverview({ source, stateSource, nodes, tcpCount, tcpStates, sectionLink, indicatorsLink }: {
+export default function NetworkEvidenceOverview({ source, stateSource, nodes, tcpCount, tcpStates, tcpLoading, hasTcpPreview, sectionLink, indicatorsLink }: {
   source: string; stateSource: string; nodes: string; tcpCount?: number; tcpStates?: Record<string, number>;
+  tcpLoading?: boolean; hasTcpPreview?: boolean;
   sectionLink: (section: EvidenceSection) => string; indicatorsLink: string;
 }) {
   const states: Bar[] = tcpStates ? [
@@ -49,12 +51,15 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
       </nav>
       <DataSource>{source}</DataSource>
     </section>
-    <section className="panel">
+    <section className="panel" aria-busy={tcpLoading}>
       <PanelHead title="TCP State Distribution" sub={stateSource}/>
       <div className="network-detail" tabIndex={0}>
-        <h3>TCP states</h3><p className="mono">{tcpCount ?? '—'} sockets</p>
+        <h3>TCP states</h3><p className="mono network-tcp-state-count">
+          {tcpLoading && hasTcpPreview ? <SkeletonLine/> : tcpCount ?? '—'} sockets
+        </p>
         <div className="network-state-bars">
-          {tcpStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)}/> :
+          {tcpLoading ? <LoadingRows label="Loading TCP states" hasRecords={hasTcpPreview ?? false} count={3}/> :
+            tcpStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)}/> :
             <p className="muted">No TCP state counts are available.</p>}
         </div>
         <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>
