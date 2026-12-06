@@ -87,7 +87,10 @@
 }
 
 .nav-item:not([aria-current]):any-link:hover { background: var(--selection-hover-bg); }
-.nav-item[aria-current] { background: var(--selection-bg); }
+.nav-item[aria-current] {
+  background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
+  box-shadow: 0 0 10px #001aff2e;
+}
 
 .workspace { margin-left: var(--sidebar); }
 

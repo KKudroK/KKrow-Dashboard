@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { href, Title } from '../ui';
-import { LoadingRows } from '../Skeleton';
+import { href, Pending, Title } from '../ui';
 import V13Network from '../V13Network';
+import { evidenceTab, networkReadPlan } from '../networkEvidenceV13';
 import { CaseApiCache, QueryState, useApi, usePage } from './api';
 import Cfg from './Cfg';
 import Workload from './Workload';
@@ -13,6 +13,21 @@ import { memoryPageSize } from './MemoryEvidence';
 import type { CaseSummary, FilterEvidence, MemoryPage, Process, RouteParams, UrlParams } from './contracts';
 import '../WorkloadGraph.css';
 import '../ProvenanceGraph.css';
+
+function DestinationPending({ page, params }: { page: string; params: UrlParams }) {
+  const memory = page === 'workload' && !!params.evidence && ['resources', 'execution', 'stacks'].includes(params.evidence);
+  const network = page === 'network' ? networkReadPlan(params) : undefined;
+  const title = memory ? '프로세스 메모리 근거' : page === 'workload' ? 'Workload Relation'
+    : page === 'cfg' ? params.view === 'investigation' ? 'Investigation Clues' : 'CFG'
+    : page === 'indicators' ? 'Indicators'
+    : network ? network.unknown ? 'Unknown evidence' : network.evidence && evidenceTab(params) === 'overview' ? 'Evidence' : 'Network'
+    : 'Provenance Graph';
+  const screen = page === 'activities' ? 'provenance' : page;
+  return <div className={screen + '-screen live-screen'}>
+    <Title>{title}</Title>
+    <Pending label={memory || screen === 'provenance' ? '불러오는 중입니다' : 'Loading ' + title}/>
+  </div>;
+}
 
 function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: UrlParams }) {
   // Resolve older v13 links to the same scoped IDs the case API uses.
@@ -28,7 +43,7 @@ function CfgRoute({ activeCase, params }: { activeCase: CaseSummary; params: Url
     });
     return () => { current = false; };
   }, [key]);
-  if (key && resolved?.key !== key) return <LoadingRows label="Loading function"/>;
+  if (key && resolved?.key !== key) return <DestinationPending page="cfg" params={params}/>;
   return <Cfg activeCase={activeCase} params={{...params, target_id: scoped, function_id: params.function_id || (key ? resolved?.id : undefined),
     view: params.view === 'source' ? 'pseudocode' : params.view}}/>;
 }
@@ -42,7 +57,8 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   const filters = useApi<MemoryPage<FilterEvidence>>(packetFilters ? '/memory/filters' : null, {
     node: params.node, process_id: params.process_id, pod_uid: params.pod_uid, limit: memoryPageSize, offset: (filterPage-1)*memoryPageSize
   });
-  if (memory) return <QueryState query={process} fallback={<LoadingRows/>}>{p => <WorkloadMemory params={params} activeCase={activeCase} process={p}/>}</QueryState>;
+  if (memory) return <QueryState query={process} fallback={<DestinationPending page={page} params={params}/>}>
+    {p => <WorkloadMemory params={params} activeCase={activeCase} process={p}/>}</QueryState>;
   if (packetFilters) {
     const link = (changes: RouteParams) => href('network', {...params, ...changes});
     return <div className="network-screen live-screen"><Title end={<a className="btn" href={href('workload',{...params,evidence:'resources',view:null})}>Memory evidence</a>}>Network</Title>
@@ -52,9 +68,11 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
   if (page === 'indicators') return <Indicators params={params}/>;
   if (page === 'network') {
-    if (params.process_id && !process.data) return <QueryState language="en" query={process} fallback={<LoadingRows label="Loading process"/>}>{() => null}</QueryState>;
+    if (params.process_id && !process.data) return <QueryState language="en" query={process}
+      fallback={<DestinationPending page={page} params={params}/>}>{() => null}</QueryState>;
     const scope = process.data ? {...params,node:process.data.node_id,pid:String(process.data.host_pid)} : params;
-    return <V13Network params={scope} caseId={activeCase.case_id} nodes={activeCase.nodes.map(n=>({node_id:n.id,node_name:n.name}))}/>;
+    return <V13Network params={scope} caseId={activeCase.case_id} hasRecordedSockets={activeCase.counts.sockets > 0}
+      nodes={activeCase.nodes.map(n=>({node_id:n.id,node_name:n.name}))}/>;
   }
   return <ProvenanceGraph activeCase={activeCase} params={params}/>;
 }
@@ -62,13 +80,8 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
 export default function LiveScreen({ page, params, language }: { page: string; params: UrlParams; language: 'en' | 'ko' }) {
   const query = useApi<CaseSummary>('/case');
   const provenance = page === 'provenance' || page === 'activities';
-  const loadingLabel = page === 'cfg' ? 'Loading CFG'
-    : page === 'indicators' ? 'Loading indicators'
-    : page === 'network' ? 'Loading Network'
-    : provenance ? '그래프를 불러오는 중입니다'
-    : page === 'workload' && !params.evidence ? 'Loading workloads' : undefined;
   return <QueryState query={query} language={provenance ? 'ko' : language}
-    fallback={<LoadingRows label={loadingLabel}/>}>{activeCase =>
+    fallback={<DestinationPending page={page} params={params}/>}>{activeCase =>
     <CaseApiCache key={JSON.stringify([activeCase.case_id,activeCase.run_id])} activeCase={activeCase}>
       <Screen page={page} params={params} activeCase={activeCase}/>
     </CaseApiCache>}</QueryState>;

@@ -72,10 +72,6 @@
   border-color: var(--workload-active-border);
 }
 
-.v13-app:has(.workload-screen) .nav-item[aria-current] {
-  background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
-  box-shadow: 0 0 10px #001aff2e;
-}
 .workload-node-icon {
   flex: none;
   width: 20px;

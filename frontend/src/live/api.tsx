@@ -4,7 +4,8 @@ import type { CaseRef, CaseSummary, Page, RouteParams, UrlParams, Workload } fro
 
 export const pageSize = 40;
 
-type ResponseSnapshot = { data?: unknown; error?: string };
+type ResponseSnapshot = { data?: unknown; error?: string; firstPage?: readonly unknown[] };
+type RequestLoader = (url: string, signal: AbortSignal, preview: (items: readonly unknown[]) => void) => Promise<unknown>;
 type RequestEntry = {
   snapshot: ResponseSnapshot;
   updatedAt: number;
@@ -18,6 +19,7 @@ export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary; onPr
 
 const emptySnapshot: ResponseSnapshot = {};
 const cacheLimit = 512;
+const analysisCollectionCacheLimit = 24;
 const reuseForMs = 30_000;
 const requestTimeoutMs = 30_000;
 
@@ -104,16 +106,20 @@ function requestEntry(cache: ResponseCache, url: string): RequestEntry {
 }
 
 function trimCache(cache: ResponseCache) {
+  const analysisCollection = (url: string) => url.startsWith('/api/v1/v13/') && url.endsWith('#all-pages');
   let excess = cache.size - cacheLimit;
-  if (excess <= 0) return;
+  let analysisExcess = [...cache.keys()].filter(analysisCollection).length - analysisCollectionCacheLimit;
+  if (excess <= 0 && analysisExcess <= 0) return;
   for (const entry of cache.values()) {
     if (entry.prepared) excess--;
   }
   for (const [url, entry] of cache) {
-    if (excess <= 0) break;
-    if (!entry.prepared && !entry.pending && !entry.listeners.size) {
+    if (excess <= 0 && analysisExcess <= 0) break;
+    const collection = analysisCollection(url);
+    if ((excess > 0 || collection) && !entry.prepared && !entry.pending && !entry.listeners.size) {
       cache.delete(url);
       excess--;
+      if (collection) analysisExcess--;
     }
   }
 }
@@ -158,11 +164,49 @@ async function fetchAllPages(url: string, signal: AbortSignal): Promise<Page<unk
   return { ...first, items };
 }
 
-function loadResponse(cache: ResponseCache, url: string, key: string, allPages: boolean) {
+async function fetchAnalysis<T>(url: string, signal: AbortSignal): Promise<{ case_id: string; data: T }> {
+  const response = await fetch(url, { signal });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error?.message || String(response.status));
+  return body;
+}
+
+async function fetchAnalysisData(url: string, signal: AbortSignal) {
+  return (await fetchAnalysis(url, signal)).data;
+}
+
+type AnalysisPage = { items: unknown[]; total: number; offset: number; has_more: boolean };
+
+const fetchAnalysisPages: RequestLoader = async (url, signal, preview) => {
+  const nextUrl = new URL(url, window.location.origin);
+  nextUrl.searchParams.set('limit', '100');
+  const items: unknown[] = [];
+  let caseId: string | undefined;
+  let total: number | undefined;
+  for (;;) {
+    nextUrl.searchParams.set('offset', String(items.length));
+    const { data: page, case_id } = await fetchAnalysis<AnalysisPage>(nextUrl.pathname + nextUrl.search, signal);
+    if (items.length === 0) {
+      caseId = case_id;
+      total = page.total;
+    }
+    if (case_id !== caseId || page.total !== total || page.offset !== items.length ||
+        (page.has_more && !page.items.length)) {
+      throw new Error('The records changed while loading. Please try again.');
+    }
+    if (!items.length && page.has_more) preview(page.items);
+    items.push(...page.items);
+    if (!page.has_more) return items;
+  }
+};
+
+function loadResponse(cache: ResponseCache, url: string, key: string, loader: RequestLoader) {
   const entry = requestEntry(cache, key);
   if (entry.pending) return entry.pending;
   const signal = AbortSignal.timeout(requestTimeoutMs);
-  entry.pending = (allPages ? fetchAllPages(url, signal) : fetchJson(url, signal))
+  entry.pending = loader(url, signal, firstPage => {
+    if (entry.snapshot.data === undefined) publish(entry, { firstPage });
+  })
     .then(data => {
       entry.updatedAt = Date.now();
       publish(entry, { data });
@@ -180,6 +224,20 @@ function loadResponse(cache: ResponseCache, url: string, key: string, allPages: 
 
 export function useApi<T>(path?: string | null, filters: RouteParams = {}, refreshMs = 0, allPages = false): ApiQuery<T> {
   const url = path ? apiUrl(path, filters) : '';
+  return useCachedRequest<T>(url, refreshMs, allPages, path ? isImmutable(path) : false, allPages ? fetchAllPages : fetchJson);
+}
+
+export function useAnalysisApi<T>(url?: string, allPages = false) {
+  if (url) {
+    const [path, query] = url.split('?');
+    const filters = new URLSearchParams(query);
+    filters.sort();
+    url = path + (filters.size ? '?' + filters.toString() : '');
+  }
+  return useCachedRequest<T>(url || '', 0, allPages, true, allPages ? fetchAnalysisPages : fetchAnalysisData);
+}
+
+function useCachedRequest<T>(url: string, refreshMs: number, allPages: boolean, immutable: boolean, loader: RequestLoader) {
   const key = allPages ? url + '#all-pages' : url;
   const cache = useContext(ApiCacheContext);
   const subscribe = useCallback((listener: () => void) => {
@@ -195,13 +253,13 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
   const current = useSyncExternalStore(subscribe, snapshot);
 
   useEffect(() => {
-    if (!url || !path) return;
+    if (!url) return;
     const existing = cache.get(key);
-    if (refreshMs === 0 && existing?.snapshot.data !== undefined && isImmutable(path)) return;
+    if (refreshMs === 0 && existing?.snapshot.data !== undefined && immutable) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      await loadResponse(cache, url, key, allPages);
+      await loadResponse(cache, url, key, loader);
       if (active && refreshMs > 0) timer = setTimeout(load, refreshMs);
     };
     const age = Date.now() - (existing?.updatedAt ?? 0);
@@ -212,13 +270,14 @@ export function useApi<T>(path?: string | null, filters: RouteParams = {}, refre
       active = false;
       clearTimeout(timer);
     };
-  }, [cache, path, url, key, refreshMs, allPages]);
+  }, [cache, url, key, refreshMs, immutable, loader]);
 
   return {
     data: current.data as T | undefined,
+    firstPage: current.firstPage,
     error: current.error,
     loading: Boolean(url && current.data === undefined && !current.error),
-    retry: () => { if (url) void loadResponse(cache, url, key, allPages); }
+    retry: () => { if (url) void loadResponse(cache, url, key, loader); }
   };
 }
 

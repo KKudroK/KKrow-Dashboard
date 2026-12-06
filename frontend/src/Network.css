@@ -55,7 +55,19 @@
 .network-socket-groups h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 9px; font-size: 13px; }
 .network-socket-groups h3 span { color: var(--muted); font-size: 12px; font-weight: 500; }
 .network-socket-group-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
-.network-socket-group-list a { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-low); font-size: 13px; }
+.network-socket-group-list > :is(a, .network-socket-group-placeholder) { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-low); font-size: 13px; }
+.network-socket-group-placeholder > .skeleton-line { width: 3ch; margin-left: auto; flex: none; }
+.network-socket-groups h3 .skeleton-line { width: 3ch; }
+.network-scope-total > .skeleton-line { width: 2.8rem; }
+.network-scope-total b > .skeleton-line { display: inline-block; width: 4ch; height: .55em; }
+.network-scope-basis .skeleton-line, .network-scope-stats .skeleton-line { display: inline-block; width: 1ch; height: .7em; }
+:is(.network-scope-basis, .network-scope-stats) .skeleton-wide { width: 3ch; }
+.network-scopes small > .skeleton-line { display: inline-block; height: .7em; }
+.network-scope > .network-bar > .skeleton-line { height: 100%; }
+.network-screen .metric strong:has(> .skeleton-line) { min-width: 3ch; line-height: 1; }
+.network-state-bars .skeleton-rows { padding: 0; }
+.network-tcp-state-count:has(> .skeleton-line) { display: flex; align-items: center; gap: 5px; }
+.network-tcp-state-count > .skeleton-line { width: 2.8rem; }
 .network-socket-group-list a:active,
 #main .network-active-socket-filter { background: var(--selection-bg); border-color: transparent; }
 .network-socket-group-list strong { margin-left: auto; font-weight: 550; font-variant-numeric: tabular-nums; }
