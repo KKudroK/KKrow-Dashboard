@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Empty, Facts, PanelHead, Title, go, href, type Fact } from '../ui';
 import { OutcomeCounts } from '../IndicatorDetails';
@@ -10,7 +11,6 @@ const statuses: Record<LookupStatus, string> = {
   completed: 'Stored',
   not_started: 'No stored report'
 };
-const statusOptions = (Object.keys(statuses) as LookupStatus[]).map(id => ({ id, name: statuses[id] }));
 const kinds: [Indicator['kind'], string][] = [['ip', 'IP'], ['domain', 'DOMAIN']];
 const kindOptions = kinds.map(([id, name]) => ({ id, name }));
 const kindLabel = (kind: Indicator['kind']) => kinds.find(([key]) => key === kind)?.[1] || kind;
@@ -51,11 +51,27 @@ function TimeFacts({ item }: { item: Indicator }) {
   return times.length ? <div className="ioc-report-times"><Facts items={times}/></div> : null;
 }
 
-function Findings({ item, preview = false }: { item: IndicatorDetail; preview?: boolean }) {
+function MoreFindings({ id, offset, total }: { id: string; offset: number; total: number }) {
+  const marker = useRef<HTMLElement>(null);
+  const [requested, setRequested] = useState(false);
+  const query = useApi<IndicatorDetail>(requested ? '/indicators/' + encodeURIComponent(id) : null, { offset });
+  useEffect(() => {
+    if (requested || !marker.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setRequested(true);
+    });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, [requested]);
+
+  if (!requested || query.loading) return <small ref={marker}>Showing {offset} of {total} observations</small>;
+  return <QueryState language="en" query={query}>{page => <FindingBatch item={page} offset={offset}/>}</QueryState>;
+}
+
+function FindingBatch({ item, preview = false, offset = 0 }: { item: IndicatorDetail; preview?: boolean; offset?: number }) {
   const records = preview ? item.evidence.slice(0, 4) : item.evidence;
-  const className = preview ? 'indicators-findings' : 'ioc-finding-list';
-  return <div className={className} role={preview ? undefined : 'region'} aria-label={preview ? undefined : sourceHeading} tabIndex={preview ? undefined : 0}>
-    {preview && <h3>{sourceHeading}</h3>}
+  const next = offset + records.length;
+  return <>
     {records.map(record => {
       const title = record.file_path || record.pod_uid || record.node_name || 'Observation';
       const sourceId = shown(record.source_record_id ?? record.id);
@@ -74,8 +90,18 @@ function Findings({ item, preview = false }: { item: IndicatorDetail; preview?: 
       return to ? <a className={preview ? 'indicators-finding' : undefined} key={record.id} href={to}>{content}</a>
         : <div className={preview ? 'indicators-finding live-finding-card' : 'live-finding-card'} key={record.id}>{content}</div>;
     })}
-    {!records.length && <Empty>No observation sources were recorded.</Empty>}
-    {item.evidence_count > records.length && <small>Showing {records.length} of {item.evidence_count} observations</small>}
+    {!offset && !records.length && <Empty>No observation sources were recorded.</Empty>}
+    {preview && records.length < item.evidence_count && <small>Showing {records.length} of {item.evidence_count} observations</small>}
+    {!preview && records.length > 0 && next < item.evidence_count &&
+      <MoreFindings key={next} id={item.id} offset={next} total={item.evidence_count}/>}
+  </>;
+}
+
+function Findings({ item, preview = false }: { item: IndicatorDetail; preview?: boolean }) {
+  const className = preview ? 'indicators-findings' : 'ioc-finding-list';
+  return <div className={className} role={preview ? undefined : 'region'} aria-label={preview ? undefined : sourceHeading} tabIndex={preview ? undefined : 0}>
+    {preview && <h3>{sourceHeading}</h3>}
+    <FindingBatch key={item.id} item={item} preview={preview}/>
   </div>;
 }
 
@@ -127,18 +153,18 @@ export default function Indicators({ params }: { params: UrlParams }) {
   const page = usePage(params);
   const full = Boolean(params.indicator_id && params.view === 'detail');
   const kind = kinds.find(([value]) => value === params.kind)?.[0];
-  const status = statusOptions.find(option => option.id === params.status)?.id;
   const list = useApi<IndicatorPage>(full ? null : '/indicators', {
-    view: 'list', kind, status, limit: pageSize, offset: (page - 1) * pageSize
+    view: 'list', kind, limit: pageSize, offset: (page - 1) * pageSize
   }, 5000);
-  const id = params.indicator_id || list.data?.items[0]?.id;
+  const selected = list.data?.items.find(row => row.id === params.indicator_id) ?? list.data?.items[0];
+  const id = full ? params.indicator_id : selected?.id;
   const detail = useApi<IndicatorDetail>(id ? '/indicators/' + encodeURIComponent(id) : null, {}, 5000);
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.limit)) : 1;
 
   const link = (changes: RouteParams) => href('indicators', {
-    kind, status, page: page > 1 ? page : null, ...changes
+    kind, page: page > 1 ? page : null, ...changes
   });
-  const updateFilter = (changes: RouteParams) => go('indicators', { kind, status, ...changes });
+  const updateFilter = (changes: RouteParams) => go('indicators', { kind, ...changes });
   const changePage = (next: number) => updateFilter({ page: next > 1 ? next : null });
 
   if (full) {
@@ -150,14 +176,12 @@ export default function Indicators({ params }: { params: UrlParams }) {
     <Title>Indicators</Title>
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
-        <PanelHead title="Observed Indicators" end={<small>{list.data ? list.data.total.toLocaleString('en-US') : ''}</small>}/>
+        <PanelHead title="VirusTotal Detections" end={<small>{list.data ? list.data.total.toLocaleString('en-US') : ''}</small>}/>
         <div className="indicators-active-filters">
           <FilterMenu language="en" allLabel="All" name="Type" options={kindOptions} selected={kind} onChange={kind => updateFilter({ kind })}/>
-          {(status || (list.data?.summary.stored_reports ?? 0) > 0) &&
-            <FilterMenu language="en" allLabel="All" name="Reputation" options={statusOptions} selected={status} onChange={status => updateFilter({ status })}/>}
         </div>
         <QueryState language="en" query={list}>{data => data.items.length ?
-          <div className="indicators-list" role="region" aria-label="Observed indicators" tabIndex={0}>
+          <div className="indicators-list" role="region" aria-label="Detected indicators" tabIndex={0}>
             <div className="indicators-row indicators-column-head">
               <span>Type</span><span>Indicator</span><span>Observations</span><span>Workloads</span><span/>
             </div>
@@ -176,7 +200,9 @@ export default function Indicators({ params }: { params: UrlParams }) {
                 <ArrowRight size={16} aria-hidden="true"/>
               </a>;
             })}
-          </div> : <Empty>{kind || status ? 'No indicators match these filters.' : 'No IP addresses or domains were observed.'}</Empty>}
+          </div> : <Empty>{data.summary.stored_reports === 0 ? 'No VirusTotal reports are stored for indicators observed in this case.'
+            : data.summary.flagged === 0 ? 'No stored VirusTotal report flagged an observed indicator as malicious or suspicious.'
+            : 'No matching detections on this page.'}</Empty>}
         </QueryState>
         {list.data && (pages > 1 || page > 1) && <nav className="indicator-pagination" aria-label="Indicator pages">
           <button className="btn" type="button" disabled={page <= 1}
@@ -189,7 +215,6 @@ export default function Indicators({ params }: { params: UrlParams }) {
       <section className="panel">
         <PanelHead title="Selected Indicator" end={detail.data && <a className="btn"
           href={link({ view: 'detail', indicator_id: detail.data.id })}>View details</a>}/>
-        {!id && list.data && <Empty>Select an indicator.</Empty>}
         <QueryState language="en" query={detail}>{item => <SelectedIndicator item={item}/>}</QueryState>
       </section>
     </div>

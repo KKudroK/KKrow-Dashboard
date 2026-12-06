@@ -64,7 +64,7 @@ docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml down
 | **Provenance Graph** | 프로세스가 접근한 파일이나 소켓을 그래프에서 따라갑니다. 활동을 선택해 근거를 읽고, 캡처 전에 끝난 흔적과 메모리에 남아 있던 흔적, 캡처 당시 진행 중인 활동을 구분합니다. |
 | **CFG** | 대상 프로세스와 함수를 선택해 기본 블록과 호출 관계를 봅니다. 복원된 의사코드가 있는 함수에서는 **View Pseudocode**를 열 수 있습니다. |
 | **Network** | Pod 또는 상대 IP와 포트에서 연결을 찾습니다. **Evidence**에서 소켓과 conntrack 기록을, **TCP Queues**에서 수신과 송신 큐에 남은 바이트 수를 확인합니다. |
-| **Indicators** | 관측된 IP 또는 도메인을 선택해 발견 위치를 확인합니다. 러드럭이 VirusTotal 평판을 저장한 지표에는 판정 집계와 조회 시각도 표시됩니다. |
+| **Indicators** | 사건에서 관측된 IP와 도메인 중 저장된 VirusTotal 평판에 악성 또는 의심 판정이 1건 이상인 지표를 표시합니다. 지표를 선택하면 판정 집계와 조회 시각을 확인하고, Observation Sources에서 스크롤해 전체 관측 근거를 볼 수 있습니다. |
 
 ## 소스에서 실행하기
 
