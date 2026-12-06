@@ -11,6 +11,7 @@ use std::{
 };
 
 const KINDS: &[&str] = &["ip", "domain"];
+const EVIDENCE_PAGE_SIZE: usize = 200;
 
 enum ReputationSchema {
     Native,
@@ -184,8 +185,17 @@ fn indicator_results(
     let offset = f.offset.unwrap_or(0);
     let mut items = Vec::new();
     let mut total = 0;
-    let (mut observed, mut stored, mut flagged) = (0, 0, 0);
+    let observed = groups.len();
+    let (mut stored, mut flagged) = (0, 0);
     for (indicator, evidence) in groups {
+        let Some(report) = reports.get(&indicator) else {
+            continue;
+        };
+        stored += 1;
+        if !report.flagged() {
+            continue;
+        }
+        flagged += 1;
         let (kind, value) = &indicator;
         // Older links can contain the hash of the original observation value.
         if detail.is_some_and(|wanted| {
@@ -196,17 +206,8 @@ fn indicator_results(
         }) {
             continue;
         }
-        let report = reports.get(&indicator);
-        observed += 1;
-        stored += usize::from(report.is_some());
-        flagged += usize::from(report.is_some_and(Report::flagged));
-        let status = if report.is_some() {
-            "completed"
-        } else {
-            "not_started"
-        };
         if f.kind.as_deref().is_some_and(|wanted| wanted != kind)
-            || f.status.as_deref().is_some_and(|wanted| wanted != status)
+            || f.status.as_deref() == Some("not_started")
         {
             continue;
         }
@@ -224,16 +225,20 @@ fn indicator_results(
             .collect::<BTreeSet<_>>()
             .len();
         let mut row = json!({
-            "id": key(kind, value), "kind": kind, "value": value, "status": status,
-            "stats": report.and_then(|r| r.stats.as_ref()),
-            "vt_analyzed_at": report.and_then(|r| r.vt_analyzed_at.as_deref()),
-            "looked_up_at": report.and_then(|r| r.looked_up_at.as_deref()),
+            "id": key(kind, value), "kind": kind, "value": value, "status": "completed",
+            "stats": report.stats, "vt_analyzed_at": report.vt_analyzed_at,
+            "looked_up_at": report.looked_up_at,
             "evidence_count": evidence.len(), "workload_count": workload_count
         });
         if detail.is_some() {
             row["evidence"] = json!(evidence
                 .iter()
-                .take(200)
+                .skip(offset)
+                .take(
+                    f.limit
+                        .unwrap_or(EVIDENCE_PAGE_SIZE)
+                        .min(EVIDENCE_PAGE_SIZE)
+                )
                 .map(|r| {
                     let (kind, link) = candidate_source(r);
                     json!({
@@ -261,9 +266,8 @@ fn indicator_results(
 mod tests {
     use super::*;
 
-    #[test]
-    fn pages_filtered_indicators_without_changing_totals() {
-        let candidate = |id, kind: &str, value: &str| IndicatorCandidate {
+    fn candidate(id: i64, kind: &str, value: &str) -> IndicatorCandidate {
+        IndicatorCandidate {
             indicator_id: id,
             indicator_kind: kind.into(),
             indicator_value: value.into(),
@@ -278,51 +282,111 @@ mod tests {
             recovered_bytes: None,
             size_bytes: None,
             hash_coverage: None,
-        };
+        }
+    }
+
+    fn report(label: &str, count: u64) -> Report {
+        Report {
+            stats: Some(BTreeMap::from([(label.into(), count)])),
+            vt_analyzed_at: None,
+            looked_up_at: None,
+        }
+    }
+
+    #[test]
+    fn lists_only_observed_detections_and_restricts_detail_to_the_same_set() {
         let candidates = vec![
             candidate(1, "domain", "Api.example.org."),
             candidate(2, "domain", "api.example.org"),
             candidate(3, "domain", "www.example.org"),
             candidate(4, "ip", "192.0.2.1"),
+            candidate(5, "ip", "192.0.2.2"),
         ];
-        let reports = BTreeMap::from([(
-            ("ip".into(), "192.0.2.1".into()),
-            Report {
-                stats: Some(BTreeMap::from([("suspicious".into(), 1)])),
-                vt_analyzed_at: None,
-                looked_up_at: None,
-            },
-        )]);
+        let reports = BTreeMap::from([
+            (
+                ("domain".into(), "api.example.org".into()),
+                report("suspicious", 1),
+            ),
+            (("ip".into(), "192.0.2.1".into()), report("malicious", 2)),
+            (("ip".into(), "192.0.2.2".into()), report("malicious", 0)),
+            (("ip".into(), "192.0.2.99".into()), report("malicious", 3)),
+        ]);
         let filters = Filters {
             kind: Some("domain".into()),
             limit: Some(1),
-            offset: Some(1),
             ..Default::default()
         };
         let page = indicator_results(candidates.clone(), &reports, &filters, None).unwrap();
-        assert_eq!(page["total"], 2);
+        assert_eq!(page["total"], 1);
         assert_eq!(page["items"].as_array().unwrap().len(), 1);
-        assert_eq!(page["items"][0]["value"], "www.example.org");
+        assert_eq!(page["items"][0]["value"], "api.example.org");
+        assert_eq!(page["items"][0]["evidence_count"], 2);
         assert_eq!(
             page["summary"],
-            json!({"indicators": 3, "stored_reports": 1, "flagged": 1})
+            json!({"indicators": 4, "stored_reports": 3, "flagged": 2})
         );
 
         let past_end = Filters {
-            offset: Some(2),
+            offset: Some(1),
             ..filters
         };
         let page = indicator_results(candidates.clone(), &reports, &past_end, None).unwrap();
-        assert_eq!(page["total"], 2);
+        assert_eq!(page["total"], 1);
         assert_eq!(page["items"], json!([]));
 
+        for (kind, value) in [
+            ("domain", "www.example.org"),
+            ("ip", "192.0.2.2"),
+            ("ip", "192.0.2.99"),
+        ] {
+            let answer = indicator_results(
+                candidates.clone(),
+                &reports,
+                &Filters::default(),
+                Some(&key(kind, value)),
+            );
+            assert!(matches!(answer, Err(ApiError::Missing)));
+        }
         let original_id = key("domain", "Api.example.org.");
-        let detail =
-            indicator_results(candidates, &reports, &past_end, Some(&original_id)).unwrap();
+        let detail = indicator_results(
+            candidates,
+            &reports,
+            &Filters::default(),
+            Some(&original_id),
+        )
+        .unwrap();
         assert_eq!(detail["id"], key("domain", "api.example.org"));
         assert_eq!(detail["value"], "api.example.org");
         assert_eq!(detail["evidence_count"], 2);
         assert_eq!(detail["workload_count"], 1);
+    }
+
+    #[test]
+    fn detail_returns_every_source_in_nonoverlapping_batches() {
+        let id = key("ip", "192.0.2.1");
+        let reports = BTreeMap::from([(("ip".into(), "192.0.2.1".into()), report("malicious", 1))]);
+        for count in [200, 201, 1077] {
+            let candidates: Vec<_> = (1..=count)
+                .map(|n| candidate(n, "ip", "192.0.2.1"))
+                .collect();
+            let mut ids = Vec::new();
+            for offset in (0..=count as usize).step_by(EVIDENCE_PAGE_SIZE) {
+                let filters = Filters {
+                    offset: Some(offset),
+                    ..Default::default()
+                };
+                let row =
+                    indicator_results(candidates.clone(), &reports, &filters, Some(&id)).unwrap();
+                assert_eq!(row["evidence_count"], count);
+                let batch = row["evidence"].as_array().unwrap();
+                assert_eq!(
+                    batch.len(),
+                    (count as usize - offset).min(EVIDENCE_PAGE_SIZE)
+                );
+                ids.extend(batch.iter().map(|source| source["id"].as_i64().unwrap()));
+            }
+            assert_eq!(ids, (1..=count).collect::<Vec<_>>());
+        }
     }
 
     #[test]
