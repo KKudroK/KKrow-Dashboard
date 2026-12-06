@@ -4,63 +4,39 @@ KKudroK은 KKrow가 Kubernetes 메모리 덤프에서 복원한 결과를 읽는
 
 ## Docker로 실제 분석 결과 열기
 
-KKrow가 만든 **analysis.db**를 대시보드에서 열 수 있습니다. 실행 도구가 PC에서 결과 폴더를 찾고, 컨테이너 안의 **/case**에 읽기 전용으로 연결합니다. /case는 Docker 안에서 그 결과 폴더가 보이는 위치입니다. 화면과 백엔드는 태그 **2026.12.06-3aeb34f**의 통합 이미지 하나에 들어 있습니다. [GHCR 통합 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-standalone)
+KKrow가 만든 **analysis.db**를 통합 이미지 하나로 열 수 있습니다. Windows와 macOS에서는 Docker Desktop으로 Linux 컨테이너를 실행하고, Linux에서는 로컬 Docker를 사용합니다. Docker가 PC에 맞는 amd64 또는 arm64 이미지를 선택합니다. [GHCR 통합 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-standalone)
 
-![KKrow 분석 결과를 실행 도구가 찾아 통합 컨테이너의 /case에 읽기 전용으로 연결하는 구조도](docs/images/gui-container-deployment.png)
+![Docker가 분석을 실행한 폴더의 ./result를 통합 컨테이너의 /case에 읽기 전용으로 연결하는 구조도](docs/images/gui-container-deployment.png)
 
-### 1. 처음 한 번 준비하기
+### 1. 분석 결과 확인하기
 
-Linux 컨테이너를 실행할 수 있는 Docker와 **kkudrok-dashboard-launcher** 실행 파일을 준비합니다. 통합 이미지는 amd64와 arm64를 지원합니다.
-
-<details>
-<summary>저장소에서 실행 파일 만들기</summary>
-
-Go 1.20 이상으로 저장소 최상위 폴더에서 실행하면 output 폴더에 실행 파일이 생깁니다.
-
-**macOS, Linux**
+분석을 이미 끝냈다면 **분석 명령을 실행했던 폴더**에서 **result/analysis.db**가 있는지 확인합니다. 새로 분석할 때는 아래처럼 실행합니다.
 
 ~~~sh
-go -C scripts/dashboard-launcher build -o ../../output/kkudrok-dashboard-launcher .
+kkrow analyze --case case.json -o result
 ~~~
 
-**Windows PowerShell**
+예를 들어 **C:/cases/RS01**에서 분석을 실행하면 **C:/cases/RS01/result/analysis.db**가 생깁니다. 완료된 Schema v13 결과를 사용하고, 함께 생성된 파일도 result 폴더에 둡니다.
 
-~~~powershell
-go -C scripts/dashboard-launcher build -o ../../output/kkudrok-dashboard-launcher.exe .
-~~~
+### 2. 같은 폴더에서 대시보드 열기
 
-Windows에서 WSL의 Docker를 쓰는 경우 Ubuntu 터미널에서 Linux용 실행 파일을 사용합니다.
-
-</details>
-
-비공개 이미지를 처음 받으려면 패키지 읽기 권한이 있는 GitHub 계정으로 로그인합니다. GITHUB_USER를 본인의 GitHub 사용자 이름으로 바꾸고, 비밀번호 입력란에 read:packages 권한이 있는 클래식 토큰을 입력합니다. 통합 이미지는 첫 실행 때 Docker가 받습니다. [GitHub 패키지 로그인 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+패키지가 비공개라면 처음 한 번 패키지 읽기 권한이 있는 GitHub 계정으로 로그인합니다. GITHUB_USER를 본인 계정 이름으로 바꾸고, 비밀번호를 물으면 read:packages 권한이 있는 클래식 토큰을 입력합니다. [GitHub 패키지 로그인 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
 
 ~~~sh
 docker login ghcr.io -u GITHUB_USER
 ~~~
 
-### 2. 분석 결과 열기
-
-이미 분석했다면 실행 파일을 **분석을 실행했던 폴더**에 두고 터미널에서 아래처럼 실행합니다. 도구가 KKrow에서 선택한 경로나 현재 폴더 또는 result 폴더의 analysis.db를 찾습니다. 완료된 Schema v13 결과 폴더를 사용하고, 함께 생성된 파일도 같은 폴더에 둡니다.
-
-**macOS, Linux**
+**result 폴더가 들어 있는 위치**에서 아래 한 줄을 실행합니다. Windows PowerShell, macOS 터미널, Linux 터미널에서 같은 명령을 씁니다. 이미지가 PC에 없으면 Docker가 GHCR에서 받습니다.
 
 ~~~sh
-./kkudrok-dashboard-launcher
+docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.06-3aeb34f
 ~~~
 
-**Windows PowerShell**
+Docker가 현재 폴더의 **./result**를 읽기 전용으로 연결하면, 컨테이너 안에서는 그 폴더가 **/case**로 보입니다. 대시보드는 **/case/analysis.db**를 바로 읽습니다.
 
-~~~powershell
-.\kkudrok-dashboard-launcher.exe
-~~~
+브라우저에서 대시보드를 열고 **Workload Relation**에서 분석 결과를 확인합니다. 종료할 때는 Docker 명령을 실행한 터미널에서 Ctrl+C를 누릅니다. [대시보드 열기](http://127.0.0.1:8765/)
 
-- **분석부터 한 번에 하려면** case.json이 있는 폴더에서 실행 명령 뒤에 **--case case.json**을 붙입니다. 실행 도구가 PC에 설치된 KKrow의 rrudrok 명령을 호출합니다. 분석이 끝나면 result 폴더를 연결하고, **-o**로 저장 폴더를 정했다면 그 폴더를 연결합니다. [KKrow 분석 사용법](https://github.com/KKudroK/rrudrok#readme)
-- **예전에 만든 결과를 따로 모아뒀다면** 실행 명령 뒤에 **--search-root**와 상위 폴더 경로를 붙입니다. DB가 여러 개면 터미널에서 보고 싶은 결과의 번호를 고릅니다.
-
-대시보드가 시작되면 같은 컴퓨터의 브라우저에서 엽니다. 종료할 때는 실행한 터미널에서 Ctrl+C를 누릅니다. [대시보드 열기](http://127.0.0.1:8765/)
-
-기존 프런트엔드와 백엔드 이미지의 Compose 실행 및 빌드 방법은 별도 문서에서 볼 수 있습니다. [Docker 빌드와 배포](deploy/docker/README.md)
+프런트엔드와 백엔드 이미지를 Compose로 실행하거나 빌드하는 방법은 별도 문서에 있습니다. [Docker 빌드와 배포](deploy/docker/README.md)
 
 ## 실제 DB에서 볼 수 있는 화면
 
