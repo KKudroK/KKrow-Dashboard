@@ -1,13 +1,35 @@
 # GUI 컨테이너 빌드와 배포
 
-게시된 이미지로 사건을 열 때 필요한 Compose 파일, .env 예시, 실행과 종료 명령은 기본 README에 있습니다. [Docker로 실제 분석 결과 열기](../../README.md#docker로-실제-분석-결과-열기)
+이 문서는 GUI 프런트엔드와 백엔드 이미지를 Compose로 실행하고 빌드하는 방법을 다룹니다. [통합 이미지로 실행](../../README.md#docker로-실제-분석-결과-열기)
 
 | Compose 서비스 | 역할 | 연결 |
 | --- | --- | --- |
 | dashboard | Nginx가 React 화면을 제공하고 조회 요청을 백엔드로 전달합니다. | 호스트의 127.0.0.1:8765 → 컨테이너의 8080 |
 | gui-backend | Rust Dashboard API가 완료된 Schema v13 분석 결과를 읽습니다. | Compose 내부 주소 gui-backend:8765. 호스트의 결과 폴더는 이 컨테이너의 /case에만 읽기 전용으로 연결됩니다. |
 
-두 이미지는 GUI를 배포합니다. 덤프 분석과 VirusTotal 평판 수집은 호스트의 러드럭 CLI가 담당하며, GUI는 결과 폴더에 저장된 내용을 표시합니다.
+두 이미지는 GUI를 배포합니다. 덤프 분석과 VirusTotal 평판 수집은 호스트의 KKrow CLI가 담당하며, GUI는 결과 폴더에 저장된 내용을 표시합니다.
+
+## GHCR 프런트엔드와 백엔드 이미지로 실행
+
+저장소 최상위 폴더의 compose.yaml 옆에 .env를 만듭니다. CASE_DIR은 완료된 analysis.db가 있는 결과 폴더입니다.
+
+~~~dotenv
+KKUDROK_IMAGE_TAG=2026.12.05-6ce70b2
+CASE_DIR=./result
+~~~
+
+두 비공개 패키지를 읽을 수 있는 GitHub 계정으로 ghcr.io에 로그인한 뒤 같은 폴더에서 실행합니다. [GitHub 패키지 로그인 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+
+~~~sh
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml pull
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml up --no-build --wait --wait-timeout 300
+~~~
+
+사용을 마치면 아래 명령으로 종료합니다. [대시보드 열기](http://127.0.0.1:8765/)
+
+~~~sh
+docker compose -f compose.yaml -f deploy/docker/compose.ghcr.yaml down
+~~~
 
 ## 설정과 실행 확인
 
@@ -39,7 +61,7 @@ ssh -N -L 8765:127.0.0.1:8765 user@deployment-host
 
 ## 소스에서 이미지 빌드
 
-저장소 최상위 폴더에서 실행합니다. 기본 compose.yaml에는 빌드 설정이 들어 있습니다. 백엔드 빌드 시 Cargo가 고정된 버전의 rrudrok-storage를 받으므로, 비공개 러드럭 저장소를 읽을 수 있는 SSH 키를 빌드용 SSH 에이전트에 등록합니다.
+저장소 최상위 폴더에서 실행합니다. 기본 compose.yaml에는 빌드 설정이 들어 있습니다. 백엔드 빌드 시 Cargo가 고정된 버전의 rrudrok-storage를 받으므로, 비공개 KKrow 저장소를 읽을 수 있는 SSH 키를 빌드용 SSH 에이전트에 등록합니다.
 
 예를 들어 compose.yaml 옆의 .env에 아래 값을 지정하면 이미지 이름은 kkudrok/gui-dashboard:local-build와 kkudrok/gui-backend:local-build가 됩니다.
 
@@ -55,7 +77,7 @@ docker compose up --no-build --wait --wait-timeout 300
 
 ### 로컬 Git 저장소를 백엔드 빌드에 쓰는 경우
 
-고정 커밋을 포함한 러드럭 bare 저장소가 있으면 그 경로를 빌드에 전달할 수 있습니다. 아래는 linux/amd64 예시입니다. 이어서 같은 .env로 프런트엔드를 빌드하고 실행합니다.
+고정 커밋을 포함한 KKrow bare 저장소가 있으면 그 경로를 빌드에 전달할 수 있습니다. 아래는 linux/amd64 예시입니다. 이어서 같은 .env로 프런트엔드를 빌드하고 실행합니다.
 
 ~~~bash
 docker buildx build --load --platform linux/amd64 --target gui-backend \
@@ -82,7 +104,7 @@ docker compose up --no-build --pull never --wait --wait-timeout 300
 
 ## 새 버전을 GHCR에 게시하기
 
-linux/amd64와 linux/arm64를 모두 빌드할 수 있는 Buildx 빌더를 사용합니다. ghcr.io에는 두 패키지의 쓰기 권한이 있는 계정과 write:packages 권한의 클래식 토큰으로 로그인합니다. 백엔드 빌드에는 러드럭 저장소를 읽을 수 있는 SSH 에이전트도 필요합니다. [Docker 멀티플랫폼 빌드 안내](https://docs.docker.com/build/building/multi-platform/)
+linux/amd64와 linux/arm64를 모두 빌드할 수 있는 Buildx 빌더를 사용합니다. ghcr.io에는 두 패키지의 쓰기 권한이 있는 계정과 write:packages 권한의 클래식 토큰으로 로그인합니다. 백엔드 빌드에는 KKrow 저장소를 읽을 수 있는 SSH 에이전트도 필요합니다. [Docker 멀티플랫폼 빌드 안내](https://docs.docker.com/build/building/multi-platform/)
 
 저장소 최상위 폴더의 Bash에서 새 버전 태그를 입력합니다. 두 이미지에 같은 새 태그를 사용합니다.
 
