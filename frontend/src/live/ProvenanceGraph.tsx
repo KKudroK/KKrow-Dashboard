@@ -699,17 +699,7 @@ function EvidenceDrawer({
     }
   };
 
-  if (activityId == null) {
-    if (overlay) return null;
-    return (
-      <aside className="panel pg-drawer pg-drawer-empty">
-        <div className="pg-drawer-placeholder">
-          <Workflow size={22} strokeWidth={1.7} aria-hidden="true" />
-          <strong lang="ko">상세 근거를 보려면 활동을 선택하세요.</strong>
-        </div>
-      </aside>
-    );
-  }
+  if (activityId == null) return null;
 
   const drawerNode = (
     <aside
@@ -1227,10 +1217,12 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   const [searchInput, setSearchInput] = useState(params.q || '');
   const focusedNodeId = params.entity_id || null;
   const [showGuide, setShowGuide] = useState(false);
-  // A cleared selection stays closed. Only an untouched desktop view previews its first row.
-  const [chosenId, setSelectedActivityId] = useState<number | null | undefined>(
-    params.activity_id ? Number(params.activity_id) || undefined : undefined,
-  );
+  const parsedActivityId = Number(params.activity_id);
+  const routeActivityId = Number.isSafeInteger(parsedActivityId) && parsedActivityId > 0 ? parsedActivityId : undefined;
+  // An activity permalink stays readable even when its card is outside the visible graph page.
+  const [selection, setSelection] = useState<{ routeId?: number; id: number | null }>();
+  const chosenId = (selection && selection.routeId === routeActivityId ? selection.id : routeActivityId) ?? null;
+  const setSelectedActivityId = (id: number | null) => setSelection({ routeId: routeActivityId, id });
 
   useEffect(() => {
     setSearchInput(params.q || '');
@@ -1265,9 +1257,9 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   const pageCount = shownGraph ? Math.ceil(shownGraph.total / shownGraph.limit) : 0;
 
   const edges = shownGraph?.edges;
-  const selectedActivityId = chosenId != null && edges?.some(edge => edge.activity_id === chosenId)
+  const selectedActivityId = chosenId != null && (chosenId === routeActivityId || edges?.some(edge => edge.activity_id === chosenId))
     ? chosenId
-    : chosenId === null || isOverlayDrawer ? null : edges?.[0]?.activity_id ?? null;
+    : null;
 
   const updateRoute = (changes: RouteParams) => {
     go('provenance', {
@@ -1292,6 +1284,8 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   };
 
   const summary = shownGraph?.summary;
+  const displayedScope = shownGraph?.scope ?? scope;
+  const excluded = summary?.scope_excluded;
   const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : shownGraph?.total);
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
@@ -1331,7 +1325,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
   const handleFocusNode = (nodeId: string | null) => {
     if (updating) return;
-    setSelectedActivityId(undefined);
+    setSelectedActivityId(null);
     updateRoute({ entity_id: nodeId });
   };
 
@@ -1469,7 +1463,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               className={`pg-verb-chip${!params.verb ? ' is-on' : ''}`}
               onClick={() => updateRoute({ verb: null })}
             >
-              All <b>{allVerbsTotal?.toLocaleString('en-US') ?? '—'}</b>
+              All actions <b>{allVerbsTotal?.toLocaleString('en-US') ?? '—'}</b>
             </button>
             {Object.keys(summary.verbs).filter(v => summary.verbs[v] > 0 || params.verb === v).map(v => {
               const active = params.verb === v;
@@ -1487,6 +1481,20 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             })}
           </div>
         )}
+
+        {summary && <div className="pg-scope-status">
+          <p role="status">
+            {displayedScope === 'focus' ? 'Focused view includes activity linked to a Pod, recovered data, or memory evidence.'
+              : displayedScope === 'memory_only' ? 'This view includes activity with memory evidence.'
+              : 'Showing all recorded activity that matches the current filters.'}
+            {displayedScope !== 'all' && excluded != null && <> <strong>{excluded.toLocaleString('en-US')}</strong>
+              {excluded === 1 ? ' activity excluded by this view.' : ' activities excluded by this view.'}</>}
+          </p>
+          <button type="button" className="btn" disabled={updating}
+            onClick={() => updateRoute({ scope: displayedScope === 'all' ? 'focus' : 'all' })}>
+            {displayedScope === 'all' ? 'Return to focused view' : 'Show all activities'}
+          </button>
+        </div>}
 
         {activeChips.length > 0 && (
           <div className="pg-active-filters" aria-label="Active filters">
@@ -1506,13 +1514,13 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       <QueryState language="ko" query={{ ...graphQuery, data: shownGraph }}
         fallback={<div className="panel pg-canvas-loading" role="status" lang="ko">활동을 불러오는 중입니다</div>}>
         {data => (
-          <div className="pg-workspace">
+          <div className={'pg-workspace' + (selectedActivityId != null && !isOverlayDrawer ? ' has-inspector' : '')}>
             <section className="panel pg-canvas-panel">
               <header className="pg-canvas-head">
                 <div className="pg-canvas-status">
                   <strong>Subject → Activity → Object</strong>
                   <span className="panel-meta-pill" role="status">
-                    {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} (${data.summary.total_all.toLocaleString('en-US')} total)`}
+                    {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} activities`}
                   </span>
                   {pageCount > 1 && <div className="pg-page-controls" role="group" aria-label="Activity pages" lang="en">
                     <button type="button" className="btn" aria-label="Previous page" disabled={updating || page <= 1}

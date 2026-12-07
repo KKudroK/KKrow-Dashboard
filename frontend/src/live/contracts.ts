@@ -280,6 +280,7 @@ export interface ProvenanceGraphResponse extends CaseRef {
   summary: {
     total_all: number;
     total_matched: number;
+    scope_excluded: number;
     verb_filter_total?: number;
     temporal: Record<TemporalState, number>;
     verbs: Record<string, number>;

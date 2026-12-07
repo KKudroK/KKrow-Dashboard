@@ -199,6 +199,20 @@
   gap: 6px;
 }
 
+.pg-scope-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.pg-scope-status p { margin: 0 }
+.pg-scope-status strong { color: var(--fg) }
+.pg-scope-status .btn { min-height: 30px; padding: 4px 9px; flex: none }
+
 .pg-verb-chip {
   flex: none;
   display: inline-flex;
@@ -290,10 +304,11 @@
 /* Workspace Split (Side-by-side preserved down to 1080px, including 125% zoom on 1440px) */
 .pg-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
+.pg-workspace.has-inspector { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr) }
 
 .app:has(> .workspace > main > .provenance-screen) {
   display: flex;
@@ -483,23 +498,6 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
   position: sticky;
   top: calc(var(--topbar-h) + 16px);
   max-height: clamp(500px, calc(100dvh - var(--topbar-h) - 36px), 860px);
-}
-
-.pg-drawer-empty {
-  min-height: 280px;
-  align-items: center;
-  justify-content: center;
-}
-
-.pg-drawer-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 13.5px;
 }
 
 /* Responsive Slide-Over Sheet Backdrop & Container */
@@ -839,7 +837,6 @@ dialog.pg-sheet-backdrop::backdrop { background: transparent; }
 
 /* <= 1080px (150%+ Zoom on 1440px / Tablet): Full-width canvas + Slide-over Sheet */
 @media (max-width: 1080px) {
-  .pg-workspace { grid-template-columns: minmax(0, 1fr); }
   .pg-legend-inline { display: none; }
 }
 

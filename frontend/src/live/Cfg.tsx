@@ -77,11 +77,24 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
   const arrow = useId();
   const lookup = new Map(positions.map(item => [item.block.start, item]));
   if (!positions.length) return <Empty>No basic blocks were saved.</Empty>;
+  const branchTargets = new Map<string, { true?: number; false?: number }>();
+  for (const edge of cfg.edges || []) {
+    const branch = branchLabel(edge.kind);
+    const target = edge.target ? lookup.get(edge.target) : undefined;
+    if (!branch || !target || edgeStatusLabel(edge, true)) continue;
+    const pair = branchTargets.get(edge.source) ?? {};
+    pair[branch] = target.x;
+    branchTargets.set(edge.source, pair);
+  }
   const connections = (cfg.edges || []).flatMap((edge, index) => {
     const a = lookup.get(edge.source), b = edge.target ? lookup.get(edge.target) : undefined;
     if (!a) return [];
     const side = branchLabel(edge.kind);
-    const x = a.x + blockWidth / 2 + (side === 'true' ? -57 : side === 'false' ? 57 : 0);
+    const pair = branchTargets.get(edge.source);
+    const reversed = pair?.true != null && pair.false != null && pair.true > pair.false;
+    // Both branches leave from the same left-to-right order as their destination blocks.
+    const left = side === (reversed ? 'false' : 'true');
+    const x = a.x + blockWidth / 2 + (side ? (left ? -57 : 57) : 0);
     const y = a.y + blockHeight;
     const color = side === 'true' ? 'blue' : side === 'false' ? 'purple' : 'neutral';
     const status = edgeStatusLabel(edge, !!b);
@@ -89,10 +102,14 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     if (b && !status) {
       const x2 = b.x + blockWidth / 2;
       const y2 = b.y;
-      const bendY = Math.round((y + y2) / 2) + (side === 'false' ? 10 : 0);
-      path = b.y - a.y === rowHeight
-        ? 'M' + x + ' ' + y + ' V' + bendY + ' H' + x2 + ' V' + y2
-        : 'M' + x + ' ' + y + ' V' + (y + 25) + ' H' + (canvasWidth - 12) + ' V' + (y2 - 17) + ' H' + x2 + ' V' + y2;
+      const bendY = Math.round((y + y2) / 2);
+      const railX = left ? 12 : canvasWidth - 12;
+      if (b.y - a.y === rowHeight) {
+        path = side ? `M${x} ${y} C${x} ${bendY} ${x2} ${bendY} ${x2} ${y2}`
+          : `M${x} ${y} V${bendY} H${x2} V${y2}`;
+      } else {
+        path = `M${x} ${y} V${y + 25} H${railX} V${y2 - 17} H${x2} V${y2}`;
+      }
     }
     const label = [side, status].filter(Boolean).join(' / ');
     return [{ index, path, color, label, x, y: y + 4, status }];

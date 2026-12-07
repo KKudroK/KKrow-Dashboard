@@ -105,6 +105,11 @@ export function evidenceSocketScope({ kind, scope }: UrlParams) {
   return scope || (kind === 'external' ? 'external_candidate' : undefined);
 }
 
+export function isNetworkRecordSearch(p: UrlParams) {
+  return p.network_search === '1' && Boolean(p.ip || p.port)
+    && evidenceTab(p) === 'sockets' && (p.kind === 'all-sockets' || p.kind === 'conntrack');
+}
+
 export function networkReadPlan(params: UrlParams) {
   const unknown = params.view === 'unknown';
   const peer = params.view === 'peer' && !!params.peerIp;
@@ -114,7 +119,7 @@ export function networkReadPlan(params: UrlParams) {
   const tab = evidence ? evidenceTab(params) : undefined;
   const conntrackTable = tab === 'sockets' && params.kind === 'conntrack';
   const referenceTable = tab === 'sockets' && params.kind === 'socket_reference';
-  const socketTable = tab === 'sockets' && !conntrackTable && !referenceTable;
+  const socketTable = tab === 'sockets' && !conntrackTable && !referenceTable && !isNetworkRecordSearch(params);
   const unixSockets = tab === 'unix' && (!params.group || params.group === 'sockets');
   const { pod, pid } = networkFilters(params);
   const nodeOnly = !pod && !pid;

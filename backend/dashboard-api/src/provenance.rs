@@ -245,6 +245,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     let mut memory_only_total = 0usize;
     let mut without_data_filter = 0usize;
     let mut without_memory_filter = 0usize;
+    let mut scope_excluded = 0usize;
 
     struct Enriched<'a> {
         act: &'a ActivityView,
@@ -370,7 +371,12 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
                 pod_involved || has_data || !badges.is_empty()
             }
         };
-        if !in_scope {
+        let verb_ok = wanted_verbs.as_ref().is_none_or(|v| v.contains(&act.verb));
+        let state_ok = f.temporal_state.as_ref().is_none_or(|s| s == &act.temporal_state);
+        let data_ok = f.with_data_only != Some(true) || has_data;
+        let memory_ok = f.memory_only != Some(true) || !badges.is_empty();
+        // Count only activities that would be visible after changing this view alone.
+        if !in_scope && !(verb_ok && state_ok && data_ok && memory_ok) {
             continue;
         }
 
@@ -402,11 +408,11 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             }
         }
 
+        if !in_scope {
+            scope_excluded += 1;
+            continue;
+        }
         // Each facet varies its own dimension and respects all other selections.
-        let verb_ok = wanted_verbs.as_ref().is_none_or(|v| v.contains(&act.verb));
-        let state_ok = f.temporal_state.as_ref().is_none_or(|s| s == &act.temporal_state);
-        let data_ok = f.with_data_only != Some(true) || has_data;
-        let memory_ok = f.memory_only != Some(true) || !badges.is_empty();
         if verb_ok && data_ok && memory_ok {
             if let Some(cnt) = temporal_totals.get_mut(act.temporal_state.as_str()) {
                 *cnt += 1;
@@ -590,6 +596,7 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         "summary": {
             "total_all": total_all,
             "total_matched": total_matched,
+            "scope_excluded": scope_excluded,
             "verb_filter_total": verb_filter_total,
             "temporal": temporal_totals,
             "verbs": verb_totals,
@@ -1099,6 +1106,11 @@ mod tests {
                 )
                 .expect("provenance graph");
                 assert_eq!(g["status"], "available");
+                assert_eq!(
+                    g["total"].as_u64().unwrap() + g["summary"]["scope_excluded"].as_u64().unwrap(),
+                    g["summary"]["total_all"].as_u64().unwrap(),
+                    "scope {scope} should account for every saved activity"
+                );
                 assert!(g["nodes"].is_array());
                 assert!(g["edges"].is_array());
                 if let Some(node) = g["nodes"].as_array().unwrap().first() {

@@ -2,6 +2,7 @@ use crate::{config::Config, routes::ApiError};
 use rrudrok_storage_v13::{reader::Page, AnalysisReader, QueryFilter};
 use serde::Deserialize;
 use serde_json::{json, to_value, Value};
+use std::net::IpAddr;
 
 mod network_overview;
 
@@ -25,6 +26,7 @@ pub struct Query {
     pub protocol: Option<String>,
     pub ip: Option<String>,
     pub port: Option<i64>,
+    pub exact_endpoint: bool,
     pub module: Option<String>,
     pub name: Option<String>,
     pub kind: Option<String>,
@@ -34,6 +36,26 @@ pub struct Query {
     pub subject: Option<String>,
     pub object: Option<String>,
     pub certainty: Option<String>,
+}
+
+fn matches_endpoint(
+    address: Option<&str>,
+    port: Option<i64>,
+    ip: IpAddr,
+    expected_port: Option<i64>,
+) -> bool {
+    expected_port.is_none_or(|expected| port == Some(expected))
+        && address
+            .and_then(|value| value.parse::<IpAddr>().ok())
+            .is_some_and(|address| address.to_canonical() == ip)
+}
+
+fn endpoint_page<T>(mut page: Page<T>, query: &Query, matches: impl FnMut(&T) -> bool) -> Page<T> {
+    page.items.retain(matches);
+    let total = page.items.len() as i64;
+    let limit = query.limit.unwrap_or(50);
+    let items = page.items.into_iter().skip(query.offset).take(limit).collect();
+    Page::new(items, total, query.offset, limit)
 }
 
 impl Query {
@@ -129,6 +151,30 @@ pub fn read(
     query.validate()?;
     let reader = AnalysisReader::open(&config.case_dir)?;
     let filter = query.filter();
+    let exact_ip = if query.exact_endpoint {
+        query.ip.as_deref().map(str::parse::<IpAddr>)
+            .transpose().map_err(|_| ApiError::Invalid)?
+            .map(|ip| ip.to_canonical())
+    } else {
+        None
+    };
+    // The reader accepts IP substrings and independent IP/port filters. Match the same
+    // endpoint and compute the total before returning the requested page.
+    let candidate_filter = if exact_ip.is_some() {
+        QueryFilter {
+            limit: Some(0),
+            offset: 0,
+            ..filter.clone()
+        }
+    } else {
+        filter.clone()
+    };
+    let address_filter = exact_ip.map(|ip| match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        // Older records may use a different textual representation for an IPv6 address.
+        IpAddr::V6(_) => ":".into(),
+    });
+    let candidate_ip = address_filter.as_deref().or(query.ip.as_deref());
     let data = match (collection, id) {
         ("summary", None) => to_value(reader.summary()?)?,
         ("network-config", None) => to_value(network_config(config, &reader, query.node.clone())?)?,
@@ -172,23 +218,49 @@ pub fn read(
                 to_value(page)?
             }
         }
-        ("sockets", None) => to_value(reader.sockets(
-            &filter,
-            query.protocol.as_deref(),
-            query.state.as_deref(),
-            query.ip.as_deref(),
-            query.port,
-            false,
-            false,
-            true,
-        )?)?,
-        ("conntrack", None) => to_value(reader.conntrack(
-            &filter,
-            query.protocol.as_deref(),
-            query.ip.as_deref(),
-            query.port,
-            false,
-        )?)?,
+        ("sockets", None) => {
+            let page = reader.sockets(
+                &candidate_filter,
+                query.protocol.as_deref(),
+                query.state.as_deref(),
+                candidate_ip,
+                query.port,
+                false,
+                false,
+                true,
+            )?;
+            to_value(if let Some(ip) = exact_ip {
+                endpoint_page(page, query, |row| {
+                    matches_endpoint(row.src_ip.as_deref(), row.src_port, ip, query.port)
+                        || matches_endpoint(row.dst_ip.as_deref(), row.dst_port, ip, query.port)
+                })
+            } else {
+                page
+            })?
+        }
+        ("conntrack", None) => {
+            let page = reader.conntrack(
+                &candidate_filter,
+                query.protocol.as_deref(),
+                candidate_ip,
+                query.port,
+                false,
+            )?;
+            to_value(if let Some(ip) = exact_ip {
+                endpoint_page(page, query, |row| {
+                    [
+                        (&row.orig_src_ip, row.orig_src_port),
+                        (&row.orig_dst_ip, row.orig_dst_port),
+                        (&row.reply_src_ip, row.reply_src_port),
+                        (&row.reply_dst_ip, row.reply_dst_port),
+                    ]
+                    .into_iter()
+                    .any(|(address, port)| matches_endpoint(Some(address), Some(port), ip, query.port))
+                })
+            } else {
+                page
+            })?
+        }
         ("neighbors", None) => to_value(reader.neighbors(
             &filter,
             query.ip.as_deref(),
@@ -273,4 +345,25 @@ pub fn read(
         _ => return Err(ApiError::Missing),
     };
     Ok(json!({ "case_id": config.case_id(), "data": data }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_search_matches_one_endpoint_before_pagination() {
+        let ip = "192.0.2.1".parse().unwrap();
+        let rows = vec![
+            [("192.0.2.12", 443), ("192.0.2.1", 80)],
+            [("192.0.2.1", 443), ("192.0.2.12", 80)],
+            [("192.0.2.12", 80), ("::ffff:192.0.2.1", 443)],
+        ];
+        let query = Query { limit: Some(1), offset: 1, ..Query::default() };
+        let page = endpoint_page(Page::new(rows.clone(), 3, 0, 3), &query, |endpoints| {
+            endpoints.iter().any(|(address, port)| matches_endpoint(Some(address), Some(*port), ip, Some(443)))
+        });
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items, rows[2..]);
+    }
 }

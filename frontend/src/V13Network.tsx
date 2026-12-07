@@ -5,6 +5,7 @@ import { useCollection, useCollectionRead, useNetworkRead } from './useCollectio
 import { SkeletonLine, SkeletonTableRows } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
+import NetworkRecordSearch from './NetworkRecordSearch';
 import HelpTip from './live/HelpTip';
 import { apiUrl, canonicalIp, endpoint, evidenceLink, networkReadPlan, indexConnections, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, networkFilters, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketConnections, socketScope, tables, translatedDestination, type ConnectionIndex, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
@@ -45,6 +46,15 @@ const unknownScopeHelp = [
   '소켓은 본체를 복원했지만 상대 IP가 없거나 해석되지 않은 기록입니다.',
   'FD 참조는 파일 디스크립터가 가리키는 주소에 해당하는 소켓 본체를 같은 노드에서 찾지 못한 경우입니다.',
 ].join('\n\n');
+const otherSocketTypesHelp = [
+  { heading: 'Other socket types', items: [
+    '위쪽 Network scope와 별도로 집계합니다. 제목 옆 숫자는 아래 네 유형의 합계입니다.',
+  ] },
+  { heading: 'Other sockets', items: [
+    '유효한 상대 IP가 없는 소켓 중 Unix 소켓, Netlink 소켓, TCP 리스너를 제외한 기록입니다.',
+    'TCP 연결이나 UDP 통신 흔적은 있으나 상대 IP를 확인할 수 없는 기록은 위쪽 Unknown에서 볼 수 있습니다.',
+  ] },
+];
 
 function SocketBar({ counts, max }: { counts: Record<string, number>; max: number }) {
   return <span className="bar network-bar" aria-hidden="true">
@@ -222,6 +232,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
   const showSkeleton = loading && hasRecordedSockets && !unknown && !selectedScope && !scope.node && !scope.pod && !scope.pid;
   return <div className="network-screen live-screen">
     <Title sub={scopeLabel} end={unknown ? <a className="btn" href={href('network',scope)}>Back to network scope</a> : <div className="network-actions">
+      <NetworkRecordSearch node={scope.node}/>
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
       {selectedScope && <a className="btn" href={href('network',scope)}>Clear scope filter</a>}
       <a className="btn" href={evidenceLink('overview', scope)}>Evidence</a>
@@ -273,7 +284,11 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
               <small>{scopeCounts[id] || 0} / {percent(scopeCounts[id] || 0,classified).toFixed(1)}%</small>
             </a>)}
         </div>
-        <section className="network-socket-groups" aria-label="Other socket types"><h3>Other socket types <span>{summary ? Object.values(summary.groups).reduce((sum,n)=>sum+n,0) : <SkeletonLine/>}</span></h3>
+        <section className="network-socket-groups" aria-label="Other socket types">
+          <div className="network-socket-group-heading">
+            <h3>Other socket types <span className="network-socket-group-total">{summary ? Object.values(summary.groups).reduce((sum,n)=>sum+n,0) : <SkeletonLine/>}</span></h3>
+            <HelpTip lang="ko" text={otherSocketTypesHelp} align="left"/>
+          </div>
           <div className="network-socket-group-list">{separateSocketGroups.map(([id,label]) => summary ? <a key={id}
             href={evidenceLink('sockets',scope,{kind:'all-sockets',socket_group:id})}><span>{label}</span><strong>{summary.groups[id] || 0}</strong><ChevronRight size={14}/></a> :
             <div className="network-socket-group-placeholder" key={id}><span>{label}</span><SkeletonLine/><ChevronRight size={14} aria-hidden="true"/></div>)}</div>
