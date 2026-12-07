@@ -24,12 +24,11 @@ function ProcessDetails({ process: p, container }: { process: Process; container
   useLayoutEffect(() => {
     if (window.matchMedia('(max-width: 736px)').matches) details.current?.focus();
   }, [p.id]);
-  const runtime = processRuntime(p, true);
   const name = (container ? container.container_name : p.container_name)?.trim();
   const nameSource = container?.name_from_pod_inventory ? 'From Pod observations' : undefined;
   const facts: Fact[] = [
     ['Node', p.node_name],
-    ...(runtime ? [['Runtime', runtime] as const] : []),
+    ['Runtime', processRuntime(p, true) ?? 'Unconfirmed'],
     p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
     name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', p.container_id || 'Unknown']
   ];
