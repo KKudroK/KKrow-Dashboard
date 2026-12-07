@@ -29,7 +29,7 @@ docker login ghcr.io -u GITHUB_USER
 **result 폴더가 들어 있는 위치**에서 아래 한 줄을 실행합니다. Windows PowerShell, macOS 터미널, Linux 터미널에서 같은 명령을 씁니다. 이미지가 PC에 없으면 Docker가 GHCR에서 받습니다.
 
 ~~~sh
-docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.06-3aeb34f
+docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.07-e8c191e
 ~~~
 
 Docker가 현재 폴더의 **./result**를 읽기 전용으로 연결하면, 컨테이너 안에서는 그 폴더가 **/case**로 보입니다. 대시보드는 **/case/analysis.db**를 바로 읽습니다.
