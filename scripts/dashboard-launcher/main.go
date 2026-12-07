@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	image        = "ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.07-e8c191e"
+	image        = "ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.07-5d3fff0"
 	databaseName = "analysis.db"
 )
 
