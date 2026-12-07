@@ -165,20 +165,53 @@
 .indicators-context-reputation .btn { margin-top: auto; align-self: flex-start; min-width: 220px; }
 .indicators-context-reputation .btn.primary:not(:hover) { box-shadow: none; }
 
-.live-indicators .indicators-grid { min-height: 0; }
-.live-indicators .indicators-grid > .panel { overflow: visible; }
-.live-indicators .indicators-active-filters { padding-block: 9px 0; flex-wrap: wrap; }
-.live-indicators .live-filter-options { left: 0; right: auto; max-height: min(284px, 45vh); }
+:root:has(.v13-app.v13-indicators) { overflow: clip; overscroll-behavior: none; }
+.v13-app.v13-indicators {
+  display: flex;
+  flex-direction: column;
+  height: var(--layout-dynamic-height);
+  min-height: 0;
+  overflow: clip;
+}
+.v13-indicators > .workspace,
+.v13-indicators #main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+.v13-indicators #main { width: 100%; margin-block: 0; }
+.v13-indicators :is(.sidebar, .topbar) { flex: none; }
+.v13-indicators .live-indicators {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.live-indicators > .page-title,
+.live-indicators .indicators-results > :is(.panel-head, .indicator-pagination) { flex: none; }
+.live-indicators .indicators-results { min-height: 0; overflow: visible; }
+.live-indicators .indicators-results > .panel-head { gap: 10px; flex-wrap: wrap; }
+.live-indicators .live-filter-options { max-height: min(284px, 45dvh); overscroll-behavior: contain; }
 .live-indicators .indicators-list {
-  max-height: clamp(320px, calc(var(--layout-dynamic-height) - 285px), 640px);
+  padding-block: 0 8px;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #5f7790 #202831;
 }
 .live-indicators .indicators-list:focus-visible { outline-offset: -3px; }
-.live-indicators .panel:has(.indicator-pagination) .indicators-list {
-  max-height: clamp(260px, calc(var(--layout-dynamic-height) - 350px), 640px);
+.live-indicators .indicators-row {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 18px;
+  min-width: 0;
+  gap: 12px;
 }
+.live-indicators .indicators-select { min-height: 60px; }
+.live-indicators .indicators-select:last-child { border-bottom-color: transparent; }
+.live-indicators .indicator-verdict { font-weight: 650; overflow-wrap: anywhere; }
+.live-indicators .indicators-select small { margin-top: 2px; color: var(--muted); }
 .indicator-pagination {
   display: flex;
   align-items: center;
@@ -190,10 +223,11 @@
 }
 .live-indicators .indicator-pagination .btn { padding-inline: 12px; }
 .indicator-pagination .btn:disabled { opacity: .45; cursor: default; }
-.live-indicators .indicators-finding.live-finding-card:hover { border-color: var(--border); }
-.live-indicators .indicators-preview-title { min-height: 0; margin-bottom: 18px; }
-.live-indicators .indicator-namespace { display: block; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
-.live-indicators :is(.indicator-observations, .indicator-workloads) > span { display: none; }
+
+@media (max-height: 640px) {
+  .v13-indicators #main { padding-block: 12px; }
+  .live-indicators > .page-title { min-height: 0; margin-bottom: 10px; }
+}
 
 @media (min-width: 737px) and (min-height: 640px) {
   .app:has(> .workspace > main > .indicators-dashboard:not(.live-indicators)) {
@@ -228,7 +262,6 @@
   .indicators-overview-grid .indicators-row { grid-template-columns: 65fr 247fr 177fr 81fr 18px; }
   .indicators-overview-grid .indicators-column-head > span:nth-child(4) { text-align: left; }
   .indicators-overview-grid .indicators-select > span:nth-child(4) { text-align: right; padding-inline-end: 37px; }
-  .live-indicators .indicators-row > span:nth-child(4) { text-align: center; padding-inline-end: 0; }
   .indicators-overview-grid .indicators-row-status { position: relative; }
   .indicators-overview-grid .indicators-row-status .dot { position: absolute; right: calc(100% + 6px); }
 }
@@ -264,14 +297,17 @@
   .live-indicators .indicators-column-head { display: none; }
   .live-indicators .indicators-select {
     grid-template: "value value arrow" auto
-                   "kind counts workloads" auto / auto minmax(0, 1fr) auto;
+                   "verdict evidence arrow" auto / minmax(0, 1fr) minmax(0, 1fr) 16px;
     gap: 6px 10px;
     padding: 9px 10px;
   }
   .live-indicators .indicator-value { grid-area: value; min-width: 0; }
-  .live-indicators .indicator-kind { grid-area: kind; }
-  .live-indicators .indicator-observations { grid-area: counts; font-size: 11px; }
-  .live-indicators .indicator-workloads { grid-area: workloads; font-size: 11px; }
-  .live-indicators :is(.indicator-observations, .indicator-workloads) > span { display: inline; }
+  .live-indicators .indicator-verdict { grid-area: verdict; }
+  .live-indicators .indicator-evidence-counts { grid-area: evidence; font-size: 11px; }
   .live-indicators .indicators-select > svg { grid-area: arrow; justify-self: end; }
+}
+@media (max-height: 420px) {
+  .live-indicators > .page-title { margin-bottom: 6px; }
+  .live-indicators .indicators-results > .panel-head { min-height: 50px; padding-block: 6px; }
+  .live-indicators .indicators-select { padding-block: 7px; }
 }
