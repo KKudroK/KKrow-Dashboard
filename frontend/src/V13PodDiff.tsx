@@ -1,16 +1,83 @@
-import { useMemo } from 'react';
-import { useCollectionRead } from './useCollection';
+import { useMemo, useState } from 'react';
+import { useCollection, useCollectionRead } from './useCollection';
 import { DataSource, MiniBars } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
-import { Empty, Metrics, PanelHead, Pending } from './ui';
+import { Empty, Facts, Metrics, PanelHead, Pending } from './ui';
 import { LoadingRows, SkeletonLine, SkeletonTableRows } from './Skeleton';
-import { apiUrl, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
+import { apiUrl, endpoint, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 
 type Pair = { row: Row; records: Row[] };
 const podKey = (r: Row, side: string) => JSON.stringify([r[side + '_node_id'], r[side + '_pod_uid']]);
-const detail = (row: Row) => (row.detail_json ?? {}) as Row;
+const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+const text = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
+const detail = (row: Row) => record(row.detail_json);
+
+function internalConnection(row: Row) {
+  const info = detail(row);
+  if (info.kind !== 'internal_socket') return;
+  const connection = record(info.internal);
+  const peer = record(connection.peer);
+  const service = text(connection.service_endpoint);
+  const sockets = Object.entries(record(connection.sockets));
+  const ids = [...new Set(sockets.flatMap(([address, evidence]) => {
+    const id = service ? text(record(evidence).relation_id) : /^0x[0-9a-f]+$/i.test(address) ? address : undefined;
+    return id ? [id] : [];
+  }))];
+  const peerSocket = record(sockets[0]?.[1]);
+  const side = info.side === 'baseline_only' ? 'baseline' : 'candidate';
+  return {
+    peer: text(peer.pod_name) || text(peer.pod_uid),
+    address: service || (peerSocket.peer_ip ? endpoint(peerSocket.peer_ip, peerSocket.peer_port) : undefined),
+    service,
+    ids,
+    node: text(row[side + '_node_id']),
+    pod: text(row[side + '_pod_uid']),
+    podName: text(row[side + '_pod_name']),
+  };
+}
+
+function InternalConnectionDetail({ connection, back }: { connection: NonNullable<ReturnType<typeof internalConnection>>; back: string }) {
+  const { ids, node, pod, podName, service } = connection;
+  const [selected, setSelected] = useState(ids[0]);
+  const id = ids.includes(selected) ? selected : ids[0];
+  const result = useCollection<Row>(service
+    ? apiUrl('peer-relations', { node, pod, pod_endpoint_scope: true, kind: 'conntrack_dnat' })
+    : apiUrl('sockets', { node, pod }));
+  const evidence = result?.items?.find(row => service
+    ? row.relation_id === id && row.src_node_id === node && row.src_pod_uid === pod
+    : row.sock_addr === id && row.node_id === node);
+  return <>
+    <PanelHead title={service ? 'Peer Relation Detail' : 'Socket Detail'} end={<a className="btn" href={back}>Back to difference detail</a>}/>
+    <div className="network-detail network-pod-diff-evidence">
+      {ids.length > 1 && <FilterMenu language="en" name="Evidence source" selected={id}
+        options={ids.map(value => ({ id: value, name: value }))} onChange={setSelected} includeAll={false}/>}
+      {!result ? <LoadingRows label="Loading evidence" count={4}/> : result.error ?
+        <p className="v13-error" role="alert">{result.error}</p> : evidence ?
+        <><Facts items={service ? [
+          ['Source Pod', shown(evidence.src_pod_name || podName || evidence.src_pod_uid)],
+          ['Source address', shown(evidence.src_endpoint)],
+          ['Service address', shown(evidence.service_vip)],
+          ['Destination Pod', shown(evidence.dst_pod_name || evidence.dst_pod_uid)],
+          ['Destination address', shown(evidence.dst_endpoint)],
+          ['Protocol', shown(evidence.protocol)],
+          ['Address translation', 'DNAT'],
+          ['Relation ID', shown(evidence.relation_id)],
+        ] : [
+          ['Node', shown(evidence.node_id)],
+          ['Owning Pod', shown(podName || pod)],
+          ['Local address', field(evidence, 'local')],
+          ['Peer address', field(evidence, 'peer')],
+          ['Protocol', shown(evidence.protocol)],
+          ['State', shown(evidence.state)],
+          ['Socket address', shown(evidence.sock_addr)],
+        ]}/><DataSource>{service ? 'analysis.db / peer_relations' : 'analysis.db / sockets'}</DataSource></> :
+        <Empty>The selected evidence record was not found.</Empty>}
+    </div>
+  </>;
+}
+
 export default function V13PodDiff({ params, caseId, podName, resolvingScope = false }: {params: UrlParams; caseId: string; podName?: string; resolvingScope?: boolean}) {
   const scope = { ...networkFilters(params), workload_pod: params.workload_pod };
   const selectedPod = scope.workload_pod || scope.pod;
@@ -65,9 +132,11 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
   </Empty></section>;
   const pairs = [...groups.get(podKey(base,'baseline'))!.values()];
   const pair = params.target_pod_uid ? pairs.find(p => p.row.candidate_pod_uid === params.target_pod_uid && (!params.target_node || p.row.candidate_node_id === params.target_node)) : pairs[0];
-  const link = (row: Row) => evidenceLink('diff',scope,{ baseline_node:String(row.baseline_node_id),baseline_pod_uid:String(row.baseline_pod_uid),target_node:String(row.candidate_node_id),target_pod_uid:String(row.candidate_pod_uid) });
+  const link = (row: Row, evidenceId?: string) => evidenceLink('diff',scope,{ baseline_node:String(row.baseline_node_id),baseline_pod_uid:String(row.baseline_pod_uid),target_node:String(row.candidate_node_id),target_pod_uid:String(row.candidate_pod_uid),diff_evidence:evidenceId });
   const observations = (p: Pair | undefined, side: string) => (p?.records || []).filter(r => r.diff_category === 'network' && detail(r).side === side);
   const baseline = observations(pair, 'baseline_only'), target = observations(pair, 'candidate_only');
+  const evidenceRow = params.diff_evidence ? [...baseline, ...target].find(row => String(row.diff_id) === params.diff_evidence) : undefined;
+  const activeEvidence = evidenceRow && internalConnection(evidenceRow);
   function evidence(row: Row) {
     const info = detail(row);
     const prefix = info.side === 'baseline_only' ? 'baseline' : 'candidate';
@@ -102,7 +171,10 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
           <tbody>{pairs.map(p=><tr key={podKey(p.row,'candidate')} className={p===pair?'network-selected':undefined}><td><a href={link(p.row)} aria-current={p === pair ? "true" : undefined}>{field(p.row,'candidate')}</a></td>
             <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody></table></div>
       </div><DataSource>analysis.db / replica_differences</DataSource></section>
-      <section className="panel network-pod-diff-result"><PanelHead title="Difference Detail"/>
+      <section className="panel network-pod-diff-result">
+        {pair && activeEvidence?.ids.length && activeEvidence.node && activeEvidence.pod ?
+          <InternalConnectionDetail key={caseId + ':' + params.diff_evidence} connection={activeEvidence} back={link(pair.row)}/> : <>
+        <PanelHead title="Difference Detail"/>
         {pair ? <>
           <div className="network-detail" tabIndex={0}>
             <h3>{field(base,'baseline')} / {field(pair.row,'candidate')}</h3>
@@ -111,6 +183,15 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
                 <h4>{label}</h4>
                 <ul className="network-pod-diff-changes">
                   {records.map(row => {
+                    const connection = internalConnection(row);
+                    if (connection) return <li key={String(row.diff_id)} className="network-pod-diff-internal">
+                      <div className="network-pod-diff-internal-row">
+                        <div><span className="network-pod-diff-internal-label">Internal connection</span> <strong>{connection.peer || shown(detail(row).summary || row.summary)}</strong></div>
+                        {!!connection.ids.length && connection.node && connection.pod && <a className="btn" href={link(pair.row, String(row.diff_id))}
+                          aria-label={(connection.peer ? connection.peer + ' ' : '') + 'evidence'}>View evidence</a>}
+                      </div>
+                      {connection.address && <p><span className="mono">{connection.address}</span>{connection.service && <small>via Service</small>}</p>}
+                    </li>;
                     const dest = row !== singleObservation ? evidence(row) : undefined;
                     return <li key={String(row.diff_id)}>
                       <p>{shown(detail(row).summary || row.summary)}</p>
@@ -126,6 +207,7 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
             <a className="btn network-pod-diff-record-link" href={singleEvidence}>Evidence</a>
           </footer>}
         </> : <Empty>The selected comparison pair was not found.</Empty>}
+        </>}
       </section></div>
   </>;
 }
