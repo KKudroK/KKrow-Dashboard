@@ -4,7 +4,7 @@ KKudroK은 KKrow가 Kubernetes 메모리 덤프에서 복원한 결과를 읽는
 
 ## Docker로 실제 분석 결과 열기
 
-KKrow가 만든 **analysis.db**를 통합 이미지 하나로 열 수 있습니다. Windows와 macOS에서는 Docker Desktop으로 Linux 컨테이너를 실행하고, Linux에서는 로컬 Docker를 사용합니다. Docker가 PC에 맞는 amd64 또는 arm64 이미지를 선택합니다. [GHCR 통합 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-gui-standalone)
+KKrow가 만든 **analysis.db**를 대시보드 통합 이미지로 열 수 있습니다. Windows와 macOS에서는 Docker Desktop으로 Linux 컨테이너를 실행하고, Linux에서는 로컬 Docker를 사용합니다. Docker가 PC에 맞는 amd64 또는 arm64 이미지를 선택합니다. [GHCR 대시보드 통합 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)
 
 ![Docker가 분석을 실행한 폴더의 ./result를 통합 컨테이너의 /case에 읽기 전용으로 연결하는 구조도](docs/images/gui-container-deployment.png)
 
@@ -29,7 +29,7 @@ docker login ghcr.io -u GITHUB_USER
 **result 폴더가 들어 있는 위치**에서 아래 한 줄을 실행합니다. Windows PowerShell, macOS 터미널, Linux 터미널에서 같은 명령을 씁니다. 이미지가 PC에 없으면 Docker가 GHCR에서 받습니다.
 
 ~~~sh
-docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-gui-standalone:2026.12.07-5d3fff0
+docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-dashboard:2026.12.08-7339a7f
 ~~~
 
 Docker가 현재 폴더의 **./result**를 읽기 전용으로 연결하면, 컨테이너 안에서는 그 폴더가 **/case**로 보입니다. 대시보드는 **/case/analysis.db**를 바로 읽습니다.
