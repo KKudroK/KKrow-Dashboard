@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useId, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { Empty, Facts, PanelHead, Pending, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
 import { SkeletonFacts, SkeletonLine } from '../Skeleton';
@@ -221,15 +221,15 @@ function blockPseudocode(source: RecoveredPseudocode, start: string, end?: strin
 
 const blockFactLabels = ['Called functions', 'Successors', 'Source record'] as const;
 
-function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPreview }: {
+function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPreview, inert }: {
   cfg?: ControlFlow; source: ApiQuery<FunctionDetail>; start?: string; processId?: string; blockLink: (start: string) => string;
-  waiting: boolean; hasPreview: boolean;
+  waiting: boolean; hasPreview: boolean; inert?: boolean;
 }) {
   const blocks = cfg?.blocks || [];
   const block = blocks.find(block => block.start === start);
   const edges = (cfg?.edges || []).filter(edge => edge.source === start);
   const calls = block ? (cfg?.calls || []).filter(call => inBlock(call.pc, block.start, block.end)) : [];
-  return <section className="panel cfg-inspector">
+  return <section className="panel cfg-inspector" aria-busy={waiting} inert={inert}>
     <PanelHead title="Block Details"/>
     {block ? <div className="cfg-detail-content">
       <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
@@ -323,18 +323,30 @@ function CfgGraph({ params }: LiveScreenProps) {
   </div>;
   const cfg = currentDetail?.available && currentDetail.view === 'cfg' ? currentDetail.cfg : undefined;
   const selected = cfg?.blocks?.find(block => block.start === params.block)?.start || cfg?.blocks?.[0]?.start;
-  const blockSource = useApi<FunctionDetail>(view === 'cfg' && currentDetail ? functionPath : null, {
+  const blockSource = useApi<FunctionDetail>(view === 'cfg' ? functionPath : null, {
     view: 'pseudocode', target_id: functionOnly ? undefined : target
   });
+  const lastGraph = useRef<{ target: string; id: string; name: string; cfg: ControlFlow; start?: string; source: ApiQuery<FunctionDetail> }>(undefined);
+  useLayoutEffect(() => {
+    if (cfg?.blocks.length && target && id && currentDetail) {
+      lastGraph.current = { target, id, name: currentDetail.name, cfg, start: selected, source: blockSource };
+    }
+  }, [cfg, target, id, currentDetail, selected, blockSource]);
+  const previous = lastGraph.current;
+  const retained = view === 'cfg' && detail.loading && id && previous?.target === target && previous?.id !== id
+    ? previous : undefined;
+  const visibleGraph = cfg ?? retained?.cfg;
+  const visibleId = retained?.id ?? id;
+  const visibleBlock = retained?.start ?? selected;
   if (scopeConflict) return <div className="cfg-screen live-screen">
     <Title>CFG</Title><Empty>The selected process belongs to a different target.</Empty>
   </div>;
-  const sourceDetail = view === 'pseudocode' ? currentDetail : blockSource.data;
+  const sourceDetail = view === 'pseudocode' ? currentDetail : (retained?.source ?? blockSource).data;
   const storedText = sourceDetail?.available && sourceDetail.view === 'pseudocode' && sourceDetail.target_id === target
     ? sourceDetail.pseudocode : undefined;
   const assembly = storedText?.mode === 'machine_listing';
-  const sourceLink = storedText && id
-    ? link({ function_id: id, view: 'pseudocode', block: selected })
+  const sourceLink = storedText && visibleId
+    ? link({ function_id: visibleId, view: 'pseudocode', block: visibleBlock })
     : activeProcess?.source_units ? link({ function_id: null, unit: null, block: null, page: null, empty: null, view: 'pseudocode' }) : undefined;
   const nonempty = (value: string | null | undefined): value is string => Boolean(value);
   const header = activeProcess ? [
@@ -453,24 +465,24 @@ function CfgGraph({ params }: LiveScreenProps) {
   }
 
   return <div className="cfg-screen live-screen cfg-graph-screen">
-    <Title sub={header} end={sourceLink && <div className="cfg-page-actions">
+    <Title sub={header} end={sourceLink && <div className="cfg-page-actions" inert={!!retained}>
       <a className="btn primary cfg-code-link" href={sourceLink}>
         <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? 'Assembly Listing' : storedText ? 'View Pseudocode' : 'View Function Source'}
       </a>
     </div>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">
-        <PanelHead title={(cfg?.blocks?.length ? currentDetail?.name : pendingFunction?.name) || 'Control Flow Graph'}
-          sub={[runtime, cfg?.cfg_closed === false && 'Unresolved branches'].filter(Boolean).join(' / ')}
+        <PanelHead title={(visibleGraph?.blocks?.length ? retained?.name ?? currentDetail?.name : pendingFunction?.name) || 'Control Flow Graph'}
+          sub={[runtime, visibleGraph?.cfg_closed === false && 'Unresolved branches'].filter(Boolean).join(' / ')}
           end={functionPicker}/>
-        <div className="live-cfg-flow">
-          {cfg ? <Graph cfg={cfg} selected={selected} select={block => go('cfg', {
+        <div className="live-cfg-flow" aria-busy={waiting} inert={!!retained}>
+          {visibleGraph ? <Graph key={visibleId} cfg={visibleGraph} selected={visibleBlock} select={block => go('cfg', {
             ...params, target_id: target, function_id: id, block
           })}/> : pendingFunction ? <GraphSkeleton/> : waiting ? <Pending label="Loading control flow graph"/> : sourceStatus}
         </div>
       </section>
-      <BlockDetails cfg={cfg} source={blockSource} start={selected} processId={activeProcess?.id}
-        blockLink={block => link({ function_id: id, block })} waiting={waiting} hasPreview={!!pendingFunction}/>
+      <BlockDetails cfg={visibleGraph} source={retained?.source ?? blockSource} start={visibleBlock} processId={activeProcess?.id}
+        blockLink={block => link({ function_id: visibleId, block })} waiting={waiting} hasPreview={!!pendingFunction} inert={!!retained}/>
     </div>
   </div>;
 }

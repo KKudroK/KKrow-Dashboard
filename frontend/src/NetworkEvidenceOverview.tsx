@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
 import { Facts, PanelHead } from './ui';
-import { LoadingRows, LoadingValue } from './Skeleton';
+import { LoadingValue, SkeletonLine } from './Skeleton';
 
 export const evidenceSections = [
   ['sockets', 'Sockets', 'Socket Records', Database],
@@ -17,12 +17,14 @@ export type Bar = readonly [label: string, value: number, display?: ReactNode];
 
 const tones = ['blue', 'purple', 'amber'];
 
-export function MiniBars({ items, max = Math.max(1, ...items.map(([, value]) => value)) }: { items: readonly Bar[]; max?: number }) {
+export function MiniBars({ items, max = Math.max(1, ...items.map(([, value]) => value)), loading = false }: {
+  items: readonly Bar[]; max?: number; loading?: boolean;
+}) {
   const style: CSSProperties & { '--bars': number } = { '--bars': items.length };
   return <div className="network-mini-bars" style={style}>
     {items.map(([label, value, display], index) => <div key={label} className={tones[index % tones.length]}>
-      <div><span>{label}</span><b className="mono">{display ?? value}</b></div>
-      <div className="bar" aria-hidden="true"><i style={{ width: 100 * value / max + '%' }}/></div>
+      <div><span>{label}</span><b className="mono">{loading ? <SkeletonLine/> : display ?? value}</b></div>
+      <div className="bar" aria-hidden="true">{loading ? <SkeletonLine/> : <i style={{ width: 100 * value / max + '%' }}/>}</div>
     </div>)}
   </div>;
 }
@@ -32,11 +34,11 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
   tcpLoading?: boolean; hasTcpPreview?: boolean;
   sectionLink: (section: EvidenceSection) => string; indicatorsLink: string;
 }) {
-  const states: Bar[] = tcpStates ? [
-    ['ESTABLISHED', tcpStates.ESTABLISHED ?? 0],
-    ['LISTEN', tcpStates.LISTEN ?? 0],
-    ...Object.entries(tcpStates).filter(([state]) => state !== 'ESTABLISHED' && state !== 'LISTEN')
-  ] : [];
+  const states: Bar[] = [
+    ['ESTABLISHED', tcpStates?.ESTABLISHED ?? 0],
+    ['LISTEN', tcpStates?.LISTEN ?? 0],
+    ...Object.entries(tcpStates ?? {}).filter(([state]) => state !== 'ESTABLISHED' && state !== 'LISTEN')
+  ];
   return <div className="network-evidence-grid network-evidence-home">
     <section className="panel">
       <PanelHead title="Evidence Explorer" sub={source}/>
@@ -54,8 +56,8 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
           {(!tcpLoading || hasTcpPreview) && ' sockets'}
         </p>
         <div className="network-state-bars">
-          {tcpLoading ? <LoadingRows label="Loading TCP states" hasRecords={hasTcpPreview ?? false} count={3}/> :
-            tcpStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)}/> :
+          {tcpLoading || tcpStates ? (!tcpLoading || hasTcpPreview) &&
+            <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)} loading={tcpLoading}/> :
             <p className="muted">No TCP state counts are available.</p>}
         </div>
         <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>

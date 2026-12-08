@@ -1,6 +1,6 @@
 import { Network } from 'lucide-react';
 import { Facts, Pending } from './ui';
-import { SkeletonFacts } from './Skeleton';
+import { LoadingValue, SkeletonFacts, SkeletonLine } from './Skeleton';
 import { metricHelp } from './NetworkEvidenceHelp';
 import { field, rowKey, shown, tables, type Row } from './networkEvidenceV13';
 import './NetworkNeighbors.css';
@@ -10,21 +10,33 @@ function NeighborState({ value }: { value: unknown }) {
   return <span className="neighbor-state" data-state={state}><i aria-hidden="true"/>{state}</span>;
 }
 
-export function NeighborSummary({ rows }: { rows: readonly Row[] }) {
+export function NeighborSummary({ rows, loading = false, hasPreview = false }: {
+  rows: readonly Row[]; loading?: boolean; hasPreview?: boolean;
+}) {
   const counts = new Map([['REACHABLE', 0], ['STALE', 0], ['PERMANENT', 0]]);
   for (const row of rows) {
     const state = shown(row.state);
     counts.set(state, (counts.get(state) || 0) + 1);
   }
   const states = Array.from(counts);
-  return <section className="panel neighbor-summary" aria-label="Neighbor state distribution">
-    <div className="neighbor-total"><span>ARP / NDP neighbors{metricHelp('ARP / NDP neighbors')}</span><strong>{rows.length}</strong></div>
+  return <section className="panel neighbor-summary" aria-label="Neighbor state distribution" aria-busy={loading}>
+    <div className="neighbor-total"><span>ARP / NDP neighbors{metricHelp('ARP / NDP neighbors')}</span>
+      <strong>{loading ? <LoadingValue hasPreview={hasPreview}/> : rows.length}</strong></div>
     <div className="neighbor-distribution">
-      <div className="neighbor-track" aria-hidden="true">{states.map(([state, count]) => count > 0 &&
+      <div className="neighbor-track" aria-hidden="true">{loading ? hasPreview && <SkeletonLine/> : states.map(([state, count]) => count > 0 &&
         <i key={state} data-state={state} style={{flexGrow:count}}/>)}</div>
-      <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/><b>{count}</b>{metricHelp(state)}</li>)}</ul>
+      <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/>
+        <b>{loading ? <LoadingValue hasPreview={hasPreview}/> : count}</b>{metricHelp(state)}</li>)}</ul>
     </div>
   </section>;
+}
+
+export function NeighborRowsSkeleton({ count }: { count: number }) {
+  return <tbody aria-hidden="true">{Array.from({ length: count }, (_, index) => <tr key={index} className="neighbor-skeleton-row">
+    <td><SkeletonLine size="medium"/><small><SkeletonLine size="short"/></small></td>
+    <td><SkeletonLine size="wide"/><small><SkeletonLine size="short"/></small></td>
+    <td><SkeletonLine size="wide"/></td>
+  </tr>)}</tbody>;
 }
 
 export function NeighborRows({ rows, selected, link }: {

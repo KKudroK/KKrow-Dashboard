@@ -353,7 +353,7 @@ export default function V13Dashboard() {
           </>}
           <form onSubmit={event => { event.preventDefault(); setSearch(draft.trim()); setPageNumber(1); }}>
             <input aria-label={english ? 'Search' : '검색'} value={draft} onChange={event => setDraft(event.target.value)} placeholder={section.searchHint}/>
-            <button className="btn primary" type="submit">{english ? 'Search' : '검색'}</button>
+            <button className={'btn primary' + (networkRecords ? ' detail-action' : '')} type="submit">{english ? 'Search' : '검색'}</button>
             {search && <button className="btn" type="button" onClick={() => {
               const reset = podRecords ? '' : initialSearch;
               setDraft(reset); setSearch(reset); setPageNumber(1);

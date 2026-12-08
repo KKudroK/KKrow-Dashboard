@@ -16,6 +16,9 @@
 .neighbor-distribution ul { display: flex; flex-wrap: wrap; gap: 7px 22px; padding: 0; margin: 10px 0 0; list-style: none; }
 .neighbor-distribution li { display: inline-flex; align-items: center; gap: 7px; }
 .neighbor-distribution b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.neighbor-total strong:has(.skeleton-line) { min-width: 3ch; }
+.neighbor-distribution b > .skeleton-line { width: 2ch; }
+.neighbor-track > .skeleton-line { height: 100%; }
 .neighbor-state { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-size: 11px; font-weight: 550; }
 .neighbor-state i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--state-color, var(--muted)); }
 :is(.neighbor-summary, .neighbor-grid) [data-state="REACHABLE"] { --state-color: var(--accent-success); }
@@ -35,6 +38,7 @@
   white-space: normal;
 }
 .neighbor-grid .network-record-table td small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.25; color: var(--muted); }
+.neighbor-grid .neighbor-skeleton-row td > .skeleton-line { vertical-align: baseline; }
 .neighbor-address, .neighbor-detail .facts dd {
   font-family: ui-monospace, Consolas, monospace;
   font-variant-numeric: tabular-nums;
@@ -48,15 +52,10 @@
 .neighbor-detail .facts { margin: 6px 0 14px; }
 .neighbor-detail .facts div { min-height: 32px; padding-block: 6px; grid-template-columns: minmax(94px, 40%) minmax(0, 1fr); }
 .neighbor-detail .facts dd { font-size: 12px; }
-.network-screen .neighbor-back { display: none; }
-
 @media (max-width: 736px) {
   .network-body .neighbor-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px; }
   .neighbor-total { display: flex; align-items: baseline; gap: 10px; padding: 0; border: 0; }
   .neighbor-total strong { font-size: 23px; }
   .neighbor-distribution ul { gap: 5px 12px; }
-  .network-body .neighbor-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .neighbor-grid:not(.neighbor-selected) > .panel:last-child, .neighbor-grid.neighbor-selected > .panel:first-child { display: none; }
-  .network-screen .neighbor-back { display: inline-flex; }
   .neighbor-grid .network-record-table :is(td, th) { padding-inline: 6px; }
 }

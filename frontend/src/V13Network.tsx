@@ -6,7 +6,7 @@ import { LoadingValue, SkeletonLine, SkeletonTableRows } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
-import { apiUrl, canonicalIp, endpoint, evidenceLink, networkReadPlan, indexConnections, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, networkFilters, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketConnections, socketScope, tables, translatedDestination, type ConnectionIndex, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
+import { apiUrl, canonicalIp, endpoint, evidenceLink, evidenceTab, networkReadPlan, indexConnections, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, networkFilters, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketConnections, socketScope, tables, translatedDestination, type ConnectionIndex, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 import './Network.css';
 
@@ -50,9 +50,9 @@ function SocketBar({ counts, max }: { counts: Record<string, number>; max: numbe
   </span>;
 }
 
-function Distribution({ title, column, buckets, page, onPage, to, podView, activePod, resetPod, loading }: {
+function Distribution({ title, column, buckets, page, onPage, to, podView, activePod, resetPod, loading, hasPreview }: {
   title: string; column: string; buckets: Bucket[]; page?: number; onPage?: (n: number) => void; to: (b: Bucket) => string;
-  podView?: boolean; activePod?: string; resetPod?: string; loading: boolean;
+  podView?: boolean; activePod?: string; resetPod?: string; loading: boolean; hasPreview: boolean;
 }) {
   const size = 5;
   const columns = podView ? 'network-pod-columns' : 'network-peer-columns';
@@ -62,9 +62,11 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
     end={resetPod && <a className="btn" href={resetPod}>All pods</a>}/>
     <div className={`network-list-heading ${columns}`}><span>{column}</span><span>{podView && 'Network scope'}</span><span>{podView ? 'Sockets' : 'Socket count'}</span></div>
     <div className={podView ? 'live-network-pods' : 'live-network-peers'} role="region" aria-label={title} aria-busy={loading} tabIndex={buckets.length ? 0 : undefined}>
-    {loading ? Array.from({length: podView ? 6 : size}, (_, i) =>
-      <div key={i} className={'network-overview-row skeleton-screen ' + columns} aria-hidden="true">
-        <SkeletonLine size="wide"/><SkeletonLine/><span className="network-count"><SkeletonLine size="short"/></span>
+    {loading ? hasPreview && Array.from({length: podView ? 6 : size}, (_, i) =>
+      <div key={i} className={'network-overview-row network-overview-placeholder ' + columns} aria-hidden="true">
+        <span><SkeletonLine size="wide"/>{podView && <small><SkeletonLine size="medium"/></small>}</span>
+        <span className="bar network-bar"><SkeletonLine/></span>
+        <span className="network-count"><SkeletonLine size="short"/><ChevronRight size={15}/></span>
       </div>) : visible.map(b => <a key={JSON.stringify([b.node, b.pod, b.ip, b.port])}
       className={'network-overview-row ' + columns} href={to(b)} aria-current={podView && b.pod === activePod ? 'true' : undefined}>
       {b.ip ? <span className="network-address"><i className={'dot ' + scopeOptions.find(([id]) => b.scopes[id])?.[2]} aria-hidden="true"/>{b.label}</span>
@@ -135,7 +137,9 @@ function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: 
   const filters = networkFilters(params);
   const scope = { ...filters, workload_pod: params.workload_pod };
   const { peer: peerView, nodeOnly: nodeEvidenceInScope } = plan;
-  const { result, firstPage } = useCollectionRead<Socket>(plan.scopedSockets ? apiUrl('sockets', filters) : undefined);
+  const queueOnly = plan.evidence && evidenceTab(params) === 'queues';
+  const { result, firstPage } = useCollectionRead<Socket>(plan.scopedSockets
+    ? apiUrl('sockets', { ...filters, protocol: queueOnly ? 'tcp' : undefined }) : undefined);
   const processResult = useNetworkRead<{ total: number; items: { comm: string | null; pod_uid: string | null }[] }>(
     scope.pid ? apiUrl('processes', {node: scope.node, pid: scope.pid, limit: 1}) : undefined
   );
@@ -150,7 +154,7 @@ function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: 
   const scopeLabel = scope.pid ? [nodeLabel, processName, 'PID ' + scope.pid].filter(Boolean).join(' / ') :
     scope.pod ? [nodeLabel, findPodName(scope.pod) || scope.pod, 'All processes'].join(' / ') : undefined;
   const refs = useCollection<Row>(plan.references ? apiUrl('socket-references', filters) : undefined);
-  const readNodeSockets = plan.nodeSockets && !(nodeEvidenceInScope && plan.scopedSockets);
+  const readNodeSockets = plan.nodeSockets && (queueOnly || !nodeEvidenceInScope || !plan.scopedSockets);
   const nodeSockets = useCollection<Row>(readNodeSockets ? apiUrl('sockets', {node:scope.node}) : undefined);
   const capturedSockets = readNodeSockets ? nodeSockets : result;
   const unmatched = useMemo(() => refs?.items?.length ? missingSocketReferences(refs.items, capturedSockets?.items || []) : [], [refs, capturedSockets]);
@@ -221,6 +225,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
   ] as const;
   const loading = !query;
   const showSkeleton = loading && hasRecordedSockets && !unknown && !selectedScope && !scope.node && !scope.pod && !scope.pid;
+  const loadingValue = <LoadingValue hasPreview={showSkeleton}/>;
   return <div className="network-screen live-screen">
     <Title sub={scopeLabel} end={unknown ? <a className="btn" href={href('network',scope)}>Back to network scope</a> : <div className="network-actions">
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
@@ -230,26 +235,26 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
     <div className="network-body">
       {loading && <Pending label="Loading Network"/>}
       {query?.error ? <div role="alert"><p className="v13-error">{query.error}</p><button className="btn" onClick={query.retry}>Retry</button></div> :
-      (summary || showSkeleton) && <>
+      (summary || (loading && !unknown)) && <>
       {!unknown && <section className="panel network-scope" aria-busy={loading}><div className="network-scope-heading"><h2>Network scope</h2>
         <FilterMenu language="en" name="Node" allLabel="All nodes" options={nodes.map(n => ({id:n.node_id,name:n.node_name || n.node_id}))} selected={scope.node} onChange={node => go('network',{node})}/>
-        <span className="network-scope-total">{emptySocketsLabel || <><b>{summary ? summary.total : <SkeletonLine/>}</b> recorded sockets</>}</span></div>
-        <p className="network-scope-basis"><b>{summary ? classified : <SkeletonLine size="wide"/>}</b> records used to classify network scope
-          {' '}({summary ? summary.with_peer : <SkeletonLine size="wide"/>} with a peer IP, {summary ? incomplete : <SkeletonLine/>} without a peer IP,
-          {' '}{summary ? unresolved : <SkeletonLine/>} unresolved socket references)</p>
+        <span className="network-scope-total">{emptySocketsLabel || <><b>{summary ? summary.total : loadingValue}</b> recorded sockets</>}</span></div>
+        <p className="network-scope-basis"><b>{summary ? classified : loadingValue}</b> records used to classify network scope
+          {' '}({summary ? summary.with_peer : loadingValue} with a peer IP, {summary ? incomplete : loadingValue} without a peer IP,
+          {' '}{summary ? unresolved : loadingValue} unresolved socket references)</p>
         <div className="bar network-bar">{summary ? scopeOptions.map(([id,,color]) =>
-          <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : <SkeletonLine/>}</div>
+          <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : showSkeleton && <SkeletonLine/>}</div>
         <div className="network-scopes">
           {scopeOptions.map(([id,label,color]) => id === 'external_candidate' ? <div key={id} className={'network-scope-multi '+color}>
             <span><i className="dot" aria-hidden="true"/>{label}</span>
             <small className="network-scope-stats network-scope-unknown-stats">
               {scopeCounts[id] ? <a className="network-scope-primary" href={evidenceLink('sockets',scope,{kind:'external',scope:id})}
                 aria-label={`${label} sockets ${scopeCounts[id]}`}>Sockets <strong>{scopeCounts[id]}</strong></a>
-                : <span>Sockets <strong>{loading ? <SkeletonLine size="wide"/> : 0}</strong></span>}
+                : <span>Sockets <strong>{loading ? loadingValue : 0}</strong></span>}
               {externalCount ? <a className={scopeCounts[id] ? 'network-scope-secondary' : 'network-scope-primary'}
                 href={evidenceLink('sockets',scope,{kind:'conntrack',scope:id})} aria-label={`${label} conntrack ${externalCount}`}>
                 conntrack <strong>{externalCount}</strong></a>
-                : <span>conntrack <strong>{loading ? <SkeletonLine size="wide"/> : externalCount ?? '—'}</strong></span>}
+                : <span>conntrack <strong>{loading ? loadingValue : externalCount ?? '—'}</strong></span>}
             </small></div> : id === 'unknown' ?
             <div key={id} className={'network-scope-unknown ' + color}>
               <span className="network-scope-label">
@@ -259,11 +264,11 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
                 <HelpTip lang="ko" text={unknownScopeHelp}/>
               </span>
               <small className="network-scope-stats">
-                <span>Sockets <strong>{loading ? <SkeletonLine/> : incomplete}</strong></span>
-                <span>FD references <strong>{loading ? <SkeletonLine/> : unresolved}</strong></span>
+                <span>Sockets <strong>{loading ? loadingValue : incomplete}</strong></span>
+                <span>FD references <strong>{loading ? loadingValue : unresolved}</strong></span>
               </small>
             </div> : loading ? <div key={id} className={'network-scope-multi '+color}>
-              <span><i className="dot" aria-hidden="true"/>{label}</span><small><SkeletonLine size="medium"/></small>
+              <span><i className="dot" aria-hidden="true"/>{label}</span><small>{loadingValue}</small>
             </div> :
             <a key={id} className={color} aria-current={selectedScope === id ? 'true' : undefined}
               href={href('network', {...scope, scope: selectedScope === id ? null : id})}>
@@ -273,12 +278,12 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
         </div>
         <section className="network-socket-groups" aria-label="Other socket types">
           <div className="network-socket-group-heading">
-            <h3>Other socket types <span className="network-socket-group-total">{summary ? Object.values(summary.groups).reduce((sum,n)=>sum+n,0) : <SkeletonLine/>}</span></h3>
+            <h3>Other socket types <span className="network-socket-group-total">{summary ? Object.values(summary.groups).reduce((sum,n)=>sum+n,0) : loadingValue}</span></h3>
             <HelpTip lang="ko" text={otherSocketTypesHelp} align="left"/>
           </div>
           <div className="network-socket-group-list">{separateSocketGroups.map(([id,label]) => summary ? <a key={id}
             href={evidenceLink('sockets',scope,{kind:'all-sockets',socket_group:id})}><span>{label}</span><strong>{summary.groups[id] || 0}</strong><ChevronRight size={14}/></a> :
-            <div className="network-socket-group-placeholder" key={id}><span>{label}</span><SkeletonLine/><ChevronRight size={14} aria-hidden="true"/></div>)}</div>
+            <div className="network-socket-group-placeholder" key={id}><span>{label}</span>{loadingValue}<ChevronRight size={14} aria-hidden="true"/></div>)}</div>
         </section>
       </section>}
       {unknown && <section className="panel network-unknown-page"><PanelHead title="Unknown evidence" sub={<span lang="ko">저장된 기록에서 통신 상대나 소켓 본체를 복원하지 못한 경우</span>}/>
@@ -287,10 +292,10 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
           {count ? <a className="btn" href={evidenceLink('sockets',scope,{kind,scope:'unknown'})}>View records</a> : <span className="network-unknown-none">No matching records</span>}</div>)}
         </div></section>}
       {!unknown && <div className="network-evidence-grid network-overview-grid live-network-overview">
-        <Distribution title="Network scope by pod" column="Pod / namespace" buckets={podBuckets} loading={loading} podView activePod={scope.pod}
+        <Distribution title="Network scope by pod" column="Pod / namespace" buckets={podBuckets} loading={loading} hasPreview={showSkeleton} podView activePod={scope.pod}
           resetPod={scope.pod && href('network', { ...scope, pod: undefined, scope: selectedScope })}
           to={b => href('network', { ...scope, scope:selectedScope, node: b.node, pod: b.pod })}/>
-        <Distribution title="Top peers" column="Peer IP:port" buckets={peerBuckets} loading={loading}
+        <Distribution title="Top peers" column="Peer IP:port" buckets={peerBuckets} loading={loading} hasPreview={showSkeleton}
           page={Number(params.peerPage)} onPage={peerPage => go('network', { ...params, peerPage })}
           to={b => evidenceLink('sockets', { ...scope, scope:selectedScope, peerIp: b.ip, peerPort: b.port }, {kind:'all-sockets'})}/>
       </div>}</>}
