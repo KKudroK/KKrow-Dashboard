@@ -27,7 +27,7 @@ use std::{
     },
     time::{Duration, UNIX_EPOCH},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tower_http::services::ServeDir;
 
 const MAX_CACHE_ENTRIES: usize = 4096;
@@ -272,6 +272,14 @@ pub(crate) fn response_body(value: &Value, limit_mib: usize) -> Result<Vec<u8>, 
     Ok(body)
 }
 
+async fn acquire_read_permit(app: &App) -> Result<OwnedSemaphorePermit, ApiError> {
+    let permit = tokio::time::timeout(Duration::from_secs(10), app.reads.clone().acquire_owned())
+        .await
+        .map_err(|_| ApiError::Busy)?
+        .map_err(|_| anyhow::anyhow!("Dashboard is shutting down"))?;
+    Ok(permit)
+}
+
 async fn run(
     app: App,
     route: &'static str,
@@ -291,11 +299,7 @@ async fn run(
         if let Some(hit) = app.cache.get(&cache_key) {
             return Ok::<_, ApiError>(hit);
         }
-        let permit =
-            tokio::time::timeout(Duration::from_secs(10), app.reads.clone().acquire_owned())
-                .await
-                .map_err(|_| ApiError::Busy)?
-                .map_err(|_| anyhow::anyhow!("Dashboard is shutting down"))?;
+        let permit = acquire_read_permit(&app).await?;
         let config = app.config.clone();
         let shared = app.shared.clone();
         let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
@@ -474,11 +478,7 @@ async fn v13_read(app: App, collection: String, id: Option<String>, query: v13::
         {
             return Err(ApiError::Invalid);
         }
-        let permit = app
-            .reads
-            .clone()
-            .try_acquire_owned()
-            .map_err(|error| ApiError::Storage(error.into()))?;
+        let permit = acquire_read_permit(&app).await?;
         let config = app.config.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;

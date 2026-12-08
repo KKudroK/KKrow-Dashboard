@@ -181,10 +181,15 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
                   to: link({ pod: pod?.id, container: item.id, process_id: null })
                 };
               })}
-              processes={processes.map(item => ({
-                id: item.id, title: item.comm, sub: processRuntime(item),
-                selected: item.id === selectedProcess?.id, to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
-              }))}/>;
+              processes={processes.map(item => {
+                const exited = item.lifecycle === 'exited_slab';
+                const runtime = processRuntime(item);
+                return {
+                  id: item.id, title: item.comm, sub: exited ? [runtime, 'Exited'].filter(Boolean).join(' / ') : runtime,
+                  exited, selected: item.id === selectedProcess?.id,
+                  to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
+                };
+              }).sort((a, b) => Number(a.exited) - Number(b.exited))}/>;
         }}</QueryState>
       </section>
       <section className="panel inspector" aria-busy={loading}>

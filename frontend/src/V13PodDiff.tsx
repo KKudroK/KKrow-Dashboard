@@ -79,7 +79,8 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
   const selectedPod = scope.workload_pod || scope.pod;
   const workloadPodKey = scope.workload_pod && scope.node && JSON.stringify([scope.node, scope.workload_pod]);
   const missingPod = scope.pid && !selectedPod;
-  const { result, firstPage } = useCollectionRead<Row>(resolvingScope || missingPod ? undefined : apiUrl('pod-diff', {node:scope.node, pod:selectedPod}));
+  const { result, firstPage, retry } = useCollectionRead<Row>(resolvingScope || missingPod ? undefined :
+    apiUrl('pod-diff', { node: scope.node, pod: selectedPod, kind: 'network' }));
   const groups = useMemo(() => {
     const grouped = new Map<string, Map<string, Pair>>();
     for (const row of result?.items || []) {
@@ -91,7 +92,8 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
     }
     return grouped;
   },[result, workloadPodKey]);
-  if (!resolvingScope && missingPod) return <section className="panel"><PanelHead title="Pod Diff"/><Empty>The owning pod could not be determined for this process.</Empty></section>;
+  const noPod = <section className="panel"><PanelHead title="Pod Diff"/><Empty>No Pod</Empty></section>;
+  if (!resolvingScope && missingPod) return noPod;
   if (!result) {
     const preview = firstPage?.find(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey || podKey(row,'candidate') === workloadPodKey) &&
       (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
@@ -116,22 +118,24 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
         <PanelHead title="Difference Detail"/>
         {preview && <div className="network-detail"><Pending label="Loading comparison details"/>
           <h3>{field(preview,'baseline')} / {field(preview,'candidate')}</h3>
-          {preview.diff_category === 'network' && <SkeletonLine size="wide"/>}
+          <SkeletonLine size="wide"/>
         </div>}
       </section>
       </div>
     </>;
   }
-  if (result.error) return <p className="v13-error" role="alert">{result.error}</p>;
+  if (result.error) return <section className="panel">
+    <PanelHead title="Pod Diff" sub={podName || selectedPod} end={<button className="btn" type="button" onClick={retry}>Try again</button>}/>
+    <p className="v13-error" role="alert">Could not load Pod Diff results.</p>
+  </section>;
   const choices = [...groups.values()].map(group => [...group.values()][0].row);
   const base = params.baseline_pod_uid ? choices.find(r => r.baseline_pod_uid === params.baseline_pod_uid && (!params.baseline_node || r.baseline_node_id === params.baseline_node)) : choices[0];
-  if (!base) return <section className="panel"><PanelHead title="Pod Diff" sub={podName || selectedPod}/><Empty>
-    {groups.size ? 'The selected comparison pair was not found.' : selectedPod ? 'No comparison includes this pod.' : 'No comparison pairs were recorded in this scope.'}
-  </Empty></section>;
+  if (!base) return noPod;
   const pairs = [...groups.get(podKey(base,'baseline'))!.values()];
   const pair = params.target_pod_uid ? pairs.find(p => p.row.candidate_pod_uid === params.target_pod_uid && (!params.target_node || p.row.candidate_node_id === params.target_node)) : pairs[0];
+  if (!pair) return noPod;
   const link = (row: Row, evidenceId?: string) => evidenceLink('diff',scope,{ baseline_node:String(row.baseline_node_id),baseline_pod_uid:String(row.baseline_pod_uid),target_node:String(row.candidate_node_id),target_pod_uid:String(row.candidate_pod_uid),diff_evidence:evidenceId });
-  const observations = (p: Pair | undefined, side: string) => (p?.records || []).filter(r => r.diff_category === 'network' && detail(r).side === side);
+  const observations = (p: Pair, side: string) => p.records.filter(r => detail(r).side === side);
   const baseline = observations(pair, 'baseline_only'), target = observations(pair, 'candidate_only');
   const evidenceRow = params.diff_evidence ? [...baseline, ...target].find(row => String(row.diff_id) === params.diff_evidence) : undefined;
   const activeEvidence = evidenceRow && internalConnection(evidenceRow);
@@ -152,7 +156,7 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
     { label: 'Comparison only', records: target, help: '두 Pod를 비교했을 때 해당 행의 비교 Pod에서만 관측된 네트워크 기록 수입니다.' },
   ];
   return <>
-    <Metrics items={[[ 'Baseline pod',field(base,'baseline'),'network-pod-diff-name' ],['Comparison pod',pair ? field(pair.row,'candidate') : '—','network-pod-diff-name'],
+    <Metrics items={[[ 'Baseline pod',field(base,'baseline'),'network-pod-diff-name' ],['Comparison pod',field(pair.row,'candidate'),'network-pod-diff-name'],
       ...observationGroups.map(({label, records}) => [label, records.length] as const)]}/>
     <div className="network-evidence-grid network-pod-diff-grid"><section className="panel network-pod-diff-list">
       <PanelHead title="Pod Diff" sub={caseId + ' / ' + (podName || selectedPod || shown(base.workload_stem))} end={choices.length > 1 && <FilterMenu language="en" name="Comparison group"
@@ -170,10 +174,9 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
             <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody></table></div>
       </div></section>
       <section className="panel network-pod-diff-result">
-        {pair && activeEvidence?.ids.length && activeEvidence.node && activeEvidence.pod ?
+        {activeEvidence?.ids.length && activeEvidence.node && activeEvidence.pod ?
           <InternalConnectionDetail key={caseId + ':' + params.diff_evidence} connection={activeEvidence} back={link(pair.row)}/> : <>
         <PanelHead title="Difference Detail"/>
-        {pair ? <>
           <div className="network-detail" tabIndex={0}>
             <h3>{field(base,'baseline')} / {field(pair.row,'candidate')}</h3>
             <div className="network-pod-diff-observations">
@@ -204,7 +207,6 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
           {singleEvidence && <footer className="network-pod-diff-evidence-footer">
             <a className="btn network-pod-diff-record-link" href={singleEvidence}>Evidence</a>
           </footer>}
-        </> : <Empty>The selected comparison pair was not found.</Empty>}
         </>}
       </section></div>
   </>;

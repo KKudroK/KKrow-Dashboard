@@ -280,12 +280,18 @@ pub fn read(
         ("buffers", None) => {
             to_value(reader.data_buffers(&filter, query.kind.as_deref(), None, None, None)?)?
         }
-        ("pod-diff", None) => to_value(reader.replica_differences(
-            &filter,
-            query.name.as_deref(),
-            query.kind.as_deref(),
-            None,
-        )?)?,
+        ("pod-diff", None) => {
+            let has_comparisons: bool = reader.connection().query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_differences')",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_comparisons {
+                to_value(reader.replica_differences(&filter, query.name.as_deref(), query.kind.as_deref(), None)?)?
+            } else {
+                to_value(Page::<Value>::new(Vec::new(), 0, query.offset, query.limit.unwrap_or(50)))?
+            }
+        }
         ("peer-relations", None) => {
             if query.pod_endpoint_scope {
                 if query.pod.is_none() {
@@ -350,6 +356,31 @@ pub fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pod_diff_without_recorded_comparisons_returns_an_empty_page() {
+        use clap::Parser;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("dashboard-pod-diff-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = rusqlite::Connection::open(dir.join("analysis.db")).unwrap();
+        db.execute_batch("PRAGMA user_version = 13;
+            CREATE TABLE analysis_runs (run_id TEXT, started_at TEXT, view_state TEXT);
+            INSERT INTO analysis_runs VALUES ('test', '2026-01-01', 'complete');")
+            .unwrap();
+        drop(db);
+        let config = Config::parse_from(["dashboard", "--case-dir", dir.to_str().unwrap()]);
+        let query = Query { limit: Some(3), offset: 2, ..Query::default() };
+        let response = read(&config, "pod-diff", &query, None);
+        std::fs::remove_file(dir.join("analysis.db")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+
+        assert_eq!(response.unwrap()["data"], json!({
+            "items": [], "total": 0, "limit": 3, "offset": 2, "has_more": false
+        }));
+    }
 
     #[test]
     fn network_search_matches_one_endpoint_before_pagination() {

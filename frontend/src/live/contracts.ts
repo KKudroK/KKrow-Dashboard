@@ -456,6 +456,7 @@ export interface Process {
   pid: number;
   host_pid: number;
   comm: string;
+  lifecycle: string;
   parent_process?: { comm: string; pid: number } | null;
   pod_uid: string | null;
   pod_name: string | null;
