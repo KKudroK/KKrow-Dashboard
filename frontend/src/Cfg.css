@@ -149,6 +149,8 @@ main:has(> .cfg-graph-screen),
 }
 .workspace:has(> main > .cfg-graph-screen) > .topbar,
 .cfg-graph-screen > .page-title { flex: none; }
+.cfg-graph-screen > .page-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.cfg-graph-screen > .page-title p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; overflow: hidden; }
 .cfg-graph-screen .cfg-layout { min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .cfg-graph-screen .cfg-layout > .panel { min-height: 0; }
@@ -189,6 +191,7 @@ main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; over
 .cfg-graph-skeleton .cfg-block code .skeleton-line { height: 9px; margin-block: 3px 7px; }
 .recovered-source .cfg-source-skeleton li { align-items: center; pointer-events: none; }
 .cfg-source-skeleton .skeleton-line { max-width: 36rem; margin-right: 16px; }
+.cfg-snippet-skeleton .skeleton-line { height: .65em; margin-block: .4em; }
 .live-cfg-graph .cfg-edges > .cfg-edge-incomplete { stroke-dasharray: 4 3; }
 .live-cfg-graph .cfg-branch-label {
   transform: translateX(-50%);

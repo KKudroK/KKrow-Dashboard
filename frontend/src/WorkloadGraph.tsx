@@ -4,11 +4,12 @@ import { SkeletonLine } from './Skeleton';
 import './Workload.css';
 import './WorkloadGraph.css';
 
-function Column({ name, color, icon, items, toList, count = items.length, onSelect, activeStep }: {
+function Column({ name, color, icon, items, toList, count = items.length, onSelect, activeStep, pending = false }: {
   name: string; color: string; icon: React.ReactNode;
   items: WorkloadCard[]; count?: number; toList?: string;
   onSelect?: React.MouseEventHandler<HTMLAnchorElement>;
   activeStep: boolean;
+  pending?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const selectedId = items.find(item => item.selected)?.id;
@@ -24,8 +25,17 @@ function Column({ name, color, icon, items, toList, count = items.length, onSele
   }, [selectedId, activeStep]);
   return <div className={'node-column ' + color}>
     <div className="column-label">{toList ? <a href={toList} title={`Open the ${name} list`}>{name}</a> : <span>{name}</span>}
-      <span>{count}</span></div>
-    <div ref={listRef} className="node-list" role="region" aria-label={name + ' list'} tabIndex={items.length ? 0 : undefined}>{items.map(item =>
+      <span>{count > 0 || !pending ? count : null}</span></div>
+    <div ref={listRef} className="node-list" role="region" aria-label={name + ' list'} tabIndex={items.length ? 0 : undefined}>
+      {pending ? Array.from({ length: Math.min(count, 5) }, (_, index) => (
+        <div className="node" key={index}>
+          {icon}
+          <span className="workload-card-label">
+            <b><SkeletonLine size={index % 2 ? 'medium' : 'wide'}/></b>
+            {name === stepMeta.pods.name && <small><SkeletonLine size="medium"/></small>}
+          </span>
+        </div>
+      )) : items.map(item =>
       <a key={item.id} className={'node' + (item.selected ? ' selected' : '') +
         (item.withoutRelations ? ' without-relations' : '') + (item.exited ? ' process-exited' : '')}
         data-workload-card={item.id}
@@ -73,12 +83,18 @@ export function PodDetails({ name, uid, node, nodeName, namespace, multipleNodes
 const steps = ['pods', 'containers', 'processes'] as const;
 type Step = typeof steps[number];
 const stepMeta = {
-  pods: { name: 'Pod', color: 'blue' },
-  containers: { name: 'Containers', color: 'amber' },
-  processes: { name: 'Processes', color: 'purple' },
-} satisfies Record<Step, { name: string; color: string }>;
+  pods: { name: 'Pod', color: 'blue', iconName: 'pod' },
+  containers: { name: 'Containers', color: 'amber', iconName: 'container' },
+  processes: { name: 'Processes', color: 'purple', iconName: 'process' },
+} satisfies Record<Step, { name: string; color: string; iconName: string }>;
 
-export function WorkloadGraphSkeleton({ counts, step }: { counts: Record<Step, number>; step: Step }) {
+function WorkloadIcon({ step }: { step: Step }) {
+  return <span className={'workload-node-icon workload-' + stepMeta[step].iconName + '-icon'} aria-hidden="true"/>;
+}
+
+export function WorkloadGraphSkeleton({ counts, step, pod, container }: {
+  counts: Record<Step, number>; step: Step; pod?: string; container?: string;
+}) {
   return <div className="graph-scroll">
     <Pending label="Loading workload relationships"/>
     <div aria-hidden="true" className="workload-steps">
@@ -87,13 +103,10 @@ export function WorkloadGraphSkeleton({ counts, step }: { counts: Record<Step, n
     </div>
     <div aria-hidden="true" className="graph live-workload-graph" data-step={step}>
       {steps.map(key => <div key={key} className={'workload-' + key}>
-        <div className={'node-column ' + stepMeta[key].color}>
-          <div className="column-label"><span>{stepMeta[key].name}</span></div>
-          <div className="node-list">
-            {Array.from({ length: Math.min(counts[key], 5) }, (_, index) =>
-              <div key={index} className="node"><SkeletonLine size={index % 2 ? 'medium' : 'wide'}/></div>)}
-          </div>
-        </div>
+        {pod && key === 'containers' && <p className="workload-step-context">{pod}</p>}
+        {pod && container && key === 'processes' && <p className="workload-step-context">{pod} / {container}</p>}
+        <Column {...stepMeta[key]} items={[]} count={counts[key]} icon={<WorkloadIcon step={key}/>}
+          activeStep={step === key} pending/>
       </div>)}
     </div>
   </div>;
@@ -211,19 +224,19 @@ export default function RelationshipGraph({ pods, podCount, containers, containe
       <div className="workload-pods">
         <Column toList={podList} {...stepMeta.pods} items={pods} count={podCount} activeStep={step === 'pods'}
           onSelect={event => advance(event, 'containers')}
-          icon={<span className="workload-node-icon workload-pod-icon" aria-hidden="true"/>}/>
+          icon={<WorkloadIcon step="pods"/>}/>
       </div>
       <div className="workload-containers">
         {pod && <p className="workload-step-context">{pod.title}</p>}
         <Column key={pod?.id} {...stepMeta.containers} activeStep={step === 'containers'} onSelect={event => advance(event, 'processes')}
-          icon={<span className="workload-node-icon workload-container-icon" aria-hidden="true"/>}
+          icon={<WorkloadIcon step="containers"/>}
           items={containers} count={containerCount}/>
         {!containers.length && <p className="live-workload-empty">No containers linked to this Pod.</p>}
       </div>
       <div className="workload-processes">
         {pod && container && <p className="workload-step-context">{pod.title} / {container.title}</p>}
         <Column key={container?.id} toList={processList} {...stepMeta.processes} items={processes} activeStep={step === 'processes'}
-          icon={<span className="workload-node-icon workload-process-icon" aria-hidden="true"/>}/>
+          icon={<WorkloadIcon step="processes"/>}/>
         {!processes.length && <p className="live-workload-empty">No linked processes.</p>}
       </div>
     </div>

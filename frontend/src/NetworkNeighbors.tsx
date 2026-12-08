@@ -1,13 +1,15 @@
 import { Network } from 'lucide-react';
 import { Facts, Pending } from './ui';
-import { LoadingValue, SkeletonFacts, SkeletonLine } from './Skeleton';
+import { SkeletonLine, SkeletonText } from './Skeleton';
 import { metricHelp } from './NetworkEvidenceHelp';
 import { field, rowKey, shown, tables, type Row } from './networkEvidenceV13';
 import './NetworkNeighbors.css';
 
-function NeighborState({ value }: { value: unknown }) {
+function NeighborState({ value, loading = false }: { value: unknown; loading?: boolean }) {
   const state = shown(value);
-  return <span className="neighbor-state" data-state={state}><i aria-hidden="true"/>{state}</span>;
+  return <span className="neighbor-state" data-state={loading ? undefined : state}>
+    <i aria-hidden="true"/>{loading ? <SkeletonText>{value == null ? 'REACHABLE' : state}</SkeletonText> : state}
+  </span>;
 }
 
 export function NeighborSummary({ rows, loading = false, hasPreview = false }: {
@@ -21,55 +23,52 @@ export function NeighborSummary({ rows, loading = false, hasPreview = false }: {
   const states = Array.from(counts);
   return <section className="panel neighbor-summary" aria-label="Neighbor state distribution" aria-busy={loading}>
     <div className="neighbor-total"><span>ARP / NDP neighbors{metricHelp('ARP / NDP neighbors')}</span>
-      <strong>{loading ? <LoadingValue hasPreview={hasPreview}/> : rows.length}</strong></div>
+      <strong>{loading ? <SkeletonLine/> : rows.length}</strong></div>
     <div className="neighbor-distribution">
       <div className="neighbor-track" aria-hidden="true">{loading ? hasPreview && <SkeletonLine/> : states.map(([state, count]) => count > 0 &&
         <i key={state} data-state={state} style={{flexGrow:count}}/>)}</div>
       <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/>
-        <b>{loading ? <LoadingValue hasPreview={hasPreview}/> : count}</b>{metricHelp(state)}</li>)}</ul>
+        <b>{loading ? <SkeletonLine/> : count}</b>{metricHelp(state)}</li>)}</ul>
     </div>
   </section>;
 }
 
-export function NeighborRowsSkeleton({ count }: { count: number }) {
-  return <tbody aria-hidden="true">{Array.from({ length: count }, (_, index) => <tr key={index} className="neighbor-skeleton-row">
-    <td><SkeletonLine size="medium"/><small><SkeletonLine size="short"/></small></td>
-    <td><SkeletonLine size="wide"/><small><SkeletonLine size="short"/></small></td>
-    <td><SkeletonLine size="wide"/></td>
-  </tr>)}</tbody>;
-}
-
-export function NeighborRows({ rows, selected, link }: {
-  rows: readonly Row[]; selected?: Row; link: (id: string) => string;
+export function NeighborRows({ rows, selected, link, loading = false }: {
+  rows: readonly (Row | undefined)[]; selected?: Row; link: (id: string) => string; loading?: boolean;
 }) {
-  const identities = rows.map(row => JSON.stringify([row.node_id, row.ip_addr, row.mac_addr, row.dev_name, row.state]));
+  const identities = rows.map(row => row && JSON.stringify([row.node_id, row.ip_addr, row.mac_addr, row.dev_name, row.state]));
   const counts = new Map<string, number>();
-  for (const identity of identities) counts.set(identity, (counts.get(identity) ?? 0) + 1);
+  for (const identity of identities) if (identity) counts.set(identity, (counts.get(identity) ?? 0) + 1);
   return rows.map((row, index) => {
-    const id = rowKey(row, tables.arp);
-    const repeated = (counts.get(identities[index]) ?? 0) > 1;
-    const address = shown(row.neigh_addr);
-    return <tr key={id} className={row === selected ? 'network-selected' : undefined}>
-      <td><a href={link(id)} aria-current={row === selected ? 'true' : undefined}
-        aria-label={repeated ? [row.ip_addr, row.node_id, 'kernel address', address].join(' ') : undefined}>
-        <span className="neighbor-address">{shown(row.ip_addr)}</span><small>{shown(row.node_id)}</small>
-      </a></td>
-      <td><span className="neighbor-address">{shown(row.mac_addr)}</span><small>{shown(row.dev_name)}</small></td>
-      <td><NeighborState value={row.state}/>
-        {repeated && <small className="neighbor-address" title={'Kernel address: ' + address}>{address}</small>}</td>
+    const id = row && rowKey(row, tables.arp);
+    const identity = identities[index];
+    const repeated = identity ? (counts.get(identity) ?? 0) > 1 : false;
+    const address = shown(row?.neigh_addr);
+    const display = (key: string, template: string) => loading ? <SkeletonText>{row ? shown(row[key]) : template}</SkeletonText> : shown(row?.[key]);
+    const ip = <><span className="neighbor-address">{display('ip_addr', '000.000.000.000')}</span>
+      <small>{display('node_id', 'capture node')}</small></>;
+    return <tr key={id ?? index} className={loading ? 'neighbor-skeleton-row' : row === selected ? 'network-selected' : undefined}>
+      <td>{id && !loading ? <a href={link(id)} aria-current={row === selected ? 'true' : undefined}
+        aria-label={repeated ? [row?.ip_addr, row?.node_id, 'kernel address', address].join(' ') : undefined}>{ip}</a> : ip}</td>
+      <td><span className="neighbor-address">{display('mac_addr', '00:00:00:00:00:00')}</span>
+        <small>{display('dev_name', 'interface')}</small></td>
+      <td><NeighborState value={row?.state} loading={loading}/>
+        {repeated && <small className="neighbor-address" title={'Kernel address: ' + address}>{display('neigh_addr', address)}</small>}</td>
     </tr>;
   });
 }
 
-export function NeighborDetails({ row, loading = false }: { row: Row; loading?: boolean }) {
+export function NeighborDetails({ row, loading = false }: { row?: Row; loading?: boolean }) {
+  if (!row && !loading) return null;
   return <div className="network-detail neighbor-detail" tabIndex={loading ? undefined : 0} aria-label="Selected neighbor">
     <header className="neighbor-identity">
       <Network size={20} aria-hidden="true"/>
-      <div><h3>{shown(row.ip_addr)}</h3><span>{shown(row.node_id)}</span></div>
-      <NeighborState value={row.state}/>
+      <div><h3>{row ? shown(row.ip_addr) : <SkeletonLine size="medium"/>}</h3>
+        <span>{row ? shown(row.node_id) : <SkeletonLine size="short"/>}</span></div>
+      <NeighborState value={row?.state} loading={loading}/>
     </header>
-    {loading ? <><Pending label="Loading neighbor details"/>
-      <SkeletonFacts labels={tables.arp.fields.map(([label]) => label)}/>
-    </> : <Facts items={tables.arp.fields.map(([label, key]) => [label, field(row, key)])}/>}
+    {loading && <Pending label="Loading neighbor details"/>}
+    <Facts items={tables.arp.fields.map(([label, key]) => [label, loading
+      ? (row ? <SkeletonText>{field(row, key)}</SkeletonText> : <SkeletonLine size="medium"/>) : row && field(row, key)])}/>
   </div>;
 }

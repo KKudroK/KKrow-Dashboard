@@ -1,14 +1,37 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useCollectionRead } from './useCollection';
-import { MiniBars } from './NetworkEvidenceOverview';
+import { MiniBars, type Bar } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
 import { Empty, Facts, Metrics, PanelHead, Pending } from './ui';
-import { SkeletonFacts, SkeletonLine, SkeletonTableRows } from './Skeleton';
+import { SkeletonFacts, SkeletonLine, SkeletonText, useSkeletonRowCount } from './Skeleton';
 import { apiUrl, endpoint, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 
 type Pair = { row: Row; records: Row[] };
+const observationSides = [
+  { side: 'baseline_only', label: 'Baseline only', help: '두 Pod를 비교했을 때 기준 Pod에서만 관측된 네트워크 기록 수입니다.' },
+  { side: 'candidate_only', label: 'Comparison only', help: '두 Pod를 비교했을 때 해당 행의 비교 Pod에서만 관측된 네트워크 기록 수입니다.' },
+] as const;
+
+function ComparisonRecords({ bars, loading = false, tableRef, children }: {
+  bars: readonly Bar[]; loading?: boolean; tableRef?: RefObject<HTMLDivElement | null>; children: ReactNode;
+}) {
+  return <div className="network-records">
+    <div className="network-pod-diff-bars"><MiniBars items={bars} loading={loading}/></div>
+    <div ref={tableRef} className="table-wrap" role="region" aria-label="Pod comparison list" tabIndex={loading ? undefined : 0}>
+      <table className="network-record-table network-pod-diff-table" aria-label="Network observations by pod">
+        <thead><tr><th scope="col">Pod to compare</th>
+          {observationSides.map(({label, help}) => <th key={label} scope="col">
+            {label} {!loading && <HelpTip lang="ko" text={help}/>}
+          </th>)}
+        </tr></thead>
+        {children}
+      </table>
+    </div>
+  </div>;
+}
+
 const podKey = (r: Row, side: string) => JSON.stringify([r[side + '_node_id'], r[side + '_pod_uid']]);
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
@@ -92,33 +115,51 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
     }
     return grouped;
   },[result, workloadPodKey]);
+  const preview = !result ? firstPage?.find(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey || podKey(row,'candidate') === workloadPodKey) &&
+    (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
+    (!params.baseline_node || row.baseline_node_id === params.baseline_node) &&
+    (!params.target_pod_uid || row.candidate_pod_uid === params.target_pod_uid) &&
+    (!params.target_node || row.candidate_node_id === params.target_node)) : undefined;
+  const tableRef = useRef<HTMLDivElement>(null);
+  const viewportRows = useSkeletonRowCount(tableRef, !!preview, firstPage?.length ?? 0);
   const noPod = <section className="panel"><PanelHead title="Pod Diff"/><Empty>No Pod</Empty></section>;
   if (!resolvingScope && missingPod) return noPod;
   if (!result) {
-    const preview = firstPage?.find(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey || podKey(row,'candidate') === workloadPodKey) &&
-      (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
-      (!params.baseline_node || row.baseline_node_id === params.baseline_node) &&
-      (!params.target_pod_uid || row.candidate_pod_uid === params.target_pod_uid) &&
-      (!params.target_node || row.candidate_node_id === params.target_node));
+    const previewPairs = preview ? (firstPage ?? []).filter(row => podKey(row, 'baseline') === podKey(preview, 'baseline') &&
+      (!workloadPodKey || podKey(row,'baseline') === workloadPodKey || podKey(row,'candidate') === workloadPodKey)) : [];
+    const previewCandidates = [...new Map(previewPairs.map(row => [podKey(row, 'candidate'), row])).values()];
+    const previewRecords = previewPairs.filter(row => preview && podKey(row, 'candidate') === podKey(preview, 'candidate'));
     return <>
-      {preview && <Metrics items={['Baseline pod', 'Comparison pod', 'Baseline only', 'Comparison only']
-        .map(label => [label, <SkeletonLine/>] as const)}/>}
+      {preview && <Metrics items={[
+        ['Baseline pod', field(preview,'baseline'), 'network-pod-diff-name'],
+        ['Comparison pod', field(preview,'candidate'), 'network-pod-diff-name'],
+        ...observationSides.map(({label}) => [label, <SkeletonLine size="short"/>] as const),
+      ]}/>}
       <div className="network-evidence-grid network-pod-diff-grid">
       <section className="panel network-pod-diff-list" aria-busy="true">
-        <PanelHead title="Pod Diff" sub={podName || selectedPod}/>
+        <PanelHead title="Pod Diff" sub={preview ? caseId + ' / ' + (podName || selectedPod || shown(preview.workload_stem)) : podName || selectedPod}/>
         <Pending label="Loading comparisons"/>
-        {preview && <div className="network-records"><div className="table-wrap">
-          <table className="network-record-table network-pod-diff-table">
-            <thead><tr><th scope="col">Pod to compare</th><th scope="col">Baseline only</th><th scope="col">Comparison only</th></tr></thead>
-            <SkeletonTableRows columns={3} count={1}/>
-          </table>
-        </div></div>}
+        {preview && <ComparisonRecords tableRef={tableRef} bars={observationSides.map(({label}) => [label, 0])} loading>
+          <tbody aria-hidden="true">{previewCandidates.slice(0, viewportRows).map(row =>
+            <tr key={podKey(row, 'candidate')} className="skeleton-table-row network-record-preview">
+              <td><SkeletonText>{field(row, 'candidate')}</SkeletonText></td>
+              <td><SkeletonText>0</SkeletonText></td><td><SkeletonText>0</SkeletonText></td>
+            </tr>)}</tbody>
+        </ComparisonRecords>}
       </section>
       <section className="panel network-pod-diff-result" aria-busy="true">
         <PanelHead title="Difference Detail"/>
         {preview && <div className="network-detail"><Pending label="Loading comparison details"/>
           <h3>{field(preview,'baseline')} / {field(preview,'candidate')}</h3>
-          <SkeletonLine size="wide"/>
+          <div className="network-pod-diff-observations" aria-hidden="true">
+            {observationSides.map(({side, label}) => {
+              const records = previewRecords.filter(row => detail(row).side === side);
+              return records.length > 0 && <section key={side}><h4>{label}</h4>
+                <ul className="network-pod-diff-changes">{records.map(row =>
+                  <li key={String(row.diff_id)}><p><SkeletonText>{shown(detail(row).summary || row.summary)}</SkeletonText></p></li>)}</ul>
+              </section>;
+            })}
+          </div>
         </div>}
       </section>
       </div>
@@ -151,10 +192,7 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
   }
   const singleObservation = baseline.length + target.length === 1 ? baseline[0] || target[0] : undefined;
   const singleEvidence = singleObservation && evidence(singleObservation);
-  const observationGroups = [
-    { label: 'Baseline only', records: baseline, help: '두 Pod를 비교했을 때 기준 Pod에서만 관측된 네트워크 기록 수입니다.' },
-    { label: 'Comparison only', records: target, help: '두 Pod를 비교했을 때 해당 행의 비교 Pod에서만 관측된 네트워크 기록 수입니다.' },
-  ];
+  const observationGroups = observationSides.map(({side, label}) => ({ label, records: observations(pair, side) }));
   return <>
     <Metrics items={[[ 'Baseline pod',field(base,'baseline'),'network-pod-diff-name' ],['Comparison pod',field(pair.row,'candidate'),'network-pod-diff-name'],
       ...observationGroups.map(({label, records}) => [label, records.length] as const)]}/>
@@ -162,17 +200,10 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
       <PanelHead title="Pod Diff" sub={caseId + ' / ' + (podName || selectedPod || shown(base.workload_stem))} end={choices.length > 1 && <FilterMenu language="en" name="Comparison group"
         options={choices.map(row => ({id:podKey(row,'baseline'),name:field(row,'baseline')}))} selected={podKey(base,'baseline')} includeAll={false}
         onChange={value=>{const r=choices.find(row=>podKey(row,'baseline')===value); if(r) location.hash=link(r);}}/>}/>
-      <div className="network-records"><div className="network-pod-diff-bars"><MiniBars items={observationGroups.map(({label, records}) => [label, records.length])}/></div>
-        <div className="table-wrap" role="region" aria-label="Pod comparison list" tabIndex={0}>
-          <table className="network-record-table network-pod-diff-table" aria-label="Network observations by pod">
-            <thead><tr><th scope="col">Pod to compare</th>
-              {observationGroups.map(({label, help}) => <th key={label} scope="col">
-                {label} <HelpTip lang="ko" text={help}/>
-              </th>)}
-            </tr></thead>
+      <ComparisonRecords bars={observationGroups.map(({label, records}) => [label, records.length])}>
           <tbody>{pairs.map(p=><tr key={podKey(p.row,'candidate')} className={p===pair?'network-selected':undefined}><td><a href={link(p.row)} aria-current={p === pair ? "true" : undefined}>{field(p.row,'candidate')}</a></td>
-            <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody></table></div>
-      </div></section>
+            <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody>
+      </ComparisonRecords></section>
       <section className="panel network-pod-diff-result">
         {activeEvidence?.ids.length && activeEvidence.node && activeEvidence.pod ?
           <InternalConnectionDetail key={caseId + ':' + params.diff_evidence} connection={activeEvidence} back={link(pair.row)}/> : <>

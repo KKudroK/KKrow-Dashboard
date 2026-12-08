@@ -14,6 +14,10 @@ function containerChoices(pod?: WorkloadRow): ContainerChoice[] {
     : pod?.containers ?? [];
 }
 
+function containerLabel(item: ContainerChoice) {
+  return item.container_id ? item.container_name?.trim() || 'ID ' + shortContainerId(item.container_id) : 'Unknown container';
+}
+
 function podLabel(pod: WorkloadRow) {
   const name = pod.pod_name?.trim();
   const uid = pod.pod_uid;
@@ -26,11 +30,13 @@ function IdentityValue({ name, label, value, source }: { name: string; label: st
   return <span className="workload-identity">{name}{value && <small>{label} {value}</small>}{source && <small>{source}</small>}</span>;
 }
 
-function ProcessDetails({ process: p, container }: { process: Process; container?: ContainerChoice }) {
+function ProcessDetails({ process: p, container, pending = false }: {
+  process: Process; container?: ContainerChoice; pending?: boolean;
+}) {
   const details = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (window.matchMedia('(max-width: 736px)').matches) details.current?.focus();
-  }, [p.id]);
+    if (!pending && window.matchMedia('(max-width: 736px)').matches) details.current?.focus();
+  }, [p.id, pending]);
   const name = (container ? container.container_name : p.container_name)?.trim();
   const nameSource = container?.name_from_pod_inventory ? 'From Pod observations' : undefined;
   const parent = p.parent_process;
@@ -41,12 +47,17 @@ function ProcessDetails({ process: p, container }: { process: Process; container
     p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
     name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', p.container_id || 'Unknown']
   ];
-  return <div ref={details} className="detail-body" role="region" aria-label="Selected process details" tabIndex={0}>
+  const canViewCfg = p.target_id && (p.cfg_units ?? 0) > 0;
+  return <div ref={details} className="detail-body" role="region" aria-label="Selected process details"
+    aria-busy={pending} tabIndex={pending ? undefined : 0}>
+    {pending && <Pending label="Loading workload details"/>}
     <h3>{p.comm}</h3><p className="muted">PID {p.host_pid}</p>
-    <Facts items={facts}/>
+    {pending ? <SkeletonFacts labels={facts.map(([label]) => label)}/> : <Facts items={facts}/>}
     <div className="bottom-actions" role="group" aria-label="Process actions">
-      <a className="btn primary" href={href('network', { node: p.node_id, pid: p.host_pid, workload_pod: p.pod_uid })}>Open Network</a>
-      {p.target_id && (p.cfg_units ?? 0) > 0 && <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>View CFG</a>}
+      {pending ? <span className="btn primary" aria-hidden="true">Open Network</span>
+        : <a className="btn primary" href={href('network', { node: p.node_id, pid: p.host_pid, workload_pod: p.pod_uid })}>Open Network</a>}
+      {canViewCfg && (pending ? <span className="btn" aria-hidden="true">View CFG</span>
+        : <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>View CFG</a>)}
     </div>
   </div>;
 }
@@ -128,10 +139,12 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
   const pendingStep = previewContainer && (containerId || processRequested) ? 'processes'
     : previewPod && podId ? 'containers' : 'pods';
   const showWorkloadSkeleton = loading && pendingPodCount > 0;
-  const showInspectorSkeleton = loading && Boolean(processRequested ? previewProcess : previewPod?.pod_uid || pendingPodCount);
+  const showInspectorSkeleton = loading && Boolean(processRequested ? previewProcess
+    : previewPod ? previewPod.pod_uid : pendingPodCount);
   const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && data
     ? fromProcess : undefined;
-  const workloadContext = pod ? (pod.node_name || 'Unknown node') + ' / Namespace ' + (pod.namespace || 'Unknown') :
+  const contextPod = pod ?? previewPod;
+  const workloadContext = contextPod ? (contextPod.node_name || 'Unknown node') + ' / Namespace ' + (contextPod.namespace || 'Unknown') :
     activeCase.nodes.find(item => item.id === node)?.name;
   const linkedContainer = container?.container_id ? container : undefined;
   const relations = useMemo(() => {
@@ -156,7 +169,9 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
           end={<NodeFilter language="en" nodes={activeCase.nodes} selected={node} onChange={value => go('workload', { node: value })}/>}/>
         <QueryState query={workloads} language="en" fallback={showWorkloadSkeleton ?
           <WorkloadGraphSkeleton counts={{ pods: pendingPodCount, containers: previewContainers.length, processes: previewProcesses?.length ?? 0 }}
-            step={pendingStep}/> : loading ? <Pending label="Loading workloads"/> : null}>{data => {
+            step={pendingStep} pod={previewPod && podLabel(previewPod)}
+            container={previewContainer && containerLabel(previewContainer)}/> :
+          loading ? <Pending label="Loading workloads"/> : null}>{data => {
           if (!data.items.length) return <Empty>No workload records found.</Empty>;
           return <RelationshipGraph podList={href('pods', { view: 'records', node })} processList={processList} relations={relations} containerCount={pod?.containers.length ?? 0}
               podCount={new Set(data.items.flatMap(item => item.pod_uid ? [item.pod_uid] : [])).size}
@@ -173,7 +188,7 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
                 };
               })}
               containers={containers.map(item => {
-                const title = item.container_id ? item.container_name?.trim() || 'ID ' + shortContainerId(item.container_id) : 'Unknown container';
+                const title = containerLabel(item);
                 const fullId = item.container_id && 'Container ID ' + item.container_id;
                 return {
                   id: item.id, title, selected: item === container,
@@ -200,10 +215,14 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
             <Empty>This process has no confirmed workload in the current scope.</Empty>
             <ProcessDetails process={standaloneProcess}/>
           </> : process.error ? <QueryState query={process} language="en">{() => null}</QueryState> :
+            showInspectorSkeleton && previewProcess ? <ProcessDetails process={previewProcess} container={previewContainer} pending/> :
             showInspectorSkeleton ? <div className="detail-body">
               <Pending label="Loading workload details"/>
-              <h3>{previewProcess?.comm ?? (previewPod ? podLabel(previewPod) : <SkeletonLine size="medium"/>)}</h3>
-              <SkeletonFacts labels={processRequested ? ['Node', 'Runtime', 'Pod', 'Container'] : ['Node', 'Namespace', 'Pod UID']}/>
+              <h3>{previewPod ? podLabel(previewPod) : <SkeletonLine size="medium"/>}</h3>
+              <SkeletonFacts labels={[previewPod?.conflict_id ? 'Observation Node' : 'Node', 'Namespace', 'Pod UID']}/>
+              <div className="bottom-actions" aria-hidden="true">
+                <span className="btn primary">Open Network</span>
+              </div>
             </div> :
             !workloadError && !loading && <Empty>{processRequested ?
               'This process was not found in the selected workload.' : conflictingLink ?
