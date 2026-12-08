@@ -43,13 +43,13 @@
 .network-scopes > :is(a, .network-scope-unknown, .network-scope-multi) > :is(span, .network-scope-title) { display: flex; align-items: center; gap: 8px; color: var(--fg); }
 .network-scopes > :is(a, .network-scope-unknown, .network-scope-multi) > small { padding-left: 16px; color: var(--fg); }
 .network-scopes > a:hover,
-.network-scopes > .network-scope-unknown:has(a:hover),
-.network-scopes > .network-scope-multi:has(.network-scope-primary):is(:hover, :focus-within),
+.network-scopes > :is(.network-scope-unknown, .network-scope-multi):has(.network-scope-title:is(:hover, :focus-visible)),
 .network-socket-group-list > a:hover {
   border-color: var(--selection-border);
   background: var(--selection-hover-bg);
 }
-.network-scopes > :is(a, .network-scope-unknown, .network-scope-multi)[aria-current] {
+.network-scopes > a[aria-current],
+.network-scopes > :is(.network-scope-unknown, .network-scope-multi):has(.network-scope-title[aria-current]) {
   border-color: transparent;
   background: var(--selection-bg);
 }
@@ -58,26 +58,14 @@
 .network-scope-label .network-scope-title { display: inline-flex; align-items: center; gap: 8px; }
 .network-scope-label .help-tip, .network-socket-groups .help-tip { color: var(--blue); }
 :is(.network-scope-unknown, .network-scope-multi) { position: relative; }
-:is(.network-scope-unknown .network-scope-title, .network-scope-primary)::after { content: ''; position: absolute; inset: 0; }
+.network-scope-title::after { content: ''; position: absolute; inset: 0; }
 .network-scope-unknown .help-tip { z-index: 1; }
-.network-scope-secondary { position: relative; z-index: 1; }
 .network-scopes > :is(a, .network-scope-unknown, .network-scope-multi) > .network-scope-stats { display: flex; flex-wrap: wrap; gap: 3px 14px; color: var(--muted); }
 .network-scope-stats span { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .network-scope-stats strong { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.network-scope-unknown-stats :is(a, span) { display: inline-flex; align-items: baseline; gap: 5px; color: var(--muted); white-space: nowrap; text-decoration: none; }
-.network-scope-unknown-stats a:hover, .network-scope-unknown-stats a:focus-visible { color: var(--fg); text-decoration: underline; }
-.network-scope-multi .network-scope-stats a:is(:hover, :focus-visible) { text-decoration: none; box-shadow: inset 0 -1px currentColor; }
-.network-scope-unknown-stats strong { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.network-unknown-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 18px 22px 24px; }
-.network-unknown-page {
-  --panel-sheen: linear-gradient(118deg, var(--surface-light) 0%, var(--surface-mid) 28%, var(--surface-low) 78%);
-}
-.network-unknown-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: space-between; align-items: center; gap: 20px 12px; min-height: 155px; padding: 18px; border: 1px solid var(--subtle); border-radius: 7px; background: var(--surface-low); }
-.network-unknown-option > div { grid-column: 1 / -1; }
-.network-unknown-option h3 { margin: 0 0 7px; font-size: 15px; }
-.network-unknown-option p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.network-unknown-options { padding: 14px 22px 18px; }
+.network-unknown-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 1px solid var(--subtle); border-radius: 7px; background: var(--surface-low); }
 .network-unknown-option > strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.network-unknown-none { color: var(--muted); font-size: 12px; }
 .network-scopes .dot, .network-address .dot { flex: none; }
 .network-socket-groups { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--subtle); }
 .network-socket-group-heading { display: flex; align-items: center; gap: 5px; margin-bottom: 9px; }
@@ -94,7 +82,8 @@
 :is(.network-scope-basis, .network-scope-stats) .skeleton-wide { width: 3ch; }
 .network-scopes small > .skeleton-line { display: inline-block; height: .7em; }
 .network-scope > .network-bar > .skeleton-line { height: 100%; }
-.network-overview-placeholder .network-bar > .skeleton-line { height: 100%; }
+.network-overview-placeholder { pointer-events: none; }
+.network-overview-placeholder .network-bar .skeleton-line { height: 100%; }
 .network-overview-placeholder .network-count > .skeleton-line { width: 3ch; }
 .network-screen .metric strong:has(> .skeleton-line) {
   min-width: 3ch;
@@ -378,7 +367,15 @@
 .network-pod-diff-record-link { width: 100%; }
 
 .network-screen .live-network-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 476px; }
-.live-network-pods { overflow: auto; max-height: 344px; scrollbar-width: thin; scrollbar-color: #5f7790 #202831; }
+.live-network-overview :is(.live-network-pods, .live-network-peers) {
+  overflow: auto;
+  max-height: 344px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #5f7790 #202831;
+}
+.live-network-overview .panel-head { flex-wrap: wrap; gap: 8px 12px; }
+.live-network-overview .panel-head .live-actions .btn { min-height: 32px; }
 .network-overview-row.live-network-unassigned:hover { background: transparent; border-color: transparent; border-bottom-color: var(--subtle); border-radius: 0; }
 .live-network-filters { justify-content: flex-end; }
 .live-network-filters .btn:where(:not(.live-filter-trigger)) { min-height: 32px; font-size: 12px; }
@@ -413,6 +410,7 @@ main:has(> .network-screen.live-screen) { width: 100%; margin-block: 0; }
 
 @media (width > 736px) and (min-height: 600px) {
   .network-body { overflow: visible; }
+  .network-body:has(> .live-network-overview) { overflow: clip; }
   .network-body, .network-body .network-records {
     display: flex;
     flex-direction: column;
@@ -540,7 +538,7 @@ main:has(> .network-screen.live-screen) { width: 100%; margin-block: 0; }
   .network-record-layout .network-detail > * { flex-shrink: 0; }
   .network-stable-record-frame .network-detail { overscroll-behavior: contain; }
   .network-screen .network-record-back { display: inline-flex; }
-  .network-unknown-options { grid-template-columns: 1fr; padding: 14px; }
+  .network-unknown-options { padding-inline: 14px; }
   .network-pod-diff-grid { min-height: 0; }
   .network-socket-group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .network-overview-grid, .network-evidence-grid { grid-template-columns: 1fr; min-height: 0; }
