@@ -26,7 +26,8 @@ function Column({ name, color, icon, items, toList, count = items.length, onSele
     <div className="column-label">{toList ? <a href={toList} title={`Open the ${name} list`}>{name}</a> : <span>{name}</span>}
       <span>{count}</span></div>
     <div ref={listRef} className="node-list" role="region" aria-label={name + ' list'} tabIndex={items.length ? 0 : undefined}>{items.map(item =>
-      <a key={item.id} className={'node' + (item.selected ? ' selected' : '') + (item.withoutRelations ? ' without-relations' : '')}
+      <a key={item.id} className={'node' + (item.selected ? ' selected' : '') +
+        (item.withoutRelations ? ' without-relations' : '') + (item.exited ? ' process-exited' : '')}
         data-workload-card={item.id}
         title={item.tooltip || item.title}
         href={item.to} onClick={onSelect} aria-current={item.selected ? 'true' : undefined}>
@@ -39,7 +40,7 @@ function Column({ name, color, icon, items, toList, count = items.length, onSele
 
 type WorkloadCard = {
   id: string; title: string; sub?: string; tooltip?: string;
-  selected: boolean; to: string; withoutRelations?: boolean;
+  selected: boolean; to: string; withoutRelations?: boolean; exited?: boolean;
 };
 export type Relation = { from: string; to: string; tone: 'amber' | 'purple' };
 
