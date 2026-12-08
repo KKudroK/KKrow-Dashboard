@@ -25,7 +25,7 @@ const sourceLabels: Record<string, string> = {
   drift_files: 'File',
 };
 const indicatorColumns = <div className="indicators-row indicators-column-head">
-  <span>Indicator</span><span>VirusTotal verdict</span><span>Evidence</span><span/>
+  <span>VirusTotal verdict</span><span>Indicator</span><span>Evidence</span><span/>
 </div>;
 
 function displayValue({ kind, value }: Indicator) {
@@ -184,11 +184,11 @@ function DetectionRow({ row, to, current = false }: { row: Indicator; to?: strin
   const observations = observationCount(row.evidence_count);
   const workloads = row.workload_count ? workloadCount(row.workload_count) : undefined;
   const content = <>
+    <span className={'indicator-verdict ' + score.tone}>{to ? score.text : <SkeletonText>{score.text}</SkeletonText>}</span>
     <span className="indicator-value" title={namespace ? row.value : undefined}>
       <b className="mono">{to ? name : <SkeletonText>{name}</SkeletonText>}</b>
       <small>{to ? kind : <SkeletonText>{kind}</SkeletonText>}</small>
     </span>
-    <span className={'indicator-verdict ' + score.tone}>{to ? score.text : <SkeletonText>{score.text}</SkeletonText>}</span>
     <span className="indicator-evidence-counts">
       {to ? observations : <SkeletonText>{observations}</SkeletonText>}
       {workloads && <small>{to ? workloads : <SkeletonText>{workloads}</SkeletonText>}</small>}
@@ -207,8 +207,8 @@ function DetectionSkeleton({ count, preview }: { count: number; preview?: Indica
       const row = preview?.[index];
       return row ? <DetectionRow key={row.id} row={row}/>
         : <div key={index} className="indicators-row indicators-select indicator-list-skeleton" aria-hidden="true">
-          <span className="indicator-value"><SkeletonLine size="wide"/><SkeletonLine size="short"/></span>
           <span className="indicator-verdict"><SkeletonLine size="medium"/></span>
+          <span className="indicator-value"><SkeletonLine size="wide"/><SkeletonLine size="short"/></span>
           <span className="indicator-evidence-counts"><SkeletonLine size="medium"/></span>
           <ArrowRight size={16} aria-hidden="true"/>
         </div>;

@@ -6,6 +6,7 @@ use rrudrok_storage_v13::IndicatorCandidate;
 use rusqlite::{Connection, ToSql};
 use serde_json::{json, Value};
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
 };
@@ -54,12 +55,19 @@ struct Report {
 }
 
 impl Report {
+    fn risk_counts(&self) -> (u64, u64) {
+        let count = |label: &str| {
+            self.stats
+                .as_ref()
+                .and_then(|stats| stats.get(label))
+                .copied()
+                .unwrap_or(0)
+        };
+        (count("malicious"), count("suspicious"))
+    }
+
     fn flagged(&self) -> bool {
-        self.stats.as_ref().is_some_and(|stats| {
-            ["malicious", "suspicious"]
-                .iter()
-                .any(|k| stats.get(*k).is_some_and(|n| *n > 0))
-        })
+        self.risk_counts() != (0, 0)
     }
 }
 
@@ -183,8 +191,7 @@ fn indicator_results(
 
     let limit = f.limit.unwrap_or(50);
     let offset = f.offset.unwrap_or(0);
-    let mut items = Vec::new();
-    let mut total = 0;
+    let mut matching = Vec::new();
     let observed = groups.len();
     let (mut stored, mut flagged) = (0, 0);
     for (indicator, evidence) in groups {
@@ -211,13 +218,23 @@ fn indicator_results(
         {
             continue;
         }
-        // Count all matching indicators but build rows only for the requested page.
-        if detail.is_none() {
-            total += 1;
-            if total <= offset || items.len() >= limit {
-                continue;
-            }
+        matching.push((indicator, evidence, report));
+        if detail.is_some() {
+            break;
         }
+    }
+    if detail.is_none() {
+        // Sort before pagination and preserve the kind/value order for exact ties.
+        matching.sort_by_cached_key(|(_, _, report)| Reverse(report.risk_counts()));
+    }
+    let total = matching.len();
+    let mut items = Vec::new();
+    let (start, size) = if detail.is_some() {
+        (0, 1)
+    } else {
+        (offset, limit)
+    };
+    for ((kind, value), evidence, report) in matching.into_iter().skip(start).take(size) {
         let workload_count = evidence
             .iter()
             .filter_map(|r| r.pod_uid.as_deref())
@@ -225,7 +242,7 @@ fn indicator_results(
             .collect::<BTreeSet<_>>()
             .len();
         let mut row = json!({
-            "id": key(kind, value), "kind": kind, "value": value, "status": "completed",
+            "id": key(&kind, &value), "kind": kind, "value": value, "status": "completed",
             "stats": report.stats, "vt_analyzed_at": report.vt_analyzed_at,
             "looked_up_at": report.looked_up_at,
             "evidence_count": evidence.len(), "workload_count": workload_count
@@ -359,6 +376,58 @@ mod tests {
         assert_eq!(detail["value"], "api.example.org");
         assert_eq!(detail["evidence_count"], 2);
         assert_eq!(detail["workload_count"], 1);
+    }
+
+    #[test]
+    fn sorts_all_detections_by_risk_before_pagination() {
+        let candidates = vec![
+            candidate(1, "domain", "a-suspicious.example"),
+            candidate(2, "domain", "b-malicious.example"),
+            candidate(3, "domain", "c-malicious.example"),
+            candidate(4, "domain", "d-malicious.example"),
+            candidate(5, "domain", "z-malicious.example"),
+        ];
+        let mut mixed = report("malicious", 2);
+        mixed.stats.as_mut().unwrap().insert("suspicious".into(), 1);
+        let reports = BTreeMap::from([
+            (
+                ("domain".into(), "a-suspicious.example".into()),
+                report("suspicious", 20),
+            ),
+            (
+                ("domain".into(), "b-malicious.example".into()),
+                report("malicious", 2),
+            ),
+            (("domain".into(), "c-malicious.example".into()), mixed),
+            (
+                ("domain".into(), "d-malicious.example".into()),
+                report("malicious", 2),
+            ),
+            (
+                ("domain".into(), "z-malicious.example".into()),
+                report("malicious", 3),
+            ),
+        ]);
+        for (offset, expected) in [
+            (0, vec!["z-malicious.example", "c-malicious.example"]),
+            (2, vec!["b-malicious.example", "d-malicious.example"]),
+            (4, vec!["a-suspicious.example"]),
+        ] {
+            let filters = Filters {
+                limit: Some(2),
+                offset: Some(offset),
+                ..Default::default()
+            };
+            let page = indicator_results(candidates.clone(), &reports, &filters, None).unwrap();
+            let values: Vec<_> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["value"].as_str().unwrap())
+                .collect();
+            assert_eq!(page["total"], 5);
+            assert_eq!(values, expected);
+        }
     }
 
     #[test]
