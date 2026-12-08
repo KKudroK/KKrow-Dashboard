@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useId, useMemo, useRef } from 'react';
-import { Empty, Facts, PanelHead, Title, go, href } from '../ui';
+import { Empty, Facts, PanelHead, Pending, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
+import { SkeletonFacts, SkeletonLine } from '../Skeleton';
 import FilterMenu from './FilterMenu';
 import { pageSize, usePage, useApi, QueryState, PageNav, shortContainerId, shown, type ApiQuery, type LiveScreenProps } from './api';
 import type { ControlFlow, FunctionDetail, FunctionListItem, Page, Process, RecoveredPseudocode, RouteParams } from './contracts';
@@ -28,17 +29,36 @@ function edgeStatusLabel(edge: FlowEdge, hasBlock: boolean) {
   if (!hasBlock) return edge.target_scope === 'internal' ? 'Unresolved in function' : 'Unresolved';
 }
 
-function layout(cfg: ControlFlow) {
+function layout(cfg: ControlFlow, selected?: string) {
   const blocks = cfg.blocks || [];
   const byStart = new Set(blocks.map(block => block.start));
+  const referenced = new Set<string>();
   const successors = new Map<string, string[]>();
   for (const edge of cfg.edges || []) {
     const { source, target } = edge;
+    referenced.add(source);
+    if (target) referenced.add(target);
     if (!target || !byStart.has(source) || edgeStatusLabel(edge, byStart.has(target))) continue;
     const targets = successors.get(source) || [];
     targets.push(target);
     successors.set(source, targets);
   }
+  const calls = cfg.calls || [];
+  for (const call of calls) {
+    if (call.target) referenced.add(call.target);
+  }
+
+  // Consecutive INT3 blocks at the end of the function can be alignment padding.
+  let paddingStart = blocks.length;
+  while (paddingStart > 1) {
+    const block = blocks[paddingStart - 1];
+    const next = blocks[paddingStart];
+    if (block.terminator !== 'trap' || !block.end || (next && block.end !== next.start) ||
+      !block.assembly?.length || block.instructions !== block.assembly.length ||
+      block.assembly.some(({ mnemonic }) => mnemonic.toLowerCase() !== 'int3')) break;
+    paddingStart--;
+  }
+  const hasPaddingRun = blocks.length - paddingStart > 1;
 
   const levels = new Map<string, number>();
   const entry = blocks[0];
@@ -57,6 +77,10 @@ function layout(cfg: ControlFlow) {
   const detachedLevel = Array.from(levels.values()).reduce((max, level) => Math.max(max, level), -1) + 1;
   const layers: Array<{ block: typeof blocks[number]; index: number }[]> = [];
   blocks.forEach((block, index) => {
+    const empty = !block.assembly?.length && !block.instructions && (!block.terminator || block.terminator === 'unknown');
+    const padding = hasPaddingRun && index >= paddingStart;
+    if (index > 0 && (empty || padding) && block.start !== selected && !referenced.has(block.start) &&
+      !block.goroutine_ids?.length && !calls.some(call => inBlock(call.pc, block.start, block.end))) return;
     const level = levels.get(block.start) ?? detachedLevel;
     (layers[level] ??= []).push({ block, index });
   });
@@ -73,7 +97,7 @@ function layout(cfg: ControlFlow) {
 }
 
 function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string; select: (start: string) => void }) {
-  const { positions, height } = useMemo(() => layout(cfg), [cfg]);
+  const { positions, height } = useMemo(() => layout(cfg, selected), [cfg, selected]);
   const arrow = useId();
   const lookup = new Map(positions.map(item => [item.block.start, item]));
   if (!positions.length) return <Empty>No basic blocks were saved.</Empty>;
@@ -91,7 +115,9 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     if (!a) return [];
     const side = branchLabel(edge.kind);
     const pair = branchTargets.get(edge.source);
-    const reversed = pair?.true != null && pair.false != null && pair.true > pair.false;
+    const trueX = pair?.true, falseX = pair?.false;
+    const hasPair = trueX != null && falseX != null;
+    const reversed = hasPair && trueX > falseX;
     // Both branches leave from the same left-to-right order as their destination blocks.
     const left = side === (reversed ? 'false' : 'true');
     const x = a.x + blockWidth / 2 + (side ? (left ? -57 : 57) : 0);
@@ -102,11 +128,13 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
     if (b && !status) {
       const x2 = b.x + blockWidth / 2;
       const y2 = b.y;
-      const bendY = Math.round((y + y2) / 2);
       const railX = left ? 12 : canvasWidth - 12;
       if (b.y - a.y === rowHeight) {
-        path = side ? `M${x} ${y} C${x} ${bendY} ${x2} ${bendY} ${x2} ${y2}`
-          : `M${x} ${y} V${bendY} H${x2} V${y2}`;
+        // Place the outer bend first when both branches travel left through the same gap.
+        const bothTargetsLeft = hasPair && Math.max(trueX, falseX) < a.x - 57;
+        const bendOffset = side && hasPair ? (left === bothTargetsLeft ? -5 : 5) : 0;
+        const bendY = Math.round((y + y2) / 2) + bendOffset;
+        path = `M${x} ${y} V${bendY} H${x2} V${y2}`;
       } else {
         path = `M${x} ${y} V${y + 25} H${railX} V${y2 - 17} H${x2} V${y2}`;
       }
@@ -152,6 +180,31 @@ function inBlock(pc: string, start: string, end?: string) {
   }
 }
 
+function GraphSkeleton() {
+  const center = (canvasWidth - blockWidth) / 2;
+  const positions = [[center, top], [center - 129, top + rowHeight], [center + 129, top + rowHeight]];
+  return <div className="cfg-canvas-scroll live-cfg-graph cfg-graph-skeleton" aria-busy="true">
+    <Pending label="Loading control flow graph"/>
+    <div className="cfg-canvas" aria-hidden="true">
+      {positions.map(([x, y]) => <div className="cfg-block" key={x}
+        style={{ left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y }}>
+        <span className="cfg-block-title"><SkeletonLine size="medium"/></span>
+        <code><SkeletonLine size="wide"/><SkeletonLine size="short"/></code>
+      </div>)}
+    </div>
+  </div>;
+}
+
+function SourceSkeleton() {
+  return <div aria-busy="true">
+    <Pending label="Loading function source"/>
+    <ol className="cfg-source-skeleton" aria-hidden="true">
+      {(['medium', 'wide', 'short', 'wide', 'medium', 'short'] as const).map((size, index) =>
+        <li key={index}><span className="source-number">{index + 1}</span><SkeletonLine size={size}/></li>)}
+    </ol>
+  </div>;
+}
+
 function blockPseudocode(source: RecoveredPseudocode, start: string, end?: string) {
   if (source.mode === 'machine_listing' || !Array.isArray(source.line_map)) return '';
   const lines = source.code.split(/\r?\n/);
@@ -166,8 +219,11 @@ function blockPseudocode(source: RecoveredPseudocode, start: string, end?: strin
     .filter(text => text.trim() && !text.trimStart().startsWith('//')).join('\n');
 }
 
-function BlockDetails({ cfg, source, start, processId, blockLink }: {
+const blockFactLabels = ['Called functions', 'Successors', 'Source record'] as const;
+
+function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPreview }: {
   cfg?: ControlFlow; source: ApiQuery<FunctionDetail>; start?: string; processId?: string; blockLink: (start: string) => string;
+  waiting: boolean; hasPreview: boolean;
 }) {
   const blocks = cfg?.blocks || [];
   const block = blocks.find(block => block.start === start);
@@ -179,8 +235,8 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
       <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
       <small className="mono cfg-range">{[block.start, block.end].filter(Boolean).join(' – ')}</small>
       <Facts items={[
-        ['Called functions', calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
-        ['Successors', edges.length ? edges.map((edge, index) => {
+        [blockFactLabels[0], calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
+        [blockFactLabels[1], edges.length ? edges.map((edge, index) => {
           const next = blocks.findIndex(item => item.start === edge.target);
           const side = branchLabel(edge.kind);
           const status = edgeStatusLabel(edge, next !== -1);
@@ -189,7 +245,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
         }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : '—'],
         ...(block.goroutine_ids?.length ? [['Goroutines', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
-        ['Source record', cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+        [blockFactLabels[2], cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
       ]}/>
       <div className="cfg-snippet">
         <h4>Recovered pseudocode</h4>
@@ -203,8 +259,13 @@ function BlockDetails({ cfg, source, start, processId, blockLink }: {
           ) : 'No pseudocode maps to this block.'}</pre>;
         }}</QueryState>
       </div>
-      {processId && <a className="btn cfg-process-link" href={href('workload', { process_id: processId })}>View Process</a>}
-    </div> : <Empty>{cfg?.blocks?.length ? 'Select a block to inspect it.' : 'No blocks to display.'}</Empty>}
+      {processId && <a className="btn primary detail-action cfg-process-link" href={href('workload', { process_id: processId })}>View Process</a>}
+    </div> : waiting ? <>
+      <Pending label="Loading block details"/>
+      {hasPreview && <div className="cfg-detail-content" aria-hidden="true">
+        <SkeletonLine size="short"/><SkeletonFacts labels={blockFactLabels}/>
+      </div>}
+    </> : <Empty>{cfg?.blocks?.length ? 'Select a block to inspect it.' : 'No blocks to display.'}</Empty>}
   </section>;
 }
 
@@ -246,6 +307,10 @@ function CfgGraph({ params }: LiveScreenProps) {
   const functionPath = id && '/functions/' + encodeURIComponent(id);
   const scopedDetail = useApi<FunctionDetail>(functionOnly ? null : functionPath, { view, target_id: target });
   const detail = functionOnly ? linkedDetail : scopedDetail;
+  const waiting = !emptyEditor && (detail.loading || (!id && (targets.loading || functions.loading || process.loading)));
+  const pendingFunction = detail.loading ? availableItems.find(item => item.id === id && item.representations?.some(
+    representation => representation.startsWith('control_flow:') === (view === 'cfg')
+  )) : undefined;
   const currentDetail = detail.data && detail.data.target_id === target ? detail.data : undefined;
   const code = currentDetail?.available && currentDetail.view === 'pseudocode' ? currentDetail.pseudocode.code : undefined;
   const source = useMemo(() => code?.split(/\r?\n/), [code]);
@@ -379,7 +444,8 @@ function CfgGraph({ params }: LiveScreenProps) {
     return <RecoveredEditor processName={activeProcess?.comm || 'Browse functions'} targetId={target}
       entries={entries} selectedId={id} selected={current}
       total={functions.data?.total ?? entries.length} source={source} assembly={assembly}
-      state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined : sourceStatus}
+      state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined
+        : pendingFunction ? <SourceSkeleton/> : waiting ? <Pending label="Loading function source"/> : sourceStatus}
       controls={<div className="live-code-controls">{targetFilter}{scopeSwitch}{readNotice}
         {functionPager('.explorer-items, .explorer-summary', '.function-explorer')}
       </div>}
@@ -394,17 +460,17 @@ function CfgGraph({ params }: LiveScreenProps) {
     </div>}>CFG</Title>
     <div className="cfg-layout">
       <section className="panel cfg-flow-panel">
-        <PanelHead title={cfg?.blocks?.length ? currentDetail?.name || 'Control Flow Graph' : 'Control Flow Graph'}
+        <PanelHead title={(cfg?.blocks?.length ? currentDetail?.name : pendingFunction?.name) || 'Control Flow Graph'}
           sub={[runtime, cfg?.cfg_closed === false && 'Unresolved branches'].filter(Boolean).join(' / ')}
           end={functionPicker}/>
         <div className="live-cfg-flow">
           {cfg ? <Graph cfg={cfg} selected={selected} select={block => go('cfg', {
             ...params, target_id: target, function_id: id, block
-          })}/> : !detail.loading && sourceStatus}
+          })}/> : pendingFunction ? <GraphSkeleton/> : waiting ? <Pending label="Loading control flow graph"/> : sourceStatus}
         </div>
       </section>
       <BlockDetails cfg={cfg} source={blockSource} start={selected} processId={activeProcess?.id}
-        blockLink={block => link({ function_id: id, block })}/>
+        blockLink={block => link({ function_id: id, block })} waiting={waiting} hasPreview={!!pendingFunction}/>
     </div>
   </div>;
 }

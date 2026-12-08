@@ -1,5 +1,6 @@
 import { Network } from 'lucide-react';
-import { Facts } from './ui';
+import { Facts, Pending } from './ui';
+import { SkeletonFacts } from './Skeleton';
 import { metricHelp } from './NetworkEvidenceHelp';
 import { field, rowKey, shown, tables, type Row } from './networkEvidenceV13';
 import './NetworkNeighbors.css';
@@ -48,13 +49,15 @@ export function NeighborRows({ rows, selected, link }: {
   });
 }
 
-export function NeighborDetails({ row }: { row: Row }) {
-  return <div className="network-detail neighbor-detail" tabIndex={0} aria-label="Selected neighbor">
+export function NeighborDetails({ row, loading = false }: { row: Row; loading?: boolean }) {
+  return <div className="network-detail neighbor-detail" tabIndex={loading ? undefined : 0} aria-label="Selected neighbor">
     <header className="neighbor-identity">
       <Network size={20} aria-hidden="true"/>
       <div><h3>{shown(row.ip_addr)}</h3><span>{shown(row.node_id)}</span></div>
       <NeighborState value={row.state}/>
     </header>
-    <Facts items={tables.arp.fields.map(([label, key]) => [label, field(row, key)])}/>
+    {loading ? <><Pending label="Loading neighbor details"/>
+      <SkeletonFacts labels={tables.arp.fields.map(([label]) => label)}/>
+    </> : <Facts items={tables.arp.fields.map(([label, key]) => [label, field(row, key)])}/>}
   </div>;
 }

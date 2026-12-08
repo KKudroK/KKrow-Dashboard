@@ -279,6 +279,11 @@ impl<'a> Catalog<'a> {
             .copied()
             .unwrap_or_default();
         let node_name = self.node_name(&p.node_id);
+        let parent = p.parent_process_key.as_deref().and_then(|key| {
+            self.shared.process_by_id
+                .get(&self.process_id_parts(&p.node_id, key))
+                .and_then(|&index| self.shared.processes.get(index))
+        });
         Ok(json!({
             "id": self.process_id(p),
             "process_key": p.process_key,
@@ -287,6 +292,10 @@ impl<'a> Catalog<'a> {
             "host_pid": p.host_pid,
             "host_tgid": p.host_tgid,
             "ppid": p.ppid,
+            "parent_process": parent.map(|parent| json!({
+                "comm": parent.comm,
+                "pid": parent.host_pid,
+            })),
             "comm": p.comm,
             "exe_path": p.exe_path,
             "lifecycle": p.lifecycle,

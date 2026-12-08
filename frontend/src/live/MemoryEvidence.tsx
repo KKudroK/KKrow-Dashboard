@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Database } from 'lucide-react';
-import { Empty, PanelHead } from '../ui';
+import { Empty, PanelHead, Pending } from '../ui';
+import { SkeletonFacts, SkeletonLine, SkeletonTableRows } from '../Skeleton';
 import { PageNav, QueryState, type ApiQuery } from './api';
 import type { CaseRef, MemoryField, MemoryPage } from './contracts';
 
@@ -70,27 +71,42 @@ export function FieldProofs({ fields, english = false }: { english?: boolean; fi
 export type MemoryColumn<T> = { label: string; cell: (row: T) => ReactNode };
 
 export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page, changePage, columns,
-  identify, selectedId, preferred, select, render, detailTitle, empty, english = false }: {
+  identify, selectedId, preferred, select, render, detailTitle, detailLabels, empty, english = false, scopeKey, previewTotal }: {
   title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; activeCase: CaseRef;
   page: number; changePage: (page: number) => void; columns: MemoryColumn<T>[];
   identify: (row: T) => string; selectedId?: string; preferred?: (row: T) => boolean; select: (row: T) => string;
   english?: boolean; render: (row: T) => ReactNode; detailTitle: string; empty: string;
+  detailLabels: readonly string[]; scopeKey: string; previewTotal?: number;
 }) {
   const data = query.data && sameCase(query.data, activeCase) ? query.data : undefined;
+  const lastPage = useRef<{ key: string; data: MemoryPage<T> } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (data) lastPage.current = { key: scopeKey, data };
+  }, [data, scopeKey]);
+  const matchingPage = lastPage.current?.key === scopeKey ? lastPage.current.data : undefined;
+  const knownTotal = matchingPage?.total ?? previewTotal;
+  const pendingCount = knownTotal === undefined ? undefined : Math.max(0, knownTotal - (page - 1) * memoryPageSize);
   const selected = selectedId === undefined ? (preferred && data?.items.find(preferred)) || data?.items[0]
     : data?.items.find(row => identify(row) === selectedId);
+  const headings = <thead><tr>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>;
+  const pending = query.loading && <>
+    <Pending label={english ? 'Loading records' : '기록을 불러오는 중'}/>
+    {pendingCount === 0 ? <Empty>{empty}</Empty> : !!pendingCount && <div className="network-records dashboard-scrollbar">
+      <div className="table-wrap"><table className="network-record-table">
+        {headings}<SkeletonTableRows columns={columns.length} count={Math.min(pendingCount, 4)}/>
+      </table></div>
+    </div>}
+  </>;
   return <div className="network-evidence-grid memory-grid">
-    <section className="panel">
+    <section className="panel" aria-busy={query.loading}>
       <PanelHead title={title} sub={sub} end={controls}/>
-      {query.loading && <p className="live-state" role="status">{english ? 'Loading records' : '불러오는 중'}</p>}
-      <QueryState query={query} language={english ? 'en' : 'ko'}>{result => {
+      <QueryState query={query} fallback={pending} language={english ? 'en' : 'ko'}>{result => {
         if (!data) return <Empty>{english ? 'These records belong to a different analysis.' : '다른 분석의 조회 결과입니다.'}</Empty>;
         if (result.status === 'unavailable') return <Empty>{english ? 'This data is unavailable in this database.' : '이 DB에서 조회할 수 없습니다.'}</Empty>;
         return <>
           {result.status === 'partial' && <p className="memory-note">{english ? 'Only part of the input was available.' : '일부 입력만 조회됨'}</p>}
           {result.items.length ? <div className="network-records dashboard-scrollbar"><div className="table-wrap" role="region" aria-label={title} tabIndex={0}>
-            <table className="network-record-table"><thead><tr>{columns.map(column =>
-              <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
+            <table className="network-record-table">{headings}
               <tbody>{result.items.map(row => {
                 const key = identify(row), active = row === selected;
                 return <tr key={key} className={active ? 'network-selected' : undefined}>
@@ -105,10 +121,13 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
       }}</QueryState>
       <footer className="network-card-source"><Database size={15} aria-hidden="true"/>{activeCase.case_id} / analysis.db</footer>
     </section>
-    <section className="panel">
+    <section className="panel" aria-busy={query.loading}>
       <PanelHead title={detailTitle}/>
       {selected ? <div className="memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
-        : <Empty>{selectedId !== undefined && data ? (english ? 'The selected record is outside this scope.' : '이 범위에 선택한 기록이 없습니다.') : (english ? 'No record details available.' : '표시할 상세 기록이 없습니다.')}</Empty>}
+        : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="memory-detail">
+          <div className="memory-detail-title"><SkeletonLine size="medium"/></div>
+          {detailLabels.length > 0 && <SkeletonFacts labels={detailLabels}/>}
+        </div> : <Empty>{selectedId !== undefined && data ? (english ? 'The selected record is outside this scope.' : '이 범위에 선택한 기록이 없습니다.') : (english ? 'No record details available.' : '표시할 상세 기록이 없습니다.')}</Empty>}
     </section>
   </div>;
 }

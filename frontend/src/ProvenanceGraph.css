@@ -22,10 +22,6 @@
 }
 
 .pg-screen {
-  --pg-card-active-sheen: linear-gradient(141deg,
-    color-mix(in srgb, var(--surface-active) 76%, var(--blue)) 10%,
-    color-mix(in srgb, var(--surface-active) 90%, var(--blue)) 40%,
-    var(--surface-active) 82%);
   --pg-card-hover-sheen: linear-gradient(141deg,
     color-mix(in srgb, var(--panel) 64%, var(--surface-hover)) 10%,
     var(--surface-hover) 82%);
@@ -120,7 +116,7 @@
 }
 
 .pg-entity-card.is-focused {
-  background: var(--pg-card-active-sheen);
+  background: var(--graph-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }
@@ -220,7 +216,7 @@
 }
 
 .pg-action-pill.is-selected {
-  background: var(--pg-card-active-sheen);
+  background: var(--graph-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }
@@ -250,7 +246,7 @@
 
 .pg-mobile-card:active,
 .pg-mobile-card.is-selected {
-  background: var(--pg-card-active-sheen);
+  background: var(--graph-card-active-sheen);
   border-color: transparent;
   box-shadow: none;
 }

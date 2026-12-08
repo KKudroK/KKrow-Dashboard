@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { useCollection, useCollectionRead } from './useCollection';
-import { DataSource, MiniBars } from './NetworkEvidenceOverview';
+import { useCollectionRead } from './useCollection';
+import { MiniBars } from './NetworkEvidenceOverview';
 import FilterMenu from './FilterMenu';
 import HelpTip from './live/HelpTip';
 import { Empty, Facts, Metrics, PanelHead, Pending } from './ui';
-import { LoadingRows, SkeletonLine, SkeletonTableRows } from './Skeleton';
+import { SkeletonFacts, SkeletonLine, SkeletonTableRows } from './Skeleton';
 import { apiUrl, endpoint, evidenceLink, field, networkFilters, shown, splitEndpoint, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
 
@@ -42,37 +42,33 @@ function InternalConnectionDetail({ connection, back }: { connection: NonNullabl
   const { ids, node, pod, podName, service } = connection;
   const [selected, setSelected] = useState(ids[0]);
   const id = ids.includes(selected) ? selected : ids[0];
-  const result = useCollection<Row>(service
+  const { result, firstPage } = useCollectionRead<Row>(service
     ? apiUrl('peer-relations', { node, pod, pod_endpoint_scope: true, kind: 'conntrack_dnat' })
     : apiUrl('sockets', { node, pod }));
-  const evidence = result?.items?.find(row => service
+  const matches = (row: Row) => service
     ? row.relation_id === id && row.src_node_id === node && row.src_pod_uid === pod
-    : row.sock_addr === id && row.node_id === node);
+    : row.sock_addr === id && row.node_id === node;
+  const evidence = result?.items?.find(matches);
+  const preview = firstPage?.find(matches);
+  const fields = (row: Row) => service ? [
+    ['Source Pod', shown(row.src_pod_name || podName || row.src_pod_uid)],
+    ['Source address', shown(row.src_endpoint)], ['Service address', shown(row.service_vip)],
+    ['Destination Pod', shown(row.dst_pod_name || row.dst_pod_uid)], ['Destination address', shown(row.dst_endpoint)],
+    ['Protocol', shown(row.protocol)], ['Address translation', 'DNAT'], ['Relation ID', shown(row.relation_id)],
+  ] as const : [
+    ['Node', shown(row.node_id)], ['Owning Pod', shown(podName || pod)], ['Local address', field(row, 'local')],
+    ['Peer address', field(row, 'peer')], ['Protocol', shown(row.protocol)], ['State', shown(row.state)],
+    ['Socket address', shown(row.sock_addr)],
+  ] as const;
   return <>
     <PanelHead title={service ? 'Peer Relation Detail' : 'Socket Detail'} end={<a className="btn" href={back}>Back to difference detail</a>}/>
     <div className="network-detail network-pod-diff-evidence">
       {ids.length > 1 && <FilterMenu language="en" name="Evidence source" selected={id}
         options={ids.map(value => ({ id: value, name: value }))} onChange={setSelected} includeAll={false}/>}
-      {!result ? <LoadingRows label="Loading evidence" count={4}/> : result.error ?
+      {!result ? <><Pending label="Loading evidence"/>{preview &&
+        <SkeletonFacts labels={fields(preview).map(([label]) => label)}/>}</> : result.error ?
         <p className="v13-error" role="alert">{result.error}</p> : evidence ?
-        <><Facts items={service ? [
-          ['Source Pod', shown(evidence.src_pod_name || podName || evidence.src_pod_uid)],
-          ['Source address', shown(evidence.src_endpoint)],
-          ['Service address', shown(evidence.service_vip)],
-          ['Destination Pod', shown(evidence.dst_pod_name || evidence.dst_pod_uid)],
-          ['Destination address', shown(evidence.dst_endpoint)],
-          ['Protocol', shown(evidence.protocol)],
-          ['Address translation', 'DNAT'],
-          ['Relation ID', shown(evidence.relation_id)],
-        ] : [
-          ['Node', shown(evidence.node_id)],
-          ['Owning Pod', shown(podName || pod)],
-          ['Local address', field(evidence, 'local')],
-          ['Peer address', field(evidence, 'peer')],
-          ['Protocol', shown(evidence.protocol)],
-          ['State', shown(evidence.state)],
-          ['Socket address', shown(evidence.sock_addr)],
-        ]}/><DataSource>{service ? 'analysis.db / peer_relations' : 'analysis.db / sockets'}</DataSource></> :
+        <Facts items={fields(evidence)}/> :
         <Empty>The selected evidence record was not found.</Empty>}
     </div>
   </>;
@@ -97,29 +93,31 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
   },[result, workloadPodKey]);
   if (!resolvingScope && missingPod) return <section className="panel"><PanelHead title="Pod Diff"/><Empty>The owning pod could not be determined for this process.</Empty></section>;
   if (!result) {
-    const hasComparison = firstPage?.some(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey) &&
+    const preview = firstPage?.find(row => (!workloadPodKey || podKey(row,'baseline') === workloadPodKey || podKey(row,'candidate') === workloadPodKey) &&
       (!params.baseline_pod_uid || row.baseline_pod_uid === params.baseline_pod_uid) &&
       (!params.baseline_node || row.baseline_node_id === params.baseline_node) &&
       (!params.target_pod_uid || row.candidate_pod_uid === params.target_pod_uid) &&
       (!params.target_node || row.candidate_node_id === params.target_node));
     return <>
-      {hasComparison && <Metrics items={['Baseline pod', 'Comparison pod', 'Baseline only', 'Comparison only']
+      {preview && <Metrics items={['Baseline pod', 'Comparison pod', 'Baseline only', 'Comparison only']
         .map(label => [label, <SkeletonLine/>] as const)}/>}
       <div className="network-evidence-grid network-pod-diff-grid">
       <section className="panel network-pod-diff-list" aria-busy="true">
         <PanelHead title="Pod Diff" sub={podName || selectedPod}/>
         <Pending label="Loading comparisons"/>
-        {hasComparison && <div className="network-records"><div className="table-wrap">
+        {preview && <div className="network-records"><div className="table-wrap">
           <table className="network-record-table network-pod-diff-table">
             <thead><tr><th scope="col">Pod to compare</th><th scope="col">Baseline only</th><th scope="col">Comparison only</th></tr></thead>
-            <SkeletonTableRows columns={3}/>
+            <SkeletonTableRows columns={3} count={1}/>
           </table>
         </div></div>}
-        <DataSource>analysis.db / replica_differences</DataSource>
       </section>
       <section className="panel network-pod-diff-result" aria-busy="true">
         <PanelHead title="Difference Detail"/>
-        {hasComparison && <LoadingRows label="Loading comparison details" count={4}/>}
+        {preview && <div className="network-detail"><Pending label="Loading comparison details"/>
+          <h3>{field(preview,'baseline')} / {field(preview,'candidate')}</h3>
+          {preview.diff_category === 'network' && <SkeletonLine size="wide"/>}
+        </div>}
       </section>
       </div>
     </>;
@@ -170,7 +168,7 @@ export default function V13PodDiff({ params, caseId, podName, resolvingScope = f
             </tr></thead>
           <tbody>{pairs.map(p=><tr key={podKey(p.row,'candidate')} className={p===pair?'network-selected':undefined}><td><a href={link(p.row)} aria-current={p === pair ? "true" : undefined}>{field(p.row,'candidate')}</a></td>
             <td>{observations(p,'baseline_only').length}</td><td>{observations(p,'candidate_only').length}</td></tr>)}</tbody></table></div>
-      </div><DataSource>analysis.db / replica_differences</DataSource></section>
+      </div></section>
       <section className="panel network-pod-diff-result">
         {pair && activeEvidence?.ids.length && activeEvidence.node && activeEvidence.pod ?
           <InternalConnectionDetail key={caseId + ':' + params.diff_evidence} connection={activeEvidence} back={link(pair.row)}/> : <>

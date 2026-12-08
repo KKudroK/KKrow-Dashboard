@@ -93,6 +93,8 @@ export default function WorkloadMemory({ process, params, activeCase }: {
   const switchPage = (next: number) => go('workload', { ...base, memory_page: next, memory_row: null });
   const rowLink = (key: string) => href('workload', { ...base, memory_row: key });
   const shared = { activeCase, page, changePage: switchPage, sub: process.comm + ' · PID ' + process.host_pid, selectedId: params.memory_row };
+  const scopeKey = JSON.stringify([process.id, mode, params.fd, params.goroutine_id]);
+  const knownCounts = overview.data?.status !== 'unavailable' && overview.data && sameCase(overview.data, activeCase) ? overview.data.counts : undefined;
   const fdKey = (row: ResourceEvidence) => String(row.fd_row_id ?? [row.input_id, row.fd, row.file_address, row.target_address].join('/'));
   const threadKey = (row: ThreadEvidence) => [row.input_id, row.note_id, row.tid].join('/');
   const back = href('workload', { ...base, evidence: null, memory_row: null, memory_page: null, fd: null, goroutine_id: null });
@@ -105,6 +107,7 @@ export default function WorkloadMemory({ process, params, activeCase }: {
     <nav className="tabs memory-tabs" role="tablist" aria-label="프로세스 메모리 근거 유형">{tabs.map(([key, label]) =>
       <a key={key} role="tab" href={tabLink(key)} className={key === mode ? 'active' : undefined} aria-selected={key === mode} aria-current={key === mode ? 'page' : undefined}>{label}</a>)}</nav>
     {mode === 'resources' ? <MemoryRecords<ResourceEvidence> {...shared} title="열린 FD와 커널 자원" detailTitle="FD · 커널 자원 상세" query={files}
+      scopeKey={scopeKey} previewTotal={params.fd ? undefined : knownCounts?.resources} detailLabels={[]}
       controls={params.fd && <a className="btn" href={tabLink('resources')}>FD 전체</a>} preferred={row => Boolean(row.target_type && row.go_object_count)}
       empty="연결된 FD 근거가 없습니다." identify={fdKey} select={row => rowLink(fdKey(row))}
       columns={[
@@ -112,11 +115,13 @@ export default function WorkloadMemory({ process, params, activeCase }: {
         { label: 'Go 객체', cell: row => row.go_object_count + '개' }, { label: '관측 상태', cell: row => observation(row.status) }
       ]} render={row => <ResourceDetail row={row}/>}/>
       : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="수집 스레드" detailTitle="스레드 실행 위치" query={threads}
+        scopeKey={scopeKey} previewTotal={knownCounts?.threads} detailLabels={['실행 중 함수', '연결된 Go 스택']}
         empty="저장된 스레드 레지스터가 없습니다." identify={threadKey} select={row => rowLink(threadKey(row))}
         columns={[
           { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '실행 중 함수', cell: row => row.functions.join(', ') || '—' }
         ]} render={row => <ThreadDetail row={row} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
         : <MemoryRecords<StackEvidence> {...shared} title="Go 고루틴" detailTitle="고루틴 호출 스택" query={stacks}
+          scopeKey={scopeKey} previewTotal={params.goroutine_id ? undefined : knownCounts?.stacks} detailLabels={['대기 이유', '최상위 함수', '저장된 프레임 수']}
           controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>고루틴 전체</a>}
           empty="복원된 Go 고루틴 스택이 없습니다." identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
           columns={[

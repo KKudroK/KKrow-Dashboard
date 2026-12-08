@@ -1,5 +1,5 @@
 .workload-screen {
-  --workload-blue: #0619f5;
+  --workload-blue: var(--detail-action-accent);
   --workload-orange: #f09737;
   --workload-purple: #7f24d9;
   --workload-active-accent: var(--workload-blue);
@@ -90,16 +90,6 @@
 }
 .workload-screen .inspector .bottom-actions { gap: 12px; max-width: none; }
 .workload-screen .inspector .bottom-actions .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
-.workload-screen .btn.primary {
-  background: var(--workload-active-gradient) var(--workload-active-bg);
-  border-color: transparent;
-  box-shadow: none;
-}
-.workload-screen .btn.primary:hover:not(:disabled) {
-  background: var(--workload-active-gradient) var(--workload-active-bg);
-  filter: brightness(1.14);
-}
-
 @media (min-width: 736.8px) {
   .workload-screen .page-title, .workload-screen .metrics { margin-bottom: 19px; }
   .workload-screen .work-grid { min-height: max(572px, calc(var(--layout-height) - 264px)); }

@@ -209,8 +209,15 @@
   gap: 12px;
 }
 .live-indicators .indicators-select { min-height: 60px; }
+.indicator-list-skeleton { pointer-events: none; }
+.indicator-list-skeleton .indicator-value { display: grid; gap: 5px; }
+.indicator-list-skeleton .skeleton-line { height: 10px; }
 .live-indicators .indicators-select:last-child { border-bottom-color: transparent; }
 .live-indicators .indicator-verdict { font-weight: 650; overflow-wrap: anywhere; }
+:is(.live-indicators, .live-ioc-details) .indicator-verdict.amber { color: var(--accent-comparison); }
+:is(.live-indicators, .live-ioc-details) .indicator-verdict.purple {
+  color: oklch(from var(--accent-memory) 0.77 c h);
+}
 .live-indicators .indicators-select small { margin-top: 2px; color: var(--muted); }
 .indicator-pagination {
   display: flex;

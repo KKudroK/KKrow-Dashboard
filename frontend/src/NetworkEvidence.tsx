@@ -3,7 +3,7 @@ import { contextFor, otherEvidence } from './data';
 import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, socketSamples, timeWaitSamples, type DemoNetworkSocket } from './networkData';
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
 import type { RouteParams, UrlParams } from './routeTypes';
-import NetworkEvidenceOverview, { DataSource, MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
+import NetworkEvidenceOverview, { MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
 import { metricHelp, panelHelp } from './NetworkEvidenceHelp';
 import HelpTip from './live/HelpTip';
 
@@ -173,9 +173,9 @@ function labViews(setTab: TabLink) {
   };
 }
 
-function Records<Row extends { id: string }>({ model, rows, total, selected, select, page, size, link, categories: options, kind, provenance, titleHelp }: {
+function Records<Row extends { id: string }>({ model, rows, total, selected, select, page, size, link, categories: options, kind, titleHelp }: {
   model: RecordModel<Row>; rows: readonly Row[]; total: number; selected?: Row; select: (id: string) => string;
-  page: number; size: number; link: NetworkLink; categories?: typeof categories; kind: SocketCategory; provenance: string; titleHelp?: string;
+  page: number; size: number; link: NetworkLink; categories?: typeof categories; kind: SocketCategory; titleHelp?: string;
 }) {
   return <div className="network-evidence-grid">
     <section className="panel">
@@ -201,7 +201,6 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
       </div>
       {total > size && <Pager dragSelector=".table-wrap, .panel-head" page={page} total={total} size={size}
         onChange={p => { window.location.hash = link({ p, selected: undefined }); }}/>}
-      <DataSource>{provenance}</DataSource>
     </section>
     <section className="panel">
       <PanelHead title={model.detailTitle}/>
@@ -211,7 +210,7 @@ function Records<Row extends { id: string }>({ model, rows, total, selected, sel
         <Facts items={model.detail.fields.map(([label, value, key]): Fact => [label, shown(value), key])}/>
         {(model.detail.action || model.detail.secondaryAction) && <div className="network-detail-actions">
           {[model.detail.secondaryAction, model.detail.action].filter(action => action !== undefined).map(action =>
-            <a key={action.title} className={'btn' + (action.primary ? ' primary' : '')} href={action.href}>{action.title}</a>)}
+            <a key={action.title} className={'btn' + (action.primary ? ' primary detail-action' : '')} href={action.href}>{action.title}</a>)}
         </div>}
       </div> : <Empty>No details available.</Empty>}
     </section>
@@ -249,8 +248,7 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     const titleHelp = tab === 'arp' || tab === 'sessions' || tab === 'unix' ? panelHelp[tab] : undefined;
     return <>{heading}<Metrics items={model.metrics} labelExtra={titleHelp || tab === 'queues' ? metricHelp : undefined}/>
       <Records model={model} rows={rows} total={items.length} selected={selected} select={id => link({ selected: id, p: page })}
-        page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind} titleHelp={titleHelp}
-        provenance={legacy ? 'K-024 / sample records' : tab === 'unix' ? 'control-socket-lab / analysis-verified' : 'api-usage-lab / analysis-verified'}/>
+        page={page} size={size} link={link} categories={tab === 'sockets' ? categories : undefined} kind={kind} titleHelp={titleHelp}/>
     </>;
   }
 

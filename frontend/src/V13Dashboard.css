@@ -2,13 +2,27 @@
 .nav-item[aria-current] svg { color: var(--shell-text); }
 
 .case-info { position: relative; min-width: 0; max-width: 100%; }
-.case-info > summary { cursor: pointer; list-style: none; overflow: hidden; text-overflow: ellipsis; }
+.v13-app .topbar:has(.case-info[open]) { z-index: 6; }
+.case-info > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; }
 .case-info > summary::-webkit-details-marker { display: none; }
-.case-info > div {
-  position: absolute; z-index: 6; display: grid; gap: 6px; top: 100%; left: 0;
-  width: max-content; max-width: min(320px, 48vw); padding: 12px; border: 1px solid var(--border);
-  border-radius: 7px; background: var(--panel); overflow-wrap: anywhere;
+.case-info > summary svg { flex: none; }
+.case-info[open] > summary svg { transform: rotate(180deg); }
+.case-info > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
+.case-info-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.case-info > .case-info-panel {
+  position: absolute; z-index: 6; top: 100%; inset-inline-start: 0;
+  width: 318px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-light); box-shadow: 0 8px 22px #0005; font-size: 13px; line-height: 1.45;
+  color: var(--fg);
 }
+.case-info-facts { display: grid; gap: 6px; margin: 0; }
+.case-info-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.case-info-facts dt { color: var(--muted); font-size: 12px; }
+.case-info-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: end; }
+.case-info-status { text-transform: capitalize; }
+.case-info-facts > .case-info-run { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 3px; padding-top: 8px; border-top: 1px solid var(--border); }
+.case-info-run dd { text-align: start; }
+.case-info-run code { font: 400 12px/1.45 ui-monospace, Consolas, monospace; }
 
 .v13-toolbar { flex: none; align-items: center; padding: 9px 18px; gap: 8px 12px; }
 .v13-toolbar[hidden] { display: none; }
@@ -43,5 +57,6 @@
 @media (max-width: 736px) {
   .v13-toolbar { padding-inline: 12px; }
   .v13-toolbar input { width: min(140px, 40vw); }
-  .case-info > div { left: auto; right: 0; }
+  .case-info { position: static; }
+  .case-info > .case-info-panel { inset-inline: 12px; width: auto; max-width: 318px; }
 }

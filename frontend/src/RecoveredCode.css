@@ -120,8 +120,8 @@
 .function-tabs a:focus-visible, .recovered-source:focus-visible { outline-offset: -3px }
 .recovered-live .function-explorer { display: flex; flex-direction: column; min-height: 0; }
 .live-code-controls { padding: 12px 10px 0; }
-.live-code-controls .live-filter { display: grid; }
-.live-code-controls select { width: 100%; }
+.live-code-controls .live-filter { display: grid; grid-template-columns: minmax(0, 1fr); }
+.live-code-controls .live-filter select { width: 100%; min-width: 0; max-width: none; }
 .recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
 .recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
 @media (max-width: 880px) {

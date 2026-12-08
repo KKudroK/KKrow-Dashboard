@@ -116,6 +116,9 @@
 .live-ioc-details .ioc-finding-list > a:hover { background: var(--selection-hover-bg); }
 .live-ioc-details .ioc-finding-list > :last-child { border-bottom-color: transparent; }
 .indicator-source-context, .indicator-source-object { min-width: 0; }
+.indicator-source-skeleton { min-height: 46px; }
+.indicator-source-skeleton .indicator-source-context { display: grid; gap: 5px; }
+.indicator-source-skeleton .skeleton-line { height: 9px; }
 .indicator-source-context small, .indicator-source-object { color: var(--muted); }
 .indicator-source-object { font-size: 12px; }
 .indicator-source-object > :is(span, small) { display: block; overflow-wrap: anywhere; }

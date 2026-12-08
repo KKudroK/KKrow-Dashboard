@@ -131,7 +131,6 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
           : <div className="network-overview-empty">0 peers</div>}
       </section>
     </div>
-    <footer className="network-source mono">api-usage-lab / memory-net-lab</footer>
   </>;
 }
 
@@ -170,7 +169,6 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
         </tr>)}</tbody>
       </table></div>
       {!records.length && <Empty>No linked sockets match these filters.</Empty>}
-      <footer className="network-source mono">api-usage-lab / memory-net-lab</footer>
     </section>
   </>;
 }

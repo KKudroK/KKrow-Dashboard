@@ -1,11 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import RelationshipGraph, { PodDetails, processRuntime, type Relation } from '../WorkloadGraph';
-import { Facts, Metrics, PanelHead, Title, Empty, go, href, type Fact } from '../ui';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import RelationshipGraph, { PodDetails, WorkloadGraphSkeleton, processRuntime, type Relation } from '../WorkloadGraph';
+import { Facts, Metrics, PanelHead, Title, Empty, Pending, go, href, type Fact } from '../ui';
+import { SkeletonFacts, SkeletonLine } from '../Skeleton';
 import { pageSize, usePage, useApi, useScreenPreparation, QueryState, shortContainerId, shown, type LiveScreenProps } from './api';
 import type { Container, Page, Process, RouteParams, UrlParams, Workload as WorkloadRow } from './contracts';
 import NodeFilter from './NodeFilter';
 
 type ContainerChoice = Omit<Container, 'container_id'> & { container_id: string | null };
+
+function containerChoices(pod?: WorkloadRow): ContainerChoice[] {
+  return pod?.processes_unattributed.length
+    ? [...pod.containers, { id: 'unattributed', container_id: null, processes: pod.processes_unattributed }]
+    : pod?.containers ?? [];
+}
 
 function podLabel(pod: WorkloadRow) {
   const name = pod.pod_name?.trim();
@@ -26,9 +33,11 @@ function ProcessDetails({ process: p, container }: { process: Process; container
   }, [p.id]);
   const name = (container ? container.container_name : p.container_name)?.trim();
   const nameSource = container?.name_from_pod_inventory ? 'From Pod observations' : undefined;
+  const parent = p.parent_process;
   const facts: Fact[] = [
     ['Node', p.node_name],
     ['Runtime', processRuntime(p, true) ?? 'Unconfirmed'],
+    ...(parent ? [['Parent process', `${parent.comm} (PID ${parent.pid})`] as const] : []),
     p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
     name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', p.container_id || 'Unknown']
   ];
@@ -63,59 +72,62 @@ function selectedPod(items: WorkloadRow[], params: UrlParams, linkedUid: string 
   return pageStart || items.find(item => item.pod_uid && item.containers.length > 0) || items[0];
 }
 
-type LoadedWorkload = {
-  params: UrlParams;
-  node?: string;
-  process?: Process;
-  data: Page<WorkloadRow>;
-};
-
-export default function Workload({ params: requestedParams, activeCase, onPrepared }: LiveScreenProps) {
-  const requestedPod = podLinkParts(requestedParams.pod);
-  const requestedProcessId = requestedParams.process_id;
-  const process = useApi<Process>(!requestedParams.pod && requestedProcessId
-    ? '/processes/' + encodeURIComponent(requestedProcessId) : null);
-  const requestedNode = requestedParams.node || requestedPod?.[0] || process.data?.node_id;
-  const workloads = useApi<Page<WorkloadRow>>('/workloads', {
-    node: requestedNode, pod_uid: requestedPod?.[1] || process.data?.pod_uid, limit: pageSize, offset: 0
+export default function Workload({ params, activeCase, onPrepared }: LiveScreenProps) {
+  const rawPod = podLinkParts(params.pod);
+  const process = useApi<Process>(!params.pod && params.process_id
+    ? '/processes/' + encodeURIComponent(params.process_id) : null);
+  const fromProcess = process.data;
+  const node = params.node || rawPod?.[0] || fromProcess?.node_id;
+  const workloads = useApi<Page<WorkloadRow>>(process.loading || process.error ? null : '/workloads', {
+    node, pod_uid: rawPod?.[1] || fromProcess?.pod_uid, limit: pageSize, offset: 0
   }, 0, true);
   const loading = process.loading || workloads.loading;
-  const [loaded, setLoaded] = useState<LoadedWorkload>();
+  const lastItems = useRef<readonly WorkloadRow[]>([]);
   useLayoutEffect(() => {
-    if (!loading && !process.error && workloads.data) {
-      setLoaded({ params: requestedParams, node: requestedNode, process: process.data, data: workloads.data });
-    }
-  }, [loading, process.data, process.error, requestedNode, requestedParams, workloads.data]);
+    if (workloads.data?.items.length) lastItems.current = workloads.data.items;
+  }, [workloads.data]);
 
-  // Keep the previous selection, links and data together until the new scope is ready.
-  const previous = loading ? loaded : undefined;
-  const params = previous?.params ?? requestedParams;
   const page = usePage(params);
   const preparing = useScreenPreparation(onPrepared, process, workloads);
   const { pod: podId, container: containerId, process_id: processId } = params;
-  const rawPod = previous ? podLinkParts(podId) : requestedPod;
-  const fromProcess = previous ? previous.process : process.data;
-  const node = previous ? previous.node : requestedNode;
-  const data = loading ? previous?.data : workloads.data;
-  const workloadError = previous ? undefined : workloads.error;
+  const data = workloads.data;
+  const workloadError = workloads.error;
   const link = (changes: RouteParams) => href('workload', { ...params, node, process: null, ...changes });
   const items = data?.items || [];
   const pod = selectedPod(items, params, rawPod?.[1], fromProcess, page);
-  const containers: ContainerChoice[] = pod?.processes_unattributed.length
-    ? [...pod.containers, { id: 'unattributed', container_id: null, processes: pod.processes_unattributed }]
-    : pod?.containers ?? [];
+  const containers = containerChoices(pod);
   const conflictingLink = !pod && podId && items.some(item => item.conflict_id === podId);
   const processRequested = Boolean(processId || params.process);
   const matchesProcess = (item: Process) => item.id === processId || Boolean(params.process && item.process_key === params.process);
+  const matchesContainer = (item: ContainerChoice) => item.id === containerId || item.container_id === containerId ||
+    (containerId === '__unattributed__' && !item.container_id);
   const container = containerId
-    ? containers.find(item => item.id === containerId || item.container_id === containerId ||
-        (containerId === '__unattributed__' && !item.container_id))
+    ? containers.find(matchesContainer)
     : processRequested ? containers.find(item => item.processes.some(matchesProcess)) : containers[0];
   const processes = container?.processes || [];
   const processList = container && pod?.node_id
     ? href('processes', { node: pod.node_id, pod: pod.pod_uid, container_id: container.container_id, workload_scope: true })
     : href('processes', { node, pod: pod?.pod_uid });
   const selectedProcess = processRequested ? processes.find(matchesProcess) : undefined;
+  const previewItems = loading
+    ? ((workloads.firstPage as readonly WorkloadRow[] | undefined) ?? lastItems.current)
+      .filter(item => !node || item.node_id === node)
+    : [];
+  const previewPod = selectedPod(previewItems, params, rawPod?.[1], fromProcess, page);
+  const previewContainers = containerChoices(previewPod);
+  const previewContainer = containerId ? previewContainers.find(matchesContainer)
+    : processRequested ? previewContainers.find(item => item.processes.some(matchesProcess)) : previewContainers[0];
+  const previewProcesses = previewContainer?.processes;
+  const previewProcess = processRequested
+    ? previewProcesses?.find(matchesProcess) ?? (!podId && !containerId ? fromProcess : undefined)
+    : undefined;
+  const unscoped = !node && !podId && !containerId && !processRequested && page === 1;
+  const pendingPodCount = previewPod ? (podId || fromProcess ? 1 : previewItems.length)
+    : unscoped ? activeCase.counts.pods : 0;
+  const pendingStep = previewContainer && (containerId || processRequested) ? 'processes'
+    : previewPod && podId ? 'containers' : 'pods';
+  const showWorkloadSkeleton = loading && pendingPodCount > 0;
+  const showInspectorSkeleton = loading && Boolean(processRequested ? previewProcess : previewPod?.pod_uid || pendingPodCount);
   const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && data
     ? fromProcess : undefined;
   const workloadContext = pod ? (pod.node_name || 'Unknown node') + ' / Namespace ' + (pod.namespace || 'Unknown') :
@@ -142,7 +154,9 @@ export default function Workload({ params: requestedParams, activeCase, onPrepar
       <section className="panel graph-panel" aria-busy={loading}>
         <PanelHead title="Workload Explorer" sub={workloadContext}
           end={<NodeFilter language="en" nodes={activeCase.nodes} selected={node} onChange={value => go('workload', { node: value })}/>}/>
-        <QueryState query={{ ...workloads, data, error: workloadError }} language="en">{data => {
+        <QueryState query={workloads} language="en" fallback={showWorkloadSkeleton ?
+          <WorkloadGraphSkeleton counts={{ pods: pendingPodCount, containers: previewContainers.length, processes: previewProcesses?.length ?? 0 }}
+            step={pendingStep}/> : loading ? <Pending label="Loading workloads"/> : null}>{data => {
           if (!data.items.length) return <Empty>No workload records found.</Empty>;
           return <RelationshipGraph podList={href('pods', { view: 'records', node })} processList={processList} relations={relations} containerCount={pod?.containers.length ?? 0}
               podCount={new Set(data.items.flatMap(item => item.pod_uid ? [item.pod_uid] : [])).size}
@@ -180,8 +194,13 @@ export default function Workload({ params: requestedParams, activeCase, onPrepar
           standaloneProcess ? <>
             <Empty>This process has no confirmed workload in the current scope.</Empty>
             <ProcessDetails process={standaloneProcess}/>
-          </> : !previous && process.error ? <QueryState query={process} language="en">{() => null}</QueryState> :
-            !workloadError && (!loading || previous) && <Empty>{processRequested ?
+          </> : process.error ? <QueryState query={process} language="en">{() => null}</QueryState> :
+            showInspectorSkeleton ? <div className="detail-body">
+              <Pending label="Loading workload details"/>
+              <h3>{previewProcess?.comm ?? (previewPod ? podLabel(previewPod) : <SkeletonLine size="medium"/>)}</h3>
+              <SkeletonFacts labels={processRequested ? ['Node', 'Runtime', 'Pod', 'Container'] : ['Node', 'Namespace', 'Pod UID']}/>
+            </div> :
+            !workloadError && !loading && <Empty>{processRequested ?
               'This process was not found in the selected workload.' : conflictingLink ?
                 'This Pod was observed running on multiple nodes. Select a Pod entry for the node you want to inspect.' : podId && !pod ?
                 'The selected Pod was not found in the current node scope.' : 'No Pod to display.'}</Empty>}

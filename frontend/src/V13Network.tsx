@@ -2,10 +2,9 @@ import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Empty, Pager, PanelHead, Pending, Title, go, href } from './ui';
 import { useCollection, useCollectionRead, useNetworkRead } from './useCollection';
-import { SkeletonLine, SkeletonTableRows } from './Skeleton';
+import { LoadingValue, SkeletonLine, SkeletonTableRows } from './Skeleton';
 import V13NetworkEvidence from './V13NetworkEvidence';
 import FilterMenu from './FilterMenu';
-import NetworkRecordSearch from './NetworkRecordSearch';
 import HelpTip from './live/HelpTip';
 import { apiUrl, canonicalIp, endpoint, evidenceLink, networkReadPlan, indexConnections, knownInternalFlows, knownInternalServices, matchesPeer, missingSocketReferences, networkFilters, rowKey, scopeOptions, separateSocketGroup, separateSocketGroups, socketConnections, socketScope, tables, translatedDestination, type ConnectionIndex, type InternalSocketEvidence, type Row } from './networkEvidenceV13';
 import type { UrlParams } from './routeTypes';
@@ -31,17 +30,6 @@ function distributions(buckets: Overview['pods'], scope?: string): Bucket[] {
   }).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 const percent = (count: number, total: number) => total ? 100 * count / total : 0;
-const externalCandidateHelp = [
-  { heading: '판정에 쓰는 IP', items: [
-    '소켓에서 복원한 상대 IP',
-    '노드의 conntrack에 기록된 목적지 IP',
-  ] },
-  { heading: '클러스터 내부로 분류하는 경우', items: [
-    '수집된 Pod 또는 Service의 IP와 일치',
-    '같은 노드의 conntrack에서 Service IP, 포트, 프로토콜이 일치하고 내부 Pod로 연결됨',
-    '해당 연결의 conntrack이나 양쪽 소켓에서 내부 상대를 확인함',
-  ] },
-];
 const unknownScopeHelp = [
   '소켓은 본체를 복원했지만 상대 IP가 없거나 해석되지 않은 기록입니다.',
   'FD 참조는 파일 디스크립터가 가리키는 주소에 해당하는 소켓 본체를 같은 노드에서 찾지 못한 경우입니다.',
@@ -91,8 +79,8 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
   </section>;
 }
 
-function PeerSockets({ params, sockets, caseId, addresses, internal, connectionIndex, scopeLabel, pending }: {
-  params: UrlParams; sockets: readonly Socket[]; caseId: string; addresses: ReadonlySet<string>;
+function PeerSockets({ params, sockets, addresses, internal, connectionIndex, scopeLabel, pending }: {
+  params: UrlParams; sockets: readonly Socket[]; addresses: ReadonlySet<string>;
   internal: InternalSocketEvidence; connectionIndex: ConnectionIndex; scopeLabel?: string; pending: boolean;
 }) {
   const rows = sockets.filter(row => matchesPeer(row, params.peerIp, params.peerPort) &&
@@ -111,7 +99,10 @@ function PeerSockets({ params, sockets, caseId, addresses, internal, connectionI
   </div>}>Network</Title><div className="network-body">
     <section className="panel network-peer-summary"><div><small>Peer address</small>
       <p className="network-address mono"><i className={'dot ' + tone}/>{endpoint(params.peerIp,params.peerPort)}</p></div>
-      <div className="network-scope-total">{showSkeleton ? <SkeletonLine/> : <b>{pending ? '—' : rows.length}</b>} sockets</div></section>
+      <div className="network-scope-total">
+        {pending ? <LoadingValue hasPreview={showSkeleton}/> : <b>{rows.length}</b>}
+        {(!pending || showSkeleton) && ' sockets'}
+      </div></section>
     <section className="panel network-linked" aria-busy={pending}><PanelHead title="Linked sockets" sub="Recorded kernel evidence"/>
       {pending && <Pending label="Loading linked sockets"/>}
       {(pending ? showSkeleton : rows.length > 0) ? <div className="table-wrap network-scroll-list" role="region" aria-label="Sockets for this peer" tabIndex={pending ? undefined : 0}>
@@ -130,7 +121,7 @@ function PeerSockets({ params, sockets, caseId, addresses, internal, connectionI
               })}</ul> : '—'}</td>
               <td>{destinations.length > 1 ? 'Multiple candidates' : destinations[0] || '—'}</td></tr>;
           })}</tbody>}</table></div> : !pending && <Empty>No sockets recorded for this peer.</Empty>}
-      <footer className="network-source mono">{caseId} / analysis.db</footer></section>
+    </section>
   </div></div>;
 }
 
@@ -187,7 +178,7 @@ function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: 
       (plan.references && !refs) || (resolveDiffPod && !processPage);
   const sockets = result?.items || firstPage || [];
   if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal}
-    connectionIndex={connectionIndex} caseId={caseId} scopeLabel={scopeLabel} pending={pending}/>;
+    connectionIndex={connectionIndex} scopeLabel={scopeLabel} pending={pending}/>;
   const workloadPod = scope.workload_pod || (resolveDiffPod && processPage?.total === 1 ? processPage.items[0]?.pod_uid : undefined);
   const diffPod = workloadPod || scope.pod;
   return <V13NetworkEvidence params={workloadPod ? {...params, workload_pod: workloadPod} : params} diffPodName={findPodName(diffPod)}
@@ -232,7 +223,6 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
   const showSkeleton = loading && hasRecordedSockets && !unknown && !selectedScope && !scope.node && !scope.pod && !scope.pid;
   return <div className="network-screen live-screen">
     <Title sub={scopeLabel} end={unknown ? <a className="btn" href={href('network',scope)}>Back to network scope</a> : <div className="network-actions">
-      <NetworkRecordSearch node={scope.node}/>
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
       {selectedScope && <a className="btn" href={href('network',scope)}>Clear scope filter</a>}
       <a className="btn" href={evidenceLink('overview', scope)}>Evidence</a>
@@ -251,17 +241,14 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
           <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : <SkeletonLine/>}</div>
         <div className="network-scopes">
           {scopeOptions.map(([id,label,color]) => id === 'external_candidate' ? <div key={id} className={'network-scope-multi '+color}>
-            <span className="network-scope-label">
-              {scopeCounts[id] || externalCount
-                ? <a className="network-scope-title" href={evidenceLink('sockets',scope,{kind:scopeCounts[id] ? 'external' : 'conntrack',scope:id})}>
-                  <i className="dot" aria-hidden="true"/>{label}</a>
-                : <span className="network-scope-title"><i className="dot" aria-hidden="true"/>{label}</span>}
-              <HelpTip lang="ko" text={externalCandidateHelp}/>
-            </span>
+            <span><i className="dot" aria-hidden="true"/>{label}</span>
             <small className="network-scope-stats network-scope-unknown-stats">
-              {scopeCounts[id] ? <a href={evidenceLink('sockets',scope,{kind:'external',scope:id})}>Sockets <strong>{scopeCounts[id]}</strong></a>
+              {scopeCounts[id] ? <a className="network-scope-primary" href={evidenceLink('sockets',scope,{kind:'external',scope:id})}
+                aria-label={`${label} sockets ${scopeCounts[id]}`}>Sockets <strong>{scopeCounts[id]}</strong></a>
                 : <span>Sockets <strong>{loading ? <SkeletonLine size="wide"/> : 0}</strong></span>}
-              {externalCount ? <a href={evidenceLink('sockets',scope,{kind:'conntrack',scope:id})}>conntrack <strong>{externalCount}</strong></a>
+              {externalCount ? <a className={scopeCounts[id] ? 'network-scope-secondary' : 'network-scope-primary'}
+                href={evidenceLink('sockets',scope,{kind:'conntrack',scope:id})} aria-label={`${label} conntrack ${externalCount}`}>
+                conntrack <strong>{externalCount}</strong></a>
                 : <span>conntrack <strong>{loading ? <SkeletonLine size="wide"/> : externalCount ?? '—'}</strong></span>}
             </small></div> : id === 'unknown' ?
             <div key={id} className={'network-scope-unknown ' + color}>

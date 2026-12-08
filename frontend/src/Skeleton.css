@@ -11,6 +11,7 @@
 .skeleton-wide { width: 78%; }
 .skeleton-medium { width: 58%; }
 .skeleton-short { width: 34%; }
+.loading-value { display: block; min-height: 1em; }
 .skeleton-rows { display: grid; gap: 0; padding: 18px 21px; }
 .skeleton-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); align-items: center; gap: 14px; min-height: 52px; border-bottom: 1px solid var(--subtle); }
 .skeleton-row .skeleton-line { max-width: 310px; }

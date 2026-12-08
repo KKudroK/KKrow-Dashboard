@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Empty, Facts, href } from './ui';
+import { Empty, Facts, Pending, href } from './ui';
+import { SkeletonLine } from './Skeleton';
 import './Workload.css';
 import './WorkloadGraph.css';
 
@@ -75,6 +76,27 @@ const stepMeta = {
   containers: { name: 'Containers', color: 'amber' },
   processes: { name: 'Processes', color: 'purple' },
 } satisfies Record<Step, { name: string; color: string }>;
+
+export function WorkloadGraphSkeleton({ counts, step }: { counts: Record<Step, number>; step: Step }) {
+  return <div className="graph-scroll">
+    <Pending label="Loading workload relationships"/>
+    <div aria-hidden="true" className="workload-steps">
+      {steps.map(key => <span key={key} className={'btn ' + stepMeta[key].color}
+        data-current={key === step || undefined}>{stepMeta[key].name}</span>)}
+    </div>
+    <div aria-hidden="true" className="graph live-workload-graph" data-step={step}>
+      {steps.map(key => <div key={key} className={'workload-' + key}>
+        <div className={'node-column ' + stepMeta[key].color}>
+          <div className="column-label"><span>{stepMeta[key].name}</span></div>
+          <div className="node-list">
+            {Array.from({ length: Math.min(counts[key], 5) }, (_, index) =>
+              <div key={index} className="node"><SkeletonLine size={index % 2 ? 'medium' : 'wide'}/></div>)}
+          </div>
+        </div>
+      </div>)}
+    </div>
+  </div>;
+}
 
 export default function RelationshipGraph({ pods, podCount, containers, containerCount, processes, relations, podList, processList, selectionStep = 'pods' }: {
   pods: WorkloadCard[]; podCount: number; containers: WorkloadCard[]; containerCount: number;

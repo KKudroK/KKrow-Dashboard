@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Metrics, Pager, Pending, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
 import Sidebar from './Sidebar';
 import { LoadingRows, SkeletonTableRows } from './Skeleton';
@@ -23,6 +24,54 @@ type Summary = {
   nodes: { node_id: string; node_name: string; kernel_release: string; overall_status: string }[];
 };
 type Envelope<T> = { case_id: string; data: T; error?: { message: string } };
+
+function CaseInfo({ caseId, summary, english, failed }: {
+  caseId: string; summary: Summary | null; english: boolean; failed: boolean;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  useEffect(() => {
+    function close() {
+      if (disclosure.current) disclosure.current.open = false;
+    }
+    function dismissOutside(event: PointerEvent) {
+      const details = disclosure.current;
+      if (details?.open && event.target instanceof Node && !details.contains(event.target)) close();
+    }
+    document.addEventListener('pointerdown', dismissOutside, true);
+    window.addEventListener('hashchange', close);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      window.removeEventListener('hashchange', close);
+    };
+  }, []);
+
+  return <details className="case-info" ref={disclosure}
+    onPointerLeave={event => {
+      if (event.pointerType === 'mouse') event.currentTarget.open = false;
+    }} onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape' || !event.currentTarget.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.open = false;
+      trigger.current?.focus();
+    }}>
+    <summary className="case-id" ref={trigger}>
+      <span aria-hidden="true">/</span><span className="case-info-label">{caseId || (english ? 'Analysis Results' : '분석 결과')}</span>
+      <ChevronDown size={13} aria-hidden="true"/>
+    </summary>
+    <div className="case-info-panel">{summary ? <dl className="case-info-facts">
+      <div><dt>{english ? 'Analysis status' : '분석 상태'}</dt><dd className="case-info-status">{summary.overall_status}</dd></div>
+      <div><dt>{english ? 'View status' : '화면 상태'}</dt><dd className="case-info-status">{summary.view_state}</dd></div>
+      <div><dt>{english ? 'Schema version' : '스키마 버전'}</dt><dd>{summary.schema_version}</dd></div>
+      <div className="case-info-run"><dt>{english ? 'Run ID' : '실행 ID'}</dt><dd><code>{summary.run_id}</code></dd></div>
+    </dl> : <p role="status">{failed ? (english ? 'Analysis details unavailable.' : '분석 정보를 확인할 수 없습니다.')
+      : (english ? 'Loading analysis results.' : '분석 결과를 불러오는 중입니다.')}</p>}</div>
+  </details>;
+}
+
 type Field = { key: string; title: string };
 type Section = {
   id: string;
@@ -277,11 +326,7 @@ export default function V13Dashboard() {
       language={english ? 'en' : 'ko'}/>
     <div className="workspace">
       <header className="topbar"><span>Dashboard</span>
-        <details className="case-info"><summary className="case-id"><span aria-hidden="true">/  </span>{caseId || (english ? 'Analysis Results' : '분석 결과')}</summary>
-          <div>{summary ? <><b>{summary.run_id}</b><span>{english ? 'Schema' : '스키마'} {summary.schema_version}</span>
-            <span>{english ? 'Analysis status' : '분석 상태'} {summary.overall_status} / {english ? 'View' : '뷰'} {summary.view_state}</span></>
-            : english ? 'Loading analysis results.' : '분석 결과를 불러오는 중입니다.'}</div>
-        </details>
+        <CaseInfo caseId={caseId} summary={summary} english={english} failed={!!summaryError}/>
       </header>
       <main id="main" tabIndex={-1}>
         {live ? <LiveScreen page={workload ? 'workload' : page} params={params} language={language}/> : <div className="network-screen live-screen">

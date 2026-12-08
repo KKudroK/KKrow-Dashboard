@@ -1,8 +1,16 @@
-import { Pending } from './ui';
+import { Facts, Pending } from './ui';
 import './Skeleton.css';
 
 export function SkeletonLine({ size = 'full' }: { size?: 'full' | 'wide' | 'medium' | 'short' }) {
   return <span className={'skeleton-line skeleton-' + size} aria-hidden="true"/>;
+}
+
+export function LoadingValue({ hasPreview = false }: { hasPreview?: boolean }) {
+  return hasPreview ? <SkeletonLine/> : <span className="loading-value"><Pending label="Loading value"/></span>;
+}
+
+export function SkeletonFacts({ labels }: { labels: readonly string[] }) {
+  return <Facts items={labels.map(label => [label, <SkeletonLine size="medium"/>])}/>;
 }
 
 function Rows({ count = 5 }: { count?: number }) {

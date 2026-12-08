@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Empty, PanelHead, Pending, Title, go, href } from '../ui';
 import { OutcomeCounts } from '../IndicatorDetails';
+import { SkeletonLine } from '../Skeleton';
 import { pageSize, usePage, useApi, QueryState, shown } from './api';
 import type { Indicator, IndicatorDetail, IndicatorPage, LookupStatus, RouteParams, UrlParams } from './contracts';
 import FilterMenu from './FilterMenu';
@@ -22,6 +23,9 @@ const sourceLabels: Record<string, string> = {
   sessions: 'Session',
   drift_files: 'File',
 };
+const indicatorColumns = <div className="indicators-row indicators-column-head">
+  <span>Indicator</span><span>VirusTotal verdict</span><span>Evidence</span><span/>
+</div>;
 
 function displayValue({ kind, value }: Indicator) {
   const service = kind === 'domain' ? serviceDnsName.exec(value) : null;
@@ -64,6 +68,17 @@ function ReportTimes({ item }: { item: Indicator }) {
   </dl>;
 }
 
+function FindingSkeleton({ count }: { count: number }) {
+  return <>
+    <Pending label="Loading observation sources"/>
+    {Array.from({ length: Math.min(count, 4) }, (_, index) =>
+      <div className="live-finding-card indicator-source-skeleton" aria-hidden="true" key={index}>
+        <span className="indicator-source-context"><SkeletonLine size="short"/><SkeletonLine size="medium"/></span>
+        <span className="indicator-source-object"><SkeletonLine size="wide"/></span>
+      </div>)}
+  </>;
+}
+
 function MoreFindings({ id, offset, total }: { id: string; offset: number; total: number }) {
   const marker = useRef<HTMLElement>(null);
   const [requested, setRequested] = useState(false);
@@ -77,7 +92,8 @@ function MoreFindings({ id, offset, total }: { id: string; offset: number; total
     return () => observer.disconnect();
   }, [requested]);
 
-  if (!requested || query.loading) return <small ref={marker}>Showing {offset} of {total} observations</small>;
+  if (!requested) return <small ref={marker}>Showing {offset} of {total} observations</small>;
+  if (query.loading) return <FindingSkeleton count={total - offset}/>;
   return <QueryState language="en" query={query}>{page => <FindingBatch item={page} offset={offset}/>}</QueryState>;
 }
 
@@ -113,7 +129,7 @@ function FindingBatch({ item, offset = 0 }: { item: IndicatorDetail; offset?: nu
   </>;
 }
 
-function DetailPage({ item, back }: { item: IndicatorDetail; back: string }) {
+function DetailPage({ item, detail, back }: { item: Indicator; detail?: IndicatorDetail; back: string }) {
   const score = reputation(item);
   return <div className="ioc-details live-ioc-details">
     <Title sub={kindLabel(item.kind)} end={<a className="btn" href={back}>Back to list</a>}><span className="mono">{item.value}</span></Title>
@@ -134,11 +150,31 @@ function DetailPage({ item, back }: { item: IndicatorDetail; back: string }) {
         <PanelHead title={sourceHeading} end={<small>{observationCount(item.evidence_count)}
           {item.workload_count ? ' / ' + workloadCount(item.workload_count) : null}</small>}/>
         <div className="ioc-finding-list" role="region" aria-label={sourceHeading} tabIndex={0}>
-          <FindingBatch key={item.id} item={item}/>
+          {detail ? <FindingBatch key={item.id} item={detail}/>
+            : item.evidence_count > 0 ? <FindingSkeleton count={item.evidence_count}/>
+              : <Empty>No observation sources were recorded.</Empty>}
         </div>
       </section>
     </div>
   </div>;
+}
+
+function DetectionSkeleton({ count }: { count: number }) {
+  return <>
+    <Pending label="Loading VirusTotal detections"/>
+    {indicatorColumns}
+    {Array.from({ length: Math.min(count, 4) }, (_, index) =>
+      <div key={index} className="indicators-row indicators-select indicator-list-skeleton" aria-hidden="true">
+        <span className="indicator-value"><SkeletonLine size="wide"/><SkeletonLine size="short"/></span>
+        <SkeletonLine size="medium"/><SkeletonLine size="medium"/><span/>
+      </div>)}
+  </>;
+}
+
+function EmptyDetections({ summary }: { summary: IndicatorPage['summary'] }) {
+  return <Empty>{summary.stored_reports === 0 ? 'No VirusTotal reports are stored for indicators observed in this case.'
+    : summary.flagged === 0 ? 'No stored VirusTotal report flagged an observed indicator as malicious or suspicious.'
+      : 'No matching detections on this page.'}</Empty>;
 }
 
 export default function Indicators({ params }: { params: UrlParams }) {
@@ -150,7 +186,14 @@ export default function Indicators({ params }: { params: UrlParams }) {
   }, 5000);
   const id = full ? params.indicator_id : undefined;
   const detail = useApi<IndicatorDetail>(id ? '/indicators/' + encodeURIComponent(id) : null, {}, 5000);
-  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.limit)) : 1;
+  const lastList = useRef<{ kind: typeof kind; data: IndicatorPage } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (list.data) lastList.current = { kind, data: list.data };
+  }, [kind, list.data]);
+  const matchingList = lastList.current?.kind === kind ? lastList.current?.data : undefined;
+  const knownList = list.data ?? (list.loading ? matchingList : undefined);
+  const pages = knownList ? Math.max(1, Math.ceil(knownList.total / knownList.limit)) : 1;
+  const pendingCount = matchingList ? Math.max(0, matchingList.total - (page - 1) * pageSize) : undefined;
 
   const link = (changes: RouteParams) => href('indicators', {
     kind, page: page > 1 ? page : null, ...changes
@@ -160,25 +203,26 @@ export default function Indicators({ params }: { params: UrlParams }) {
   const back = link({ indicator_id: id });
 
   if (full) {
+    const preview = lastList.current?.data.items.find(item => item.id === id);
     return <QueryState language="en" query={detail}
-      fallback={<div className="ioc-details"><Title end={<a className="btn" href={back}>Back to list</a>}>Indicator Details</Title>
-        <Pending label="Loading indicator details"/></div>}>
-      {item => <DetailPage item={item} back={back}/>}
+      fallback={preview ? <DetailPage item={preview} back={back}/>
+        : <div className="ioc-details"><Title end={<a className="btn" href={back}>Back to list</a>}>Indicator Details</Title>
+          <Pending label="Loading indicator details"/></div>}>
+      {item => <DetailPage item={item} detail={item} back={back}/>}
     </QueryState>;
   }
 
   return <div className="indicators-screen indicators-dashboard live-indicators live-screen">
     <Title>Indicators</Title>
     <section className="panel indicators-results">
-      <PanelHead title="VirusTotal Detections" sub={list.data ?
-        list.data.total.toLocaleString('en-US') + (list.data.total === 1 ? ' detection' : ' detections') +
-        (list.data.total ? ' from saved reports' : '') : undefined}
+      <PanelHead title="VirusTotal Detections" sub={knownList ?
+        knownList.total.toLocaleString('en-US') + (knownList.total === 1 ? ' detection' : ' detections') +
+        (knownList.total ? ' from saved reports' : '') : undefined}
         end={<FilterMenu language="en" allLabel="All" name="Type" options={kindOptions} selected={kind} onChange={kind => updateFilter({ kind })}/>}/>
       <div className="indicators-list" role="region" aria-label="Detected indicators" tabIndex={0}>
-        <QueryState language="en" query={list} fallback={<Pending label="Loading VirusTotal detections"/>}>{data => data.items.length ? <>
-          <div className="indicators-row indicators-column-head">
-            <span>Indicator</span><span>VirusTotal verdict</span><span>Evidence</span><span/>
-          </div>
+        <QueryState language="en" query={list} fallback={pendingCount === undefined ? <Pending label="Loading VirusTotal detections"/>
+          : pendingCount > 0 ? <DetectionSkeleton count={pendingCount}/> : matchingList && <EmptyDetections summary={matchingList.summary}/>}>{data => data.items.length ? <>
+          {indicatorColumns}
           {data.items.map(row => {
             const { name, namespace } = displayValue(row);
             const score = reputation(row);
@@ -197,12 +241,10 @@ export default function Indicators({ params }: { params: UrlParams }) {
               <ArrowRight size={16} aria-hidden="true"/>
             </a>;
           })}
-        </> : <Empty>{data.summary.stored_reports === 0 ? 'No VirusTotal reports are stored for indicators observed in this case.'
-          : data.summary.flagged === 0 ? 'No stored VirusTotal report flagged an observed indicator as malicious or suspicious.'
-          : 'No matching detections on this page.'}</Empty>}
+        </> : <EmptyDetections summary={data.summary}/>}
         </QueryState>
       </div>
-      {list.data && (pages > 1 || page > 1) && <nav className="indicator-pagination" aria-label="Indicator pages">
+      {knownList && (pages > 1 || page > 1) && <nav className="indicator-pagination" aria-label="Indicator pages">
         <button className="btn" type="button" disabled={page <= 1}
           onClick={() => changePage(Math.min(page - 1, pages))}>Previous</button>
         <small>Page {page} of {pages}</small>

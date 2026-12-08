@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
 import { Facts, PanelHead } from './ui';
-import { LoadingRows, SkeletonLine } from './Skeleton';
+import { LoadingRows, LoadingValue } from './Skeleton';
 
 export const evidenceSections = [
   ['sockets', 'Sockets', 'Socket Records', Database],
@@ -14,10 +14,6 @@ export const evidenceSections = [
 
 export type EvidenceSection = (typeof evidenceSections)[number][0];
 export type Bar = readonly [label: string, value: number, display?: ReactNode];
-
-export function DataSource({ children }: { children: ReactNode }) {
-  return <footer className="network-card-source mono"><Database size={16} aria-hidden="true"/>{children}</footer>;
-}
 
 const tones = ['blue', 'purple', 'amber'];
 
@@ -49,13 +45,13 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
           <Icon size={17} aria-hidden="true"/>{label}<ChevronRight size={15} aria-hidden="true"/>
         </a>)}
       </nav>
-      <DataSource>{source}</DataSource>
     </section>
     <section className="panel" aria-busy={tcpLoading}>
       <PanelHead title="TCP State Distribution" sub={stateSource}/>
       <div className="network-detail" tabIndex={0}>
         <h3>TCP states</h3><p className="mono network-tcp-state-count">
-          {tcpLoading && hasTcpPreview ? <SkeletonLine/> : tcpCount ?? '—'} sockets
+          {tcpLoading ? <LoadingValue hasPreview={hasTcpPreview}/> : tcpCount ?? '—'}
+          {(!tcpLoading || hasTcpPreview) && ' sockets'}
         </p>
         <div className="network-state-bars">
           {tcpLoading ? <LoadingRows label="Loading TCP states" hasRecords={hasTcpPreview ?? false} count={3}/> :
@@ -65,7 +61,7 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
         <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>
         <div className="network-detail-actions">
           <a className="btn" href={indicatorsLink}>View indicators for this dump</a>
-          <a className="btn primary" href={sectionLink('sockets')}>Open socket records</a>
+          <a className="btn primary detail-action" href={sectionLink('sockets')}>Open socket records</a>
         </div>
       </div>
     </section>

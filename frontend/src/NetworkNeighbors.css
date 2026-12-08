@@ -26,17 +26,15 @@
 
 .network-screen .neighbor-grid .panel-head { min-height: 60px; padding: 12px 18px; }
 .neighbor-grid .network-records { padding: 8px 12px 10px; }
-.neighbor-grid .network-card-source { min-height: 42px; padding: 9px 18px; }
-.neighbor-grid .network-record-table { width: 100%; min-width: 0; table-layout: fixed; border-spacing: 0; }
+.neighbor-grid .network-record-table { width: 100%; min-width: 0; table-layout: fixed; }
 .neighbor-grid .network-record-table th { font-size: 12px; padding: 10px; }
 .neighbor-grid .network-record-table th:last-child { width: 24%; }
 .neighbor-grid .network-record-table td {
-  padding: 9px 10px; border: 0; border-bottom: 1px solid var(--subtle); border-radius: 0;
-  background: transparent; overflow-wrap: anywhere; white-space: normal;
+  padding: 9px 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .neighbor-grid .network-record-table td small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.25; color: var(--muted); }
-.neighbor-grid .network-record-table tr:hover td { background: var(--selection-hover-bg); }
-.neighbor-grid .network-record-table tr.network-selected td { background: var(--selection-bg); border-color: transparent; }
 .neighbor-address, .neighbor-detail .facts dd {
   font-family: ui-monospace, Consolas, monospace;
   font-variant-numeric: tabular-nums;

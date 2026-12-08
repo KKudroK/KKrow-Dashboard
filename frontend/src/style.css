@@ -23,12 +23,17 @@
   --metric-edge: linear-gradient(142deg, #49545e, #2e353e);
   --graph-sheen: linear-gradient(114deg, var(--surface-low), var(--surface-deep));
   --graph-card-sheen: linear-gradient(141deg, var(--panel) 10%, var(--surface-light) 40%, var(--surface-mid) 82%);
+  --graph-card-active-sheen: linear-gradient(141deg,
+    color-mix(in srgb, var(--selection-bg) 76%, var(--blue)) 10%,
+    color-mix(in srgb, var(--selection-bg) 90%, var(--blue)) 40%,
+    var(--selection-bg) 82%);
   --button-sheen: linear-gradient(180deg, color-mix(in srgb, var(--panel) 32%, transparent), color-mix(in srgb, var(--bg) 28%, transparent));
   --border: #353e48;
   --subtle: #2d353e;
   --fg: #E5E9F0;
   --muted: #aab5c0;
   --accent-selection: #0013f5;
+  --detail-action-accent: #0619f5;
   --accent-comparison: #ff8900;
   --accent-memory: #6e01d9;
   --accent-danger: #ff342e;
@@ -103,12 +108,24 @@ main { padding: 25px 32px 32px; max-width: 1880px; margin: auto }
 .btn:hover:not(:disabled, [aria-current], [aria-pressed="true"]) { border-color: var(--selection-border); background: var(--selection-hover-bg) }
 .btn.primary { background: var(--accent-selection); border-color: var(--blue); color: white; box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-selection) 25%, transparent) }
 .btn.primary:hover:not(:disabled) { background: var(--primary-hover-bg) }
+.btn.primary.detail-action, .workload-screen .btn.primary {
+  --detail-action-bg: color-mix(in srgb, var(--surface-low) 80%, var(--detail-action-accent));
+  --detail-action-sheen: linear-gradient(155deg, color-mix(in srgb, var(--detail-action-bg) 74%, var(--detail-action-accent)), var(--detail-action-bg) 88%);
+  min-height: 44px;
+  background: var(--detail-action-sheen) var(--detail-action-bg);
+  border-color: transparent;
+  box-shadow: none;
+}
+:is(.btn.primary.detail-action, .workload-screen .btn.primary):hover:not(:disabled) {
+  background: var(--detail-action-sheen) var(--detail-action-bg);
+  filter: brightness(1.14);
+}
 .btn svg { width: 16px; height: 16px }
 
 /* Keep the surface sheen on secondary controls. */
 #main :where(.btn:not(.primary, [aria-current], [aria-pressed="true"]),
   .pg-mini-btn, .pg-icon-btn, .pg-copy-btn,
-  .pg-help-btn:not(.is-on), .pg-verb-chip:not(.is-on), .pg-search-submit, .pg-search-clear, .pg-clear-all,
+  .pg-verb-chip:not(.is-on), .pg-search-submit, .pg-search-clear, .pg-clear-all,
   .ci-view-switch button:not([aria-pressed="true"]), .ci-code-tools button, .ci-filters button, .ci-findings-more) {
   background-image: var(--button-sheen);
 }

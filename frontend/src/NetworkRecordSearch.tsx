@@ -1,43 +1,51 @@
-import { useRef } from 'react';
 import { Search } from 'lucide-react';
-import { canonicalIp, endpoint, evidenceLink } from './networkEvidenceV13';
-import type { UrlParams } from './routeTypes';
+import { canonicalIp, splitEndpoint, tables, type Row, type Table } from './networkEvidenceV13';
 
-function searchEndpoint(value: string) {
+type EndpointMatch = (address: unknown, port?: unknown) => boolean;
+
+export function networkAddressMatch(value: string): EndpointMatch | undefined {
   const address = value.trim();
-  const ip = canonicalIp(address);
-  if (ip) return { ip };
+  const exactIp = canonicalIp(address);
+  if (exactIp) return ip => canonicalIp(ip) === exactIp;
 
-  if (/^\d{1,5}$/.test(address) && Number(address) <= 65535) return { port: Number(address) };
+  if (/^:?\d{1,5}$/.test(address)) {
+    const port = Number(address.replace(/^:/, ''));
+    if (address.startsWith(':')) return port <= 65535 ? (_, endpointPort) => endpointPort === port : undefined;
+    return (ip, endpointPort) => endpointPort === port || Boolean(canonicalIp(ip)?.includes(address));
+  }
 
-  const pair = /^(?:\[([^\]]+)\](?::(\d{1,5}))?|([^:]+):(\d{1,5}))$/.exec(address);
-  if (!pair) return;
-  const host = canonicalIp(pair[1] || pair[3]);
-  const portText = pair[2] || pair[4];
-  const port = portText == null ? undefined : Number(portText);
-  if (host && (port == null || port <= 65535)) return { ip: host, port };
+  const bracketedIp = /^\[([^\]]+)\]$/.exec(address);
+  if (bracketedIp) {
+    const ip = canonicalIp(bracketedIp[1]);
+    if (ip) return candidate => canonicalIp(candidate) === ip;
+  }
+  const endpoint = splitEndpoint(address);
+  if (endpoint) return (ip, port) => canonicalIp(ip) === endpoint.ip && port === endpoint.port;
+
+  const octets = address.replace(/\.$/, '').split('.');
+  if (address.includes('.') && octets.length <= (address.endsWith('.') ? 3 : 4) &&
+      octets.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255)) {
+    return ip => Boolean(canonicalIp(ip)?.includes(address));
+  }
 }
 
-export default function NetworkRecordSearch({ node, params }: { node?: string; params?: UrlParams }) {
-  const input = useRef<HTMLInputElement>(null);
-  const kind = params?.kind === 'conntrack' ? 'conntrack' : 'all-sockets';
-  const value = params?.ip ? endpoint(params.ip, params.port) : (params?.port || '');
+export function matchesNetworkRecord(row: Row, table: Table, matches: EndpointMatch) {
+  if (table === tables.conntrack) {
+    return ['orig_src', 'orig_dst', 'reply_src', 'reply_dst']
+      .some(key => matches(row[`${key}_ip`], row[`${key}_port`]));
+  }
+  if (table === tables.arp) return matches(row.ip_addr);
+  return matches(row.src_ip, row.src_port) || matches(row.dst_ip, row.dst_port);
+}
 
-  return <form className="network-record-search" role="search" aria-label="Network record search" onSubmit={event => {
-    event.preventDefault();
-    const field = input.current;
-    if (!field) return;
-    const selected = searchEndpoint(field.value);
-    if (!selected) {
-      field.setCustomValidity('Enter an IP address, a port, or an IP address with a port. Use brackets around an IPv6 address with a port.');
-      field.reportValidity();
-      return;
-    }
-    location.hash = evidenceLink('sockets', { node }, { ...selected, kind, network_search: 1 });
-  }}>
-    <input key={value} ref={input} type="search" aria-label="IP address or port" placeholder="IP address or port"
-      autoComplete="off" spellCheck={false} defaultValue={value} required onInput={event => event.currentTarget.setCustomValidity('')}/>
-    <button className="btn" type="submit"><Search size={15} aria-hidden="true"/>Search</button>
-    {params && <a className="btn" href={evidenceLink('sockets', { node }, kind === 'conntrack' ? { kind } : {})}>Clear search</a>}
-  </form>;
+export default function NetworkRecordSearch({ value, onChange, ipOnly }: {
+  value: string; onChange: (value: string) => void; ipOnly?: boolean;
+}) {
+  const label = ipOnly ? 'IP address' : 'IP address or port';
+  return <div className="network-record-search" role="search" aria-label="Network record search">
+    <label className="network-search-field"><Search size={15} aria-hidden="true"/>
+      <input type="search" aria-label={label} placeholder={label} autoComplete="off" spellCheck={false}
+        maxLength={64} value={value} onChange={event => onChange(event.target.value)}/>
+    </label>
+  </div>;
 }

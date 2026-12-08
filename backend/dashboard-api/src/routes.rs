@@ -149,6 +149,13 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EntitySide {
+    Subject,
+    Object,
+}
+
 #[derive(Clone, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Filters {
@@ -174,6 +181,7 @@ pub struct Filters {
     pub temporal_state: Option<String>,
     pub provenance_scope: Option<String>,
     pub entity_id: Option<String>,
+    pub entity_side: Option<EntitySide>,
     pub with_data_only: Option<bool>,
     pub memory_only: Option<bool>,
     pub search: Option<String>,
@@ -184,6 +192,7 @@ pub struct Filters {
 impl Filters {
     pub fn validate(&self) -> Result<(), ApiError> {
         if self.fd.is_some_and(|n| n < 0)
+            || (self.entity_side.is_some() && self.entity_id.is_none())
             || !(1..=500).contains(&self.limit.unwrap_or(50))
             || self.offset.unwrap_or(0) > i32::MAX as usize
             || self.byte_length.is_some_and(|n| n == 0 || n > 65536)

@@ -14,7 +14,7 @@ type RequestEntry = {
   prepared?: true;
 };
 type ResponseCache = Map<string, RequestEntry>;
-export type ApiQuery<T> = { data?: T; error?: string; loading: boolean; retry: () => void };
+export type ApiQuery<T> = { data?: T; firstPage?: readonly unknown[]; error?: string; loading: boolean; retry: () => void };
 export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary; onPrepared?: () => void };
 
 const emptySnapshot: ResponseSnapshot = {};
@@ -145,10 +145,11 @@ async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
   return response.json();
 }
 
-async function fetchAllPages(url: string, signal: AbortSignal): Promise<Page<unknown>> {
+async function fetchAllPages(url: string, signal: AbortSignal, preview: (items: readonly unknown[]) => void): Promise<Page<unknown>> {
   const first = await fetchJson(url, signal) as Page<unknown>;
   if (first.offset + first.items.length >= first.total) return first;
 
+  if (first.items.length) preview(first.items);
   const items = [...first.items];
   const nextUrl = new URL(url, window.location.origin);
   while (first.offset + items.length < first.total) {

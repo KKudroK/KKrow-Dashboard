@@ -6,7 +6,7 @@
 
 use crate::{
     repository::{self, all, function_id, scoped_target_id, Catalog},
-    routes::{ApiError, ApiResult, Filters},
+    routes::{ApiError, ApiResult, EntitySide, Filters},
 };
 mod index;
 pub(crate) use index::GraphIndex;
@@ -198,6 +198,9 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
     }
 
     let scope = f.provenance_scope.as_deref().unwrap_or("focus");
+    let show_shim_starts = wanted_verbs
+        .as_ref()
+        .is_some_and(|verbs| verbs.contains("start"));
     let wanted_process = f
         .process_id
         .as_deref()
@@ -268,7 +271,11 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         if !c.matches_node(f, &act.node_id) {
             continue;
         }
-        if f.entity_id.as_ref().is_some_and(|id| id != source && id != target) {
+        if f.entity_id.as_ref().is_some_and(|id| match f.entity_side {
+            Some(EntitySide::Subject) => id != source,
+            Some(EntitySide::Object) => id != target,
+            None => id != source && id != target,
+        }) {
             continue;
         }
         let subj_proc = if act.subject_kind == "process" {
@@ -359,8 +366,19 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         let has_data = index.recovered_bytes(act).is_some_and(|n| n > 0);
         let badges = objective_memory_badges(act, ev_set, rt_family, has_data);
 
-        // Generic structural scope filter (zero scenario/pod/path hardcoding):
-        // - `focus`: Pod-associated or data-bearing or memory-forensics-specific activities.
+        let shim_subject = subj_proc.is_some_and(|p| {
+            p.comm == "containerd-shim" || p.comm.starts_with("containerd-shim-")
+        });
+        let routine_shim_start = shim_subject
+            && act.verb == "start"
+            && act.object_kind == "process"
+            && act.basis == "container_namespace_start";
+        let hidden_by_default = scope == "focus" && routine_shim_start;
+        let observed_shim_activity =
+            shim_subject && matches!(activity_certainty(act), "observed" | "confirmed");
+
+        // Classify starts in the focused scope so they can appear in its start filter.
+        // - `focus`: Pod-associated, data-bearing, memory-specific, or observed shim activity.
         // - `memory_only`: Strictly activities carrying objective memory-only differentiators.
         // - `all`: Every row in `activities`.
         let in_scope = match scope {
@@ -368,10 +386,12 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
             "memory_only" => !badges.is_empty(),
             _ => {
                 let pod_involved = subj_pod_uid.is_some() || obj_pod_uid.is_some();
-                pod_involved || has_data || !badges.is_empty()
+                pod_involved || has_data || !badges.is_empty() || observed_shim_activity
+                    || routine_shim_start
             }
         };
-        let verb_ok = wanted_verbs.as_ref().is_none_or(|v| v.contains(&act.verb));
+        let verb_ok = (!hidden_by_default || show_shim_starts)
+            && wanted_verbs.as_ref().is_none_or(|v| v.contains(&act.verb));
         let state_ok = f.temporal_state.as_ref().is_none_or(|s| s == &act.temporal_state);
         let data_ok = f.with_data_only != Some(true) || has_data;
         let memory_ok = f.memory_only != Some(true) || !badges.is_empty();
@@ -431,9 +451,12 @@ pub fn graph(c: &Catalog, f: &Filters, _: Option<&str>) -> ApiResult {
         }
 
         // The verb controls preserve all other active filters when switching or clearing a verb.
-        verb_filter_total += 1;
+        verb_filter_total += usize::from(!hidden_by_default);
         if let Some(cnt) = verb_totals.get_mut(act.verb.as_str()) {
             *cnt += 1;
+        }
+        if hidden_by_default && wanted_verbs.is_none() {
+            scope_excluded += 1;
         }
         if !verb_ok { continue; }
         for (entity, pod, is_target) in [(source, subj_pod_uid, false), (target, obj_pod_uid, true)] {
@@ -1113,6 +1136,26 @@ mod tests {
                 );
                 assert!(g["nodes"].is_array());
                 assert!(g["edges"].is_array());
+                if let Some(edge) = g["edges"].as_array().unwrap().first() {
+                    for (side, endpoint) in [
+                        (EntitySide::Subject, "source"),
+                        (EntitySide::Object, "target"),
+                    ] {
+                        let scoped = graph(
+                            &cat,
+                            &Filters {
+                                provenance_scope: Some(scope.into()),
+                                entity_id: Some(edge[endpoint].as_str().unwrap().into()),
+                                entity_side: Some(side),
+                                limit: Some(1),
+                                ..Default::default()
+                            },
+                            None,
+                        )
+                        .unwrap();
+                        assert_eq!(scoped["edges"][0][endpoint], edge[endpoint]);
+                    }
+                }
                 if let Some(node) = g["nodes"].as_array().unwrap().first() {
                     let focused = graph(&cat, &Filters {
                         provenance_scope: Some(scope.into()),

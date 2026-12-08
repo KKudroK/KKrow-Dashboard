@@ -88,7 +88,7 @@ function BlockDetails({ block, pid, codeLink }: {
         <h4>Recovered pseudocode</h4>
         <pre>{block.pseudo}</pre>
       </div>
-      <a className="btn cfg-process-link" href={href('workload', { pid })}>View Process</a>
+      <a className="btn primary detail-action cfg-process-link" href={href('workload', { pid })}>View Process</a>
     </div>
   </section>;
 }

@@ -17,6 +17,8 @@ export default function PacketFilters({ query, params, link, activeCase, control
   link: (change: RouteParams) => string; controls: ReactNode; page: number;
 }) {
   return <MemoryRecords<FilterEvidence> english title="Packet filter attachments" detailTitle="Socket filter details"
+    scopeKey={JSON.stringify([params.node, params.process_id, params.pod_uid])}
+    detailLabels={['Owning process', 'Program instruction count', 'Observation state']}
     query={query} activeCase={activeCase} controls={controls} page={page}
     changePage={next => { location.hash = link({ page: next, filter_row: null }); }}
     identify={filterKey} selectedId={params.filter_row} select={row => link({ filter_row: filterKey(row) })}

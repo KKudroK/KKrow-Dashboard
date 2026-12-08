@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Binary,
@@ -24,10 +24,10 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
-import { Empty, Pager, Title, go, href } from '../ui';
+import { Empty, Pager, Pending, Title, go, href } from '../ui';
+import { SkeletonLine } from '../Skeleton';
 import { QueryState, useApi, usePage, type LiveScreenProps } from './api';
 import FilterMenu from './FilterMenu';
-import HelpTip from './HelpTip';
 import type {
   ActivityDetailResponse,
   BlobBytesResponse,
@@ -41,7 +41,9 @@ import type {
 import './ProvenanceGraph.css';
 
 const PAGE_LIMIT = 80;
+const SEARCH_DELAY_MS = 200;
 const bytePageSize = 65_536;
+type EntitySide = 'subject' | 'object';
 
 const TEMPORAL_META = {
   residual: { label: 'Before capture', description: '종료 또는 삭제 후 남은 흔적', tone: 'danger' },
@@ -53,16 +55,16 @@ const TEMPORAL_META = {
 function ActivityClassificationHelp() {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const timingExamples = {
-    residual: '이미 끝났거나 삭제된 뒤에 남은 기록이에요. 예를 들어 닫힌 연결에서도 이전 송수신 기록을 찾을 수 있어요.',
-    retained: '캡처 때 유지 중이던 연결이나 열린 파일에서 찾은 기록이에요. 예를 들어 아직 연결된 소켓에 앞서 주고받은 기록이 남아 있을 수 있어요.',
-    in_progress: '캡처 순간에 진행 중이었어요. 예를 들어 실행 중이던 시스템 콜이에요.',
+  const timingDescriptions = {
+    residual: '캡처 전에 끝난 활동이나 삭제된 파일에 남은 기록이다.',
+    retained: '캡처 당시 열린 파일이나 유지 중인 연결에 남아 있던 기록이다.',
+    in_progress: '캡처 순간 진행 중이던 활동이다.',
   } satisfies Record<TemporalState, string>;
 
   return <>
-    <button type="button" className="btn pg-classification-trigger" lang="ko" aria-haspopup="dialog"
+    <button type="button" className="btn pg-classification-trigger" lang="ko" aria-label="분류 기준" aria-haspopup="dialog"
       onClick={() => dialog.current?.showModal()}>
-      <HelpCircle size={15} aria-hidden="true"/> 분류 기준
+      <HelpCircle aria-hidden="true"/>
     </button>
     <dialog ref={dialog} className="pg-sheet-backdrop pg-classification-dialog" lang="ko" aria-labelledby={titleId}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
@@ -74,39 +76,25 @@ function ActivityClassificationHelp() {
           </button>
         </header>
         <div className="pg-drawer-body pg-classification-body">
-          <p>기본 범위에는 Pod와 관련된 활동, 복구 데이터가 있는 활동, 메모리 근거가 있는 활동이 표시됩니다.</p>
-          <section>
-            <h3>캡처할 때 어떤 상태였나요?</h3>
-            <dl>
+          <p>기본 화면에는 Pod 관련 활동, 복구 데이터나 메모리 근거가 있는 활동, containerd-shim에서 관측된 활동을 표시한다. 일반적인 컨테이너 시작 연결은 <strong lang="en">start</strong> 필터에서 확인할 수 있다.</p>
+          <section aria-labelledby={titleId + '-timing'}>
+            <h3 id={titleId + '-timing'}>캡처 당시 상태</h3>
+            <dl className="pg-classification-list">
               {(['residual', 'retained', 'in_progress'] as const).map(state => <div key={state}>
-                <dt><i className={'dot ' + TEMPORAL_META[state].tone} aria-hidden="true"/><span lang="en">{TEMPORAL_META[state].label}</span></dt>
-                <dd>{timingExamples[state]}</dd>
+                <dt><i className={'dot ' + TEMPORAL_META[state].tone} aria-hidden="true"/><span lang="en">{TEMPORAL_META[state].label}:</span></dt>
+                <dd>{timingDescriptions[state]}</dd>
               </div>)}
             </dl>
-            <p className="pg-classification-example">파일이 삭제돼도 열어 둔 프로그램이 있으면 메모리에 남을 수 있어요. 이 파일의 읽기나 쓰기 기록은 <strong lang="en">Before capture</strong>로 분류돼요.</p>
           </section>
-          <section>
-            <h3>어떤 근거를 찾았나요?</h3>
-            <dl>
-              <div>
-                <dt><i className="dot blue" aria-hidden="true"/><span lang="en">Recovered data</span></dt>
-                <dd>HTTP 본문이나 파일 조각처럼 실제 내용을 찾아낸 활동이에요.</dd>
-              </div>
-              <div>
-                <dt><i className="dot purple" aria-hidden="true"/><span lang="en">Memory evidence</span></dt>
-                <dd>프로그램이 실행하던 함수의 흔적이나 전송을 기다리던 데이터처럼 메모리에서 구체적인 근거를 찾은 활동이에요.</dd>
-              </div>
+          <section aria-labelledby={titleId + '-evidence'}>
+            <h3 id={titleId + '-evidence'}>확인한 근거</h3>
+            <dl className="pg-classification-list">
+              <div><dt><i className="dot blue" aria-hidden="true"/><span lang="en">Recovered data:</span></dt>
+                <dd>HTTP 본문이나 파일 조각처럼 실제 내용을 복구한 활동이다.</dd></div>
+              <div><dt><i className="dot purple" aria-hidden="true"/><span lang="en">Memory evidence:</span></dt>
+                <dd>함수 실행 흔적이나 전송 대기 데이터처럼 메모리에서 구체적인 근거를 확인한 활동이다.</dd></div>
             </dl>
-            <p>같은 활동이 왼쪽의 상태 카드 한 곳과 오른쪽의 근거 카드 두 곳에 함께 잡힐 수 있어요.</p>
           </section>
-          <details>
-            <summary>실제 판정에 쓰는 값 보기</summary>
-            <ul>
-              <li><strong>열린 파일</strong> — inode의 링크 수가 0이면 삭제된 흔적으로 분류해요.</li>
-              <li><strong>TCP 소켓</strong> — TIME_WAIT나 CLOSE_WAIT 같은 종료 단계면 Before capture, ESTABLISHED면 Retained in memory로 분류해요.</li>
-              <li><strong>프로세스</strong> — 종료된 태스크의 흔적은 Before capture, live 또는 core_only 상태에서 확인한 시작 기록은 Retained in memory에 들어가요.</li>
-            </ul>
-          </details>
         </div>
       </div>
     </dialog>
@@ -293,6 +281,24 @@ function ActivityDataChip({ edge }: { edge: ProvenanceGraphEdge }) {
 }
 
 /* Mobile-native single-column Subject -> Verb(+Data) -> Object flow list (zero horizontal scroll) */
+function FlowSkeleton({ count, compact }: { count: number; compact: boolean }) {
+  const rows = Array.from({ length: Math.min(count, 5) }, (_, index) => index);
+  return <div className={(compact ? 'pg-mobile-list' : 'pg-flow-scroll') + ' pg-flow-skeleton'} aria-busy="true">
+    <Pending label="Loading activities"/>
+    {compact ? rows.map(index => <div className="pg-mobile-card" aria-hidden="true" key={index}>
+      <div className="pg-action-row"><SkeletonLine size="short"/></div>
+      <div className="pg-mobile-triple"><SkeletonLine size="wide"/><ArrowRight size={13}/><SkeletonLine size="wide"/></div>
+    </div>) : <div className="pg-tri-grid" aria-hidden="true">
+      {(['subjects', 'actions', 'objects'] as const).map((track, index) => <div key={track} className={'pg-track pg-track-' + track}>
+        <div className="pg-track-head"><span>{['Subject', 'Activity and recovered data', 'Object'][index]}</span></div>
+        <div className="pg-track-body">{rows.map(row => <div key={row} className={track === 'actions' ? 'pg-action-pill' : 'pg-entity-card'}>
+          <SkeletonLine size="short"/><SkeletonLine size="wide"/><SkeletonLine size={row % 2 ? 'short' : 'medium'}/>
+        </div>)}</div>
+      </div>)}
+    </div>}
+  </div>;
+}
+
 function MobileFlowList({
   edges,
   selectedId,
@@ -352,11 +358,11 @@ function MobileFlowList({
 }
 
 const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connectedId, onFocus, onHover }: {
-  side: 'subject' | 'object';
+  side: EntitySide;
   nodes: ProvenanceGraphNode[];
   focusedId: string | null;
   connectedId?: string;
-  onFocus: (id: string | null) => void;
+  onFocus: (id: string | null, side: EntitySide) => void;
   onHover: (id: string | null) => void;
 }) {
   const subject = side === 'subject';
@@ -374,8 +380,9 @@ const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connecte
               data-pg-subj={subject ? node.id : undefined}
               data-pg-obj={subject ? undefined : node.id}
               className={'pg-entity-card pg-entity-' + side + (focused ? ' is-focused' : node.id === connectedId ? ' is-connected' : '')}
+              aria-pressed={focused}
               onMouseEnter={() => onHover(node.id)} onMouseLeave={() => onHover(null)}
-              onClick={() => onFocus(focused ? null : node.id)}>
+              onClick={() => onFocus(focused ? null : node.id, side)}>
               <div className="pg-entity-top">
                 <span className="pg-entity-kind"><EntityIcon kind={kind} size={13} />{entityKindLabel(kind)}</span>
                 {display.pid && <span className="pg-pid-pill mono">PID {display.pid}</span>}
@@ -398,6 +405,7 @@ function DirectedFlowCanvas({
   edges,
   selectedId,
   focusedNodeId,
+  focusedSide,
   onSelectEdge,
   onFocusNode,
 }: {
@@ -405,8 +413,9 @@ function DirectedFlowCanvas({
   edges: ProvenanceGraphEdge[];
   selectedId: number | null;
   focusedNodeId: string | null;
+  focusedSide?: EntitySide;
   onSelectEdge: (edge: ProvenanceGraphEdge) => void;
-  onFocusNode: (nodeId: string | null) => void;
+  onFocusNode: (nodeId: string | null, side: EntitySide) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -438,6 +447,7 @@ function DirectedFlowCanvas({
     }
     return { subjects: orderedNodes('source'), objects: orderedNodes('target') };
   }, [nodes, edges]);
+  const selectedSide = focusedSide ?? (subjects.some(node => node.id === focusedNodeId) ? 'subject' : 'object');
 
   // Compute SVG geometry ONLY on data/layout/zoom/font changes — never on casual mouse hover!
   useLayoutEffect(() => {
@@ -584,7 +594,7 @@ function DirectedFlowCanvas({
       </svg>
 
       <div className="pg-tri-grid" ref={gridRef}>
-        <EntityTrack side="subject" nodes={subjects} focusedId={focusedNodeId} connectedId={activeEdge?.source}
+        <EntityTrack side="subject" nodes={subjects} focusedId={selectedSide === 'subject' ? focusedNodeId : null} connectedId={activeEdge?.source}
           onFocus={onFocusNode} onHover={setHoveredNode} />
 
         <div className="pg-track pg-track-actions">
@@ -629,7 +639,7 @@ function DirectedFlowCanvas({
           </div>
         </div>
 
-        <EntityTrack side="object" nodes={objects} focusedId={focusedNodeId} connectedId={activeEdge?.target}
+        <EntityTrack side="object" nodes={objects} focusedId={selectedSide === 'object' ? focusedNodeId : null} connectedId={activeEdge?.target}
           onFocus={onFocusNode} onHover={setHoveredNode} />
       </div>
     </div>
@@ -638,14 +648,16 @@ function DirectedFlowCanvas({
 
 function EvidenceDrawer({
   activityId,
+  preview,
+  outsideGraph,
   overlay = false,
-  updating = false,
   onClose,
   onPivotProcess,
 }: {
   activityId: number | null;
+  preview?: ProvenanceGraphEdge;
+  outsideGraph: boolean;
   overlay?: boolean;
-  updating?: boolean;
   onClose: () => void;
   onPivotProcess: (processId: string) => void;
 }) {
@@ -716,12 +728,28 @@ function EvidenceDrawer({
           <X size={16} />
         </button>
       </header>
+      {outsideGraph && <p className="pg-drawer-scope" role="status">This activity is outside the current graph results.</p>}
 
-      {updating && overlay && <p className="pg-drawer-loading" role="status" lang="ko">활동을 불러오는 중입니다</p>}
-      <div className="pg-drawer-body dashboard-scrollbar" inert={updating || undefined}>
-        {detail.loading && !detail.data && (
-          <p className="pg-drawer-loading" role="status" lang="ko">근거를 불러오는 중입니다</p>
-        )}
+      <div className="pg-drawer-body dashboard-scrollbar" aria-busy={detail.loading}>
+        {detail.loading && <>
+          <Pending label="Loading activity details"/>
+          {preview && <section className="pg-insp-section">
+            <div className="pg-insp-badges">
+              <span className="pg-verb-pill-strong">{preview.verb}</span>
+              <DataDirection verb={preview.verb}/>
+              {preview.runtime_family && <span className="pg-rt-pill">{preview.runtime_family}</span>}
+            </div>
+            <div className="pg-triple-visual">
+              <div className="pg-triple-end"><small>Subject {entityKindLabel(preview.subject_kind)}</small>
+                <strong>{cleanEntityLabel(preview.subject_label)}</strong></div>
+              <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true"/>
+              <div className="pg-triple-end"><small>Object {entityKindLabel(preview.object_kind)}</small>
+                <strong>{cleanEntityLabel(preview.object_label)}</strong></div>
+            </div>
+            <div className="pg-basis-line"><code>{preview.basis}</code><span>{preview.node_name}</span></div>
+            {(preview.evidence_count > 0 || preview.has_data) && <SkeletonLine size="wide"/>}
+          </section>}
+        </>}
         <QueryState language="ko" query={detail}>
           {d => {
             const tMeta = TEMPORAL_META[temporalGroup(d.temporal_state)];
@@ -843,7 +871,7 @@ function EvidenceDrawer({
                       <span><LockOpen size={13} /> Session details</span>
                       <small>{d.session.protocol} / {d.session.direction}</small>
                     </header>
-                    <dl className="pg-kv-grid">
+                    <dl className="pg-kv-grid pg-session-facts">
                       {d.session.method && (
                         <div><dt>Request method</dt><dd><code>{d.session.method} {d.session.path_or_uri || ''}</code></dd></div>
                       )}
@@ -990,7 +1018,12 @@ function EvidenceDrawer({
                       </>
                     ) : byteOffset > 0 ? (
                       <>
-                        {extraBytes.loading && <div role="status" lang="ko">데이터를 불러오는 중입니다</div>}
+                        {extraBytes.loading && <>
+                          <Pending label="Loading recovered bytes"/>
+                          {!!d.payload && byteOffset < d.payload.raw_length && <div className="pg-payload-pre pg-payload-skeleton">
+                            <SkeletonLine size="wide"/><SkeletonLine size="medium"/><SkeletonLine size="short"/>
+                          </div>}
+                        </>}
                         <QueryState language="ko" query={extraBytes}>{() => null}</QueryState>
                         <button type="button" className="pg-mini-btn" onClick={() => setByteOffset(0)}>First range</button>
                       </>
@@ -1215,8 +1248,9 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   const isCompactFlow = useMediaQuery('(max-width: 720px)');
 
   const [searchInput, setSearchInput] = useState(params.q || '');
+  const [composingSearch, setComposingSearch] = useState(false);
   const focusedNodeId = params.entity_id || null;
-  const [showGuide, setShowGuide] = useState(false);
+  const focusedSide = params.entity_side === 'subject' || params.entity_side === 'object' ? params.entity_side : undefined;
   const parsedActivityId = Number(params.activity_id);
   const routeActivityId = Number.isSafeInteger(parsedActivityId) && parsedActivityId > 0 ? parsedActivityId : undefined;
   // An activity permalink stays readable even when its card is outside the visible graph page.
@@ -1225,10 +1259,11 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
   const setSelectedActivityId = (id: number | null) => setSelection({ routeId: routeActivityId, id });
 
   useEffect(() => {
-    setSearchInput(params.q || '');
+    const routeSearch = params.q || '';
+    setSearchInput(current => current.trim() === routeSearch ? current : routeSearch);
   }, [params.q]);
 
-  const queryFilters = useMemo(
+  const graphFilters = useMemo(
     () => ({
       node: params.node,
       pod_uid: params.pod_uid,
@@ -1240,29 +1275,51 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       memory_only: params.mem === '1' ? true : undefined,
       search: params.q,
       entity_id: focusedNodeId,
+      entity_side: focusedNodeId ? focusedSide : undefined,
       limit: PAGE_LIMIT,
-      offset: (page - 1) * PAGE_LIMIT,
     }),
-    [params.node, params.pod_uid, params.process_id, params.verb, params.state, scope, params.data, params.mem, params.q, focusedNodeId, page],
+    [params.node, params.pod_uid, params.process_id, params.verb, params.state, scope, params.data, params.mem, params.q, focusedNodeId, focusedSide],
   );
 
-  const graphQuery = useApi<ProvenanceGraphResponse>('/provenance/graph', queryFilters);
-  const lastGraph = useRef<ProvenanceGraphResponse | undefined>(undefined);
+  const offset = (page - 1) * PAGE_LIMIT;
+  const graphQuery = useApi<ProvenanceGraphResponse>('/provenance/graph', { ...graphFilters, offset });
+  const lastGraph = useRef<{ data: ProvenanceGraphResponse; filters: typeof graphFilters } | undefined>(undefined);
   useLayoutEffect(() => {
-    if (graphQuery.data) lastGraph.current = graphQuery.data;
-  }, [graphQuery.data]);
-  // Keep the committed results visible until the requested filter or page is available.
-  const shownGraph = graphQuery.loading ? lastGraph.current : graphQuery.data;
-  const updating = graphQuery.loading && shownGraph !== undefined;
-  const pageCount = shownGraph ? Math.ceil(shownGraph.total / shownGraph.limit) : 0;
-
-  const edges = shownGraph?.edges;
-  const selectedActivityId = chosenId != null && (chosenId === routeActivityId || edges?.some(edge => edge.activity_id === chosenId))
+    if (graphQuery.data) lastGraph.current = { data: graphQuery.data, filters: graphFilters };
+  }, [graphQuery.data, graphFilters]);
+  const graph = graphQuery.data;
+  const previous = lastGraph.current;
+  const updating = graphQuery.loading;
+  const changedFilters = previous && (Object.keys(graphFilters) as (keyof typeof graphFilters)[])
+    .filter(key => previous.filters[key] !== graphFilters[key]);
+  const retainedGraph = updating && changedFilters?.length && changedFilters.every(
+    key => key === 'entity_id' || key === 'entity_side' || key === 'search'
+  ) ? previous : undefined;
+  const displayedGraph = graph ?? retainedGraph?.data;
+  const unchangedFilters = changedFilters?.length === 0;
+  const changedFilter = changedFilters?.length === 1 ? changedFilters[0] : undefined;
+  const priorSummary = previous?.data.summary;
+  const facetTotal = changedFilter === 'verb' ? (params.verb ? priorSummary?.verbs[params.verb] : priorSummary?.verb_filter_total)
+    : changedFilter === 'temporal_state' && params.state ? priorSummary?.temporal[params.state as TemporalState]
+      : changedFilter === 'with_data_only' ? (graphFilters.with_data_only ? priorSummary?.with_data_count : priorSummary?.without_data_filter)
+        : changedFilter === 'memory_only' ? (graphFilters.memory_only ? priorSummary?.memory_only_count : priorSummary?.without_memory_filter)
+          : undefined;
+  const unfilteredAll = scope === 'all' && !params.node && !params.pod_uid && !params.process_id && !params.verb &&
+    !params.state && !graphFilters.with_data_only && !graphFilters.memory_only && !params.q && !focusedNodeId;
+  const knownTotal = graph?.total ?? (updating ? (unchangedFilters ? previous?.data.total : facetTotal) ??
+    (unfilteredAll ? activeCase.counts.activities : undefined) : undefined);
+  const displayedTotal = displayedGraph?.total ?? knownTotal;
+  const displayedPage = displayedGraph ? Math.floor(displayedGraph.offset / displayedGraph.limit) + 1 : page;
+  const pageCount = Math.ceil((displayedTotal ?? 0) / PAGE_LIMIT);
+  const pendingCount = knownTotal === undefined ? undefined : Math.max(0, Math.min(PAGE_LIMIT, knownTotal - offset));
+  const edges = displayedGraph?.edges;
+  const selectedEdge = edges?.find(edge => edge.activity_id === chosenId);
+  const selectedActivityId = chosenId != null && (chosenId === routeActivityId || selectedEdge)
     ? chosenId
     : null;
 
-  const updateRoute = (changes: RouteParams) => {
-    go('provenance', {
+  const updateRoute = useCallback((changes: RouteParams, replace = false) => {
+    const nextParams = {
       node: params.node,
       pod_uid: params.pod_uid,
       process_id: params.process_id,
@@ -1273,9 +1330,24 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       mem: params.mem,
       q: params.q,
       entity_id: focusedNodeId,
+      entity_side: focusedNodeId ? focusedSide : undefined,
       page: 1,
       ...changes,
-    });
+    };
+    if (replace) window.location.replace(href('provenance', nextParams));
+    else go('provenance', nextParams);
+  }, [params, scope, focusedNodeId, focusedSide]);
+
+  useEffect(() => {
+    const search = searchInput.trim();
+    if (composingSearch || search === (params.q || '').trim()) return;
+    const timer = window.setTimeout(() => updateRoute({ q: search || null }, true), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [composingSearch, params.q, searchInput, updateRoute]);
+
+  const clearSearch = () => {
+    setSearchInput('');
+    if (params.q) updateRoute({ q: null }, true);
   };
 
   const resetFilters = () => {
@@ -1283,10 +1355,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
     go('provenance', { scope: 'focus' });
   };
 
-  const summary = shownGraph?.summary;
-  const displayedScope = shownGraph?.scope ?? scope;
-  const excluded = summary?.scope_excluded;
-  const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : shownGraph?.total);
+  const summary = graph?.summary ?? (updating ? priorSummary : undefined);
+  const displayedScope = graph?.scope ?? scope;
+  const excluded = graph?.summary.scope_excluded ?? (unchangedFilters ? priorSummary?.scope_excluded : undefined);
+  const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : knownTotal);
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
   if (params.node) {
@@ -1315,23 +1387,29 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
     activeChips.push({ key: 'mem', label: 'Memory evidence only', clear: () => updateRoute({ mem: null }) });
   }
   if (params.q) {
-    activeChips.push({ key: 'q', label: `Search: ${params.q}`, clear: () => { setSearchInput(''); updateRoute({ q: null }); } });
+    activeChips.push({ key: 'q', label: `Search: ${params.q}`, clear: clearSearch });
   }
 
-  const focusedNodeLabel = focusedNodeId
-    ? shownGraph?.nodes.find(n => n.id === focusedNodeId)?.label
+  const headerNodeId = retainedGraph ? retainedGraph.filters.entity_id : focusedNodeId;
+  const focusedNodeLabel = headerNodeId
+    ? (displayedGraph ?? previous?.data)?.nodes.find(n => n.id === headerNodeId)?.label
     : null;
-  const focusedEdgeCount = shownGraph?.total ?? 0;
 
-  const handleFocusNode = (nodeId: string | null) => {
+  const handleFocusNode = (nodeId: string | null, side?: EntitySide) => {
     if (updating) return;
-    setSelectedActivityId(null);
-    updateRoute({ entity_id: nodeId });
+    updateRoute({ entity_id: nodeId, entity_side: nodeId ? side : null,
+      activity_id: selectedActivityId });
   };
 
   const handleSelectEdge = (edge: ProvenanceGraphEdge) => {
     if (updating) return;
-    setSelectedActivityId(edge.activity_id);
+    if (routeActivityId != null && routeActivityId !== edge.activity_id) updateRoute({ activity_id: edge.activity_id, page });
+    else setSelectedActivityId(edge.activity_id);
+  };
+
+  const closeActivity = () => {
+    setSelectedActivityId(null);
+    if (routeActivityId != null) updateRoute({ page, activity_id: null });
   };
 
   return (
@@ -1368,11 +1446,6 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           >
             <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />Memory evidence</span>
             <strong>{summary.memory_only_count.toLocaleString('en-US')}</strong>
-            <HelpTip
-              align="right"
-              lang="ko"
-              text="페이지 캐시 내용, 스택, 커널 큐, 종료된 프로세스의 흔적 등 메모리 근거와 연결된 활동입니다."
-            />
           </button>
         </section>
       )}
@@ -1423,13 +1496,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             />
           </div>
 
-          <form
-            className="pg-search"
-            onSubmit={e => {
-              e.preventDefault();
-              updateRoute({ q: searchInput.trim() || null });
-            }}
-          >
+          <div className="pg-search" role="search" aria-label="Activity search">
             <Search size={14} aria-hidden="true" />
             <input
               type="search"
@@ -1437,23 +1504,26 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               placeholder="Search processes, Pods, addresses, or content"
               value={searchInput}
               aria-label="Search activities"
+              autoComplete="off"
+              spellCheck={false}
               onChange={e => setSearchInput(e.target.value)}
+              onCompositionStart={() => setComposingSearch(true)}
+              onCompositionEnd={e => {
+                setSearchInput(e.currentTarget.value);
+                setComposingSearch(false);
+              }}
             />
             {searchInput && (
               <button
                 type="button"
                 className="pg-search-clear"
                 aria-label="Clear search"
-                onClick={() => {
-                  setSearchInput('');
-                  if (params.q) updateRoute({ q: null });
-                }}
+                onClick={clearSearch}
               >
                 <X size={13} aria-hidden="true" />
               </button>
             )}
-            <button type="submit" className="pg-search-submit">Search</button>
-          </form>
+          </div>
         </div>
 
         {summary && (
@@ -1482,19 +1552,15 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           </div>
         )}
 
-        {summary && <div className="pg-scope-status">
-          <p role="status">
+        {summary && (
+          <p className="pg-scope-status" role="status">
             {displayedScope === 'focus' ? 'Focused view includes activity linked to a Pod, recovered data, or memory evidence.'
               : displayedScope === 'memory_only' ? 'This view includes activity with memory evidence.'
               : 'Showing all recorded activity that matches the current filters.'}
             {displayedScope !== 'all' && excluded != null && <> <strong>{excluded.toLocaleString('en-US')}</strong>
               {excluded === 1 ? ' activity excluded by this view.' : ' activities excluded by this view.'}</>}
           </p>
-          <button type="button" className="btn" disabled={updating}
-            onClick={() => updateRoute({ scope: displayedScope === 'all' ? 'focus' : 'all' })}>
-            {displayedScope === 'all' ? 'Return to focused view' : 'Show all activities'}
-          </button>
-        </div>}
+        )}
 
         {activeChips.length > 0 && (
           <div className="pg-active-filters" aria-label="Active filters">
@@ -1511,23 +1577,22 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
         )}
       </section>
 
-      <QueryState language="ko" query={{ ...graphQuery, data: shownGraph }}
-        fallback={<div className="panel pg-canvas-loading" role="status" lang="ko">활동을 불러오는 중입니다</div>}>
-        {data => (
+      <QueryState language="ko" query={graphQuery}>{() => null}</QueryState>
+      {!graphQuery.error && (
           <div className={'pg-workspace' + (selectedActivityId != null && !isOverlayDrawer ? ' has-inspector' : '')}>
-            <section className="panel pg-canvas-panel">
+            <section className="panel pg-canvas-panel" aria-busy={updating}>
               <header className="pg-canvas-head">
                 <div className="pg-canvas-status">
                   <strong>Subject → Activity → Object</strong>
-                  <span className="panel-meta-pill" role="status">
-                    {updating ? '활동을 불러오는 중입니다' : `${data.edges.length} / ${data.total.toLocaleString('en-US')} activities`}
-                  </span>
+                  {displayedTotal !== undefined && <span className="panel-meta-pill">
+                    {`${edges?.length ?? pendingCount ?? 0} / ${displayedTotal.toLocaleString('en-US')} activities`}
+                  </span>}
                   {pageCount > 1 && <div className="pg-page-controls" role="group" aria-label="Activity pages" lang="en">
                     <button type="button" className="btn" aria-label="Previous page" disabled={updating || page <= 1}
                       onClick={() => updateRoute({ page: Math.min(page - 1, pageCount) })}>
                       <ChevronLeft aria-hidden="true"/>
                     </button>
-                    <span>{page.toLocaleString('en-US')} / {pageCount.toLocaleString('en-US')}</span>
+                    <span>{displayedPage.toLocaleString('en-US')} / {pageCount.toLocaleString('en-US')}</span>
                     <button type="button" className="btn" aria-label="Next page" disabled={updating || page >= pageCount}
                       onClick={() => updateRoute({ page: page + 1 })}>
                       <ChevronRight aria-hidden="true"/>
@@ -1535,13 +1600,15 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                   </div>}
                 </div>
                 <div className="pg-canvas-right">
-                  {focusedNodeId ? (
+                  {headerNodeId ? (
                     <button
                       type="button"
                       className="pg-active-chip"
+                      aria-disabled={updating || undefined}
                       onClick={() => handleFocusNode(null)}
                     >
-                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)} / {updating ? '불러오는 중' : 'Connections: ' + focusedEdgeCount.toLocaleString('en-US')}</span>
+                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)}
+                        {displayedTotal !== undefined && ' / Connections: ' + displayedTotal.toLocaleString('en-US')}</span>
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : !isCompactFlow && (
@@ -1551,51 +1618,34 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       <span><i className="dot success" />In progress</span>
                     </div>
                   )}
-                  <button
-                    type="button"
-                    className={`pg-help-btn${showGuide ? ' is-on' : ''}`}
-                    aria-expanded={showGuide}
-                    aria-label="Help (그래프 사용 방법)"
-                    title="그래프 사용 방법"
-                    onClick={() => setShowGuide(v => !v)}
-                  >
-                    <HelpCircle size={14} aria-hidden="true" />
-                    <span>Help</span>
-                  </button>
                 </div>
               </header>
 
-              {showGuide && (
-                <div className="pg-guide-bar" role="note" lang="ko">
-                  <span>
-                    왼쪽 <strong>Subject</strong> 또는 오른쪽 <strong>Object</strong>를 선택하면 연결된 활동을 볼 수 있습니다.{' '}
-                    가운데 <strong>Activity</strong>를 선택하면 복구 데이터와 커널 근거를 확인할 수 있습니다.
-                  </span>
-                </div>
-              )}
-
-              {isCompactFlow ? (
+              {displayedGraph ? (isCompactFlow ? (
                 <MobileFlowList
-                  edges={data.edges}
+                  edges={displayedGraph.edges}
                   selectedId={selectedActivityId}
                   onSelectEdge={handleSelectEdge}
                 />
               ) : (
                 <DirectedFlowCanvas
-                  nodes={data.nodes}
-                  edges={data.edges}
+                  nodes={displayedGraph.nodes}
+                  edges={displayedGraph.edges}
                   selectedId={selectedActivityId}
                   focusedNodeId={focusedNodeId}
+                  focusedSide={focusedSide}
                   onSelectEdge={handleSelectEdge}
                   onFocusNode={handleFocusNode}
                 />
-              )}
+              )) : updating && (pendingCount === 0 ? <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>
+                : pendingCount ? <FlowSkeleton count={pendingCount} compact={isCompactFlow}/>
+                  : <Pending label="Loading activities"/>)}
 
-              {isCompactFlow && !updating && pageCount > 1 && (
+              {isCompactFlow && graph && pageCount > 1 && (
                 <Pager dragSelector=".pg-mobile-list"
                   page={page}
-                  size={data.limit}
-                  total={data.total}
+                  size={graph.limit}
+                  total={graph.total}
                   onChange={nextPage => updateRoute({ page: nextPage })}
                 />
               )}
@@ -1603,14 +1653,14 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
 
             <EvidenceDrawer
               activityId={selectedActivityId}
+              preview={selectedEdge}
+              outsideGraph={!!graph && selectedActivityId != null && !selectedEdge}
               overlay={isOverlayDrawer}
-              updating={updating}
-              onClose={() => setSelectedActivityId(null)}
+              onClose={closeActivity}
               onPivotProcess={pid => updateRoute({ process_id: pid })}
             />
           </div>
-        )}
-      </QueryState>
+      )}
     </div>
   );
 }
