@@ -267,6 +267,24 @@ function DataDirection({ verb }: { verb: string }) {
   return <span className="pg-badge pg-badge-neutral">Data flow {direction}</span>;
 }
 
+function ActivityRow({ edge, mobile = false }: { edge: ProvenanceGraphEdge; mobile?: boolean }) {
+  const temporal = TEMPORAL_META[temporalGroup(edge.temporal_state)];
+  return <div className="pg-action-row">
+    <span className={`pg-temp-dot pg-temp-${temporal.tone}`} title={temporal.description}>
+      <i aria-hidden="true" />
+    </span>
+    <span className="pg-verb-name" title={mobile ? undefined : verbTitle(edge.verb)}>{edge.verb}</span>
+    <DataDirection verb={edge.verb}/>
+    {mobile && edge.runtime_family && <span className="pg-rt-pill">{edge.runtime_family}</span>}
+    {edge.memory_badges.slice(0, mobile ? 1 : 2).map(badge => (
+      <span key={badge} className={`pg-badge ${badgeTone(badge)}`}>{badge}</span>
+    ))}
+    <span className="pg-ev-count" title={mobile ? undefined : edge.evidence_tables.join(', ')}>
+      Evidence ({edge.evidence_count.toLocaleString('en-US')})
+    </span>
+  </div>;
+}
+
 function ActivityDataChip({ edge }: { edge: ProvenanceGraphEdge }) {
   let label;
   if (edge.has_data) label = 'Recovered data ' + formatBytes(edge.recovered_bytes);
@@ -315,7 +333,6 @@ function MobileFlowList({
   return (
     <div className="pg-mobile-list dashboard-scrollbar">
       {edges.map(e => {
-        const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
         const isSelected = e.activity_id === selectedId;
         return (
           <button
@@ -324,18 +341,7 @@ function MobileFlowList({
             className={`pg-mobile-card${isSelected ? ' is-selected' : ''}`}
             onClick={() => onSelectEdge(e)}
           >
-            <div className="pg-action-row">
-              <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.description}>
-                <i aria-hidden="true" />
-              </span>
-              <span className="pg-verb-name">{e.verb}</span>
-              <DataDirection verb={e.verb}/>
-              {e.runtime_family && <span className="pg-rt-pill">{e.runtime_family}</span>}
-              {e.memory_badges.slice(0, 1).map(b => (
-                <span key={b} className={`pg-badge ${badgeTone(b)}`}>{b}</span>
-              ))}
-              <span className="pg-ev-count">Evidence ({e.evidence_count.toLocaleString('en-US')})</span>
-            </div>
+            <ActivityRow edge={e} mobile/>
 
             <div className="pg-mobile-triple">
               <div className="pg-mobile-end">
@@ -604,7 +610,6 @@ function DirectedFlowCanvas({
           </div>
           <div className="pg-track-body">
             {edges.map(e => {
-              const tMeta = TEMPORAL_META[temporalGroup(e.temporal_state)];
               const isSelected = e.activity_id === selectedId;
               return (
                 <button
@@ -619,19 +624,7 @@ function DirectedFlowCanvas({
                   onMouseLeave={() => setHoveredEdge(null)}
                   onClick={() => onSelectEdge(e)}
                 >
-                  <div className="pg-action-row">
-                    <span className={`pg-temp-dot pg-temp-${tMeta.tone}`} title={tMeta.description}>
-                      <i aria-hidden="true" />
-                    </span>
-                    <span className="pg-verb-name" title={verbTitle(e.verb)}>{e.verb}</span>
-                    <DataDirection verb={e.verb}/>
-                    {e.memory_badges.slice(0, 2).map(b => (
-                      <span key={b} className={`pg-badge ${badgeTone(b)}`}>{b}</span>
-                    ))}
-                    <span className="pg-ev-count" title={e.evidence_tables.join(', ')}>
-                      Evidence ({e.evidence_count.toLocaleString('en-US')})
-                    </span>
-                  </div>
+                  <ActivityRow edge={e}/>
                   <ActivityDataChip edge={e}/>
                 </button>
               );

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Pager } from '../ui';
 import type { CaseRef, CaseSummary, Page, RouteParams, UrlParams, Workload } from './contracts';
 
@@ -15,7 +15,7 @@ type RequestEntry = {
 };
 type ResponseCache = Map<string, RequestEntry>;
 export type ApiQuery<T> = { data?: T; firstPage?: readonly unknown[]; error?: string; loading: boolean; retry: () => void };
-export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary; onPrepared?: () => void };
+export type LiveScreenProps = { params: UrlParams; activeCase: CaseSummary };
 
 const emptySnapshot: ResponseSnapshot = {};
 const cacheLimit = 512;
@@ -145,23 +145,49 @@ async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
   return response.json();
 }
 
-async function fetchAllPages(url: string, signal: AbortSignal, preview: (items: readonly unknown[]) => void): Promise<Page<unknown>> {
+type CollectionPage = Pick<Page<unknown>, 'items' | 'total' | 'offset' | 'case_id'> & {
+  run_id?: string;
+  has_more?: boolean;
+};
+
+function checkPage(first: CollectionPage, page: CollectionPage, offset: number, message: string) {
+  if (page.offset !== offset || page.total !== first.total || page.case_id !== first.case_id ||
+      page.run_id !== first.run_id || (!page.items.length && (page.has_more ?? true))) {
+    throw new Error(message);
+  }
+}
+
+async function collectPages(
+  first: CollectionPage,
+  readPage: (offset: number) => Promise<CollectionPage>,
+  preview: Parameters<RequestLoader>[2],
+  changedMessage: string,
+) {
+  const items = [...first.items];
+  let page = first;
+  const hasMore = () => page.has_more ?? (first.offset + items.length < first.total);
+  if (hasMore() && first.items.length) preview(first.items);
+  while (hasMore()) {
+    const offset = first.offset + items.length;
+    page = await readPage(offset);
+    checkPage(first, page, offset, changedMessage);
+    items.push(...page.items);
+  }
+  return items;
+}
+
+function pageUrl(url: URL, offset: number) {
+  url.searchParams.set('offset', String(offset));
+  return url.pathname + url.search;
+}
+
+async function fetchAllPages(url: string, signal: AbortSignal, preview: Parameters<RequestLoader>[2]): Promise<Page<unknown>> {
   const first = await fetchJson(url, signal) as Page<unknown>;
   if (first.offset + first.items.length >= first.total) return first;
 
-  if (first.items.length) preview(first.items);
-  const items = [...first.items];
   const nextUrl = new URL(url, window.location.origin);
-  while (first.offset + items.length < first.total) {
-    const offset = first.offset + items.length;
-    nextUrl.searchParams.set('offset', String(offset));
-    const next = await fetchJson(nextUrl.pathname + nextUrl.search, signal) as Page<unknown>;
-    if (!next.items.length || next.offset !== offset || next.total !== first.total ||
-        next.case_id !== first.case_id || next.run_id !== first.run_id) {
-      throw new Error('조회 중 기록이 변경되었습니다. 다시 불러와 주세요.');
-    }
-    items.push(...next.items);
-  }
+  const readPage = async (offset: number) => await fetchJson(pageUrl(nextUrl, offset), signal) as Page<unknown>;
+  const items = await collectPages(first, readPage, preview, '조회 중 기록이 변경되었습니다. 다시 불러와 주세요.');
   return { ...first, items };
 }
 
@@ -181,24 +207,14 @@ type AnalysisPage = { items: unknown[]; total: number; offset: number; has_more:
 const fetchAnalysisPages: RequestLoader = async (url, signal, preview) => {
   const nextUrl = new URL(url, window.location.origin);
   nextUrl.searchParams.set('limit', '100');
-  const items: unknown[] = [];
-  let caseId: string | undefined;
-  let total: number | undefined;
-  for (;;) {
-    nextUrl.searchParams.set('offset', String(items.length));
-    const { data: page, case_id } = await fetchAnalysis<AnalysisPage>(nextUrl.pathname + nextUrl.search, signal);
-    if (items.length === 0) {
-      caseId = case_id;
-      total = page.total;
-    }
-    if (case_id !== caseId || page.total !== total || page.offset !== items.length ||
-        (page.has_more && !page.items.length)) {
-      throw new Error('The records changed while loading. Please try again.');
-    }
-    if (!items.length && page.has_more) preview(page.items);
-    items.push(...page.items);
-    if (!page.has_more) return items;
-  }
+  const readPage = async (offset: number) => {
+    const { data, case_id } = await fetchAnalysis<AnalysisPage>(pageUrl(nextUrl, offset), signal);
+    return { ...data, case_id };
+  };
+  const first = await readPage(0);
+  const changedMessage = 'The records changed while loading. Please try again.';
+  checkPage(first, first, 0, changedMessage);
+  return collectPages(first, readPage, preview, changedMessage);
 };
 
 function loadResponse(cache: ResponseCache, url: string, key: string, loader: RequestLoader) {
@@ -280,14 +296,6 @@ function useCachedRequest<T>(url: string, refreshMs: number, allPages: boolean, 
     loading: Boolean(url && current.data === undefined && !current.error),
     retry: () => { if (url) void loadResponse(cache, url, key, loader); }
   };
-}
-
-export function useScreenPreparation(onPrepared: LiveScreenProps['onPrepared'], ...queries: ApiQuery<unknown>[]) {
-  const ready = queries.every(query => !query.loading);
-  useLayoutEffect(() => {
-    if (ready) onPrepared?.();
-  }, [onPrepared, ready]);
-  return Boolean(onPrepared);
 }
 
 export function QueryState<T>({ query, children, fallback = null, language = 'ko' }: {

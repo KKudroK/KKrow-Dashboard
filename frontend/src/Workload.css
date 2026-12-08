@@ -1,6 +1,6 @@
 .workload-screen {
   --workload-blue: var(--detail-action-accent);
-  --workload-orange: #f09737;
+  --workload-orange: var(--accent-comparison);
   --workload-purple: #7f24d9;
   --workload-active-accent: var(--workload-blue);
 }

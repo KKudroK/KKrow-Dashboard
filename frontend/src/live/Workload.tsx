@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import RelationshipGraph, { PodDetails, WorkloadGraphSkeleton, processRuntime, type Relation } from '../WorkloadGraph';
 import { Facts, Metrics, PanelHead, Title, Empty, Pending, go, href, type Fact } from '../ui';
 import { SkeletonFacts, SkeletonLine } from '../Skeleton';
-import { pageSize, usePage, useApi, useScreenPreparation, QueryState, shortContainerId, shown, type LiveScreenProps } from './api';
+import { pageSize, usePage, useApi, QueryState, shortContainerId, shown, type LiveScreenProps } from './api';
 import type { Container, Page, Process, RouteParams, UrlParams, Workload as WorkloadRow } from './contracts';
 import NodeFilter from './NodeFilter';
 
@@ -72,7 +72,7 @@ function selectedPod(items: WorkloadRow[], params: UrlParams, linkedUid: string 
   return pageStart || items.find(item => item.pod_uid && item.containers.length > 0) || items[0];
 }
 
-export default function Workload({ params, activeCase, onPrepared }: LiveScreenProps) {
+export default function Workload({ params, activeCase }: LiveScreenProps) {
   const rawPod = podLinkParts(params.pod);
   const process = useApi<Process>(!params.pod && params.process_id
     ? '/processes/' + encodeURIComponent(params.process_id) : null);
@@ -88,7 +88,6 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
   }, [workloads.data]);
 
   const page = usePage(params);
-  const preparing = useScreenPreparation(onPrepared, process, workloads);
   const { pod: podId, container: containerId, process_id: processId } = params;
   const data = workloads.data;
   const workloadError = workloads.error;
@@ -101,9 +100,12 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
   const matchesProcess = (item: Process) => item.id === processId || Boolean(params.process && item.process_key === params.process);
   const matchesContainer = (item: ContainerChoice) => item.id === containerId || item.container_id === containerId ||
     (containerId === '__unattributed__' && !item.container_id);
-  const container = containerId
-    ? containers.find(matchesContainer)
-    : processRequested ? containers.find(item => item.processes.some(matchesProcess)) : containers[0];
+  const selectContainer = (choices: ContainerChoice[]) => {
+    if (containerId) return choices.find(matchesContainer);
+    if (processRequested) return choices.find(item => item.processes.some(matchesProcess));
+    return choices[0];
+  };
+  const container = selectContainer(containers);
   const processes = container?.processes || [];
   const processList = container && pod?.node_id
     ? href('processes', { node: pod.node_id, pod: pod.pod_uid, container_id: container.container_id, workload_scope: true })
@@ -115,8 +117,7 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
     : [];
   const previewPod = selectedPod(previewItems, params, rawPod?.[1], fromProcess, page);
   const previewContainers = containerChoices(previewPod);
-  const previewContainer = containerId ? previewContainers.find(matchesContainer)
-    : processRequested ? previewContainers.find(item => item.processes.some(matchesProcess)) : previewContainers[0];
+  const previewContainer = selectContainer(previewContainers);
   const previewProcesses = previewContainer?.processes;
   const previewProcess = processRequested
     ? previewProcesses?.find(matchesProcess) ?? (!podId && !containerId ? fromProcess : undefined)
@@ -143,7 +144,6 @@ export default function Workload({ params, activeCase, onPrepared }: LiveScreenP
     }
     return links;
   }, [pod, linkedContainer]);
-  if (preparing) return null;
   return <div className="workload-screen live-screen">
     <Title>Workload Relation</Title>
     <Metrics items={[
