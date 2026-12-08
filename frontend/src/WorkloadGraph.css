@@ -236,12 +236,15 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
   }
-  .workload-screen.live-screen .graph-scroll { flex: 0 0 auto }
+  .workload-screen.live-screen .graph-panel { block-size: clamp(370px, 68dvh, 580px) }
+  .workload-screen.live-screen .inspector { block-size: clamp(300px, 39dvh, 390px) }
+  .workload-screen.live-screen .graph-scroll { display: flex; flex-direction: column }
   .workload-steps {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
     padding: 12px 12px 0;
+    flex: none;
   }
   .workload-steps .btn { min-height: 44px; padding-inline: 3px; color: var(--fg) }
   .workload-steps .btn:is([aria-pressed="true"], [data-current]) {
@@ -250,8 +253,10 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   }
   .workload-screen .graph.live-workload-graph {
     height: auto;
+    flex: 1 1 0;
+    min-height: 0;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
+    grid-template-rows: minmax(0, 1fr);
     padding: 14px 12px;
   }
   .live-workload-graph > canvas,
@@ -264,8 +269,8 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
     font-size: 13px;
     margin: 0 0 10px;
     overflow-wrap: anywhere;
+    flex: none;
   }
-  .workload-screen .live-workload-graph .node-list { max-height: min(360px, 44dvh) }
   .workload-screen .live-workload-graph .node { height: auto; min-height: 54px }
   .live-workload-graph .workload-card-label :is(b, small) {
     white-space: normal;

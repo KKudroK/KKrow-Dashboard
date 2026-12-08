@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
 import { Facts, PanelHead } from './ui';
-import { LoadingValue, SkeletonLine } from './Skeleton';
+import { SkeletonLine } from './Skeleton';
 
 export const evidenceSections = [
   ['sockets', 'Sockets', 'Socket Records', Database],
@@ -39,6 +39,7 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
     ['LISTEN', tcpStates?.LISTEN ?? 0],
     ...Object.entries(tcpStates ?? {}).filter(([state]) => state !== 'ESTABLISHED' && state !== 'LISTEN')
   ];
+  const showStates = tcpLoading ? hasTcpPreview : tcpStates !== undefined;
   return <div className="network-evidence-grid network-evidence-home">
     <section className="panel">
       <PanelHead title="Evidence Explorer" sub={source}/>
@@ -52,13 +53,11 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
       <PanelHead title="TCP State Distribution" sub={stateSource}/>
       <div className="network-detail" tabIndex={0}>
         <h3>TCP states</h3><p className="mono network-tcp-state-count">
-          {tcpLoading ? <LoadingValue hasPreview={hasTcpPreview}/> : tcpCount ?? '—'}
-          {(!tcpLoading || hasTcpPreview) && ' sockets'}
+          {tcpLoading ? <SkeletonLine/> : tcpCount ?? '—'} sockets
         </p>
         <div className="network-state-bars">
-          {tcpLoading || tcpStates ? (!tcpLoading || hasTcpPreview) &&
-            <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)} loading={tcpLoading}/> :
-            <p className="muted">No TCP state counts are available.</p>}
+          {showStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)} loading={tcpLoading}/>
+            : !tcpLoading && <p className="muted">No TCP state counts are available.</p>}
         </div>
         <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>
         <div className="network-detail-actions">

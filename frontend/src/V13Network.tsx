@@ -64,7 +64,8 @@ function Distribution({ title, column, buckets, page, onPage, to, podView, activ
     <div className={podView ? 'live-network-pods' : 'live-network-peers'} role="region" aria-label={title} aria-busy={loading} tabIndex={buckets.length ? 0 : undefined}>
     {loading ? hasPreview && Array.from({length: podView ? 6 : size}, (_, i) =>
       <div key={i} className={'network-overview-row network-overview-placeholder ' + columns} aria-hidden="true">
-        <span><SkeletonLine size="wide"/>{podView && <small><SkeletonLine size="medium"/></small>}</span>
+        {podView ? <span><SkeletonLine size="wide"/><small><SkeletonLine size="medium"/></small></span>
+          : <span className="network-address"><i className="dot"/><SkeletonLine size="wide"/></span>}
         <span className="bar network-bar"><SkeletonLine/></span>
         <span className="network-count"><SkeletonLine size="short"/><ChevronRight size={15}/></span>
       </div>) : visible.map(b => <a key={JSON.stringify([b.node, b.pod, b.ip, b.port])}
@@ -107,9 +108,9 @@ function PeerSockets({ params, sockets, addresses, internal, connectionIndex, sc
       </div></section>
     <section className="panel network-linked" aria-busy={pending}><PanelHead title="Linked sockets" sub="Recorded kernel evidence"/>
       {pending && <Pending label="Loading linked sockets"/>}
-      {(pending ? showSkeleton : rows.length > 0) ? <div className="table-wrap network-scroll-list" role="region" aria-label="Sockets for this peer" tabIndex={pending ? undefined : 0}>
+      {(pending || rows.length > 0) ? <div className="table-wrap network-scroll-list" role="region" aria-label="Sockets for this peer" tabIndex={pending ? undefined : 0}>
         <table className="network-linked-table"><thead><tr>{columns.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
-          {pending ? <SkeletonTableRows columns={columns.length}/> : <tbody>{rows.map(row => {
+          {pending ? showSkeleton && <SkeletonTableRows columns={columns.length} count={Math.min(5, rows.length)}/> : <tbody>{rows.map(row => {
             const key = rowKey(row,tables.sockets);
             const pods = row.owners.map(o => o.pod_name || o.pod_uid).filter(Boolean);
             const connections = socketConnections(row, connectionIndex);
@@ -133,7 +134,7 @@ export default function V13Network(props: NetworkProps) {
     : <NetworkDetails {...props} plan={plan}/>;
 }
 
-function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: ReturnType<typeof networkReadPlan> }) {
+function NetworkDetails({ params, caseId, nodes, hasRecordedSockets, plan }: NetworkProps & { plan: ReturnType<typeof networkReadPlan> }) {
   const filters = networkFilters(params);
   const scope = { ...filters, workload_pod: params.workload_pod };
   const { peer: peerView, nodeOnly: nodeEvidenceInScope } = plan;
@@ -177,9 +178,11 @@ function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: 
   const resolveDiffPod = plan.resolvePod;
   const failure = result?.error || pods?.error || configResult?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error || (resolveDiffPod && processResult?.error);
   if (failure) return <div className="network-screen"><Title sub={scopeLabel}>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
-  const pending = (plan.scopedSockets && !result) || (plan.nodeSockets && !capturedSockets) || (plan.pods && !pods) ||
-      (plan.classify && (!config || !dnat)) || (plan.conntrack && !connections) ||
-      (plan.references && !refs) || (resolveDiffPod && !processPage);
+  const socketsLoading = plan.scopedSockets && !result;
+  const conntrackLoading = plan.conntrack && !connections;
+  const referencesLoading = plan.references && !refs;
+  const pending = socketsLoading || (plan.nodeSockets && !capturedSockets) || (plan.pods && !pods) ||
+      (plan.classify && (!config || !dnat)) || conntrackLoading || referencesLoading || (resolveDiffPod && !processPage);
   const sockets = result?.items || firstPage || [];
   if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal}
     connectionIndex={connectionIndex} scopeLabel={scopeLabel} pending={pending}/>;
@@ -188,7 +191,9 @@ function NetworkDetails({ params, caseId, nodes, plan }: NetworkProps & { plan: 
   return <V13NetworkEvidence params={workloadPod ? {...params, workload_pod: workloadPod} : params} diffPodName={findPodName(diffPod)}
     sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
     capturedSockets={capturedSockets?.items || []} connectionRows={connections?.items || []}
-    caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel} pending={pending}/>;
+    caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel} pending={pending}
+    socketsLoading={socketsLoading} conntrackLoading={conntrackLoading} referencesLoading={referencesLoading}
+    hasRecordedSockets={hasRecordedSockets}/>;
 }
 
 function emptySocketsMessage(scope: ReturnType<typeof networkFilters>, total?: number, processCount = 0) {
@@ -235,7 +240,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
     <div className="network-body">
       {loading && <Pending label="Loading Network"/>}
       {query?.error ? <div role="alert"><p className="v13-error">{query.error}</p><button className="btn" onClick={query.retry}>Retry</button></div> :
-      (summary || (loading && !unknown)) && <>
+      (summary || loading) && <>
       {!unknown && <section className="panel network-scope" aria-busy={loading}><div className="network-scope-heading"><h2>Network scope</h2>
         <FilterMenu language="en" name="Node" allLabel="All nodes" options={nodes.map(n => ({id:n.node_id,name:n.node_name || n.node_id}))} selected={scope.node} onChange={node => go('network',{node})}/>
         <span className="network-scope-total">{emptySocketsLabel || <><b>{summary ? summary.total : loadingValue}</b> recorded sockets</>}</span></div>
@@ -286,10 +291,11 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
             <div className="network-socket-group-placeholder" key={id}><span>{label}</span>{loadingValue}<ChevronRight size={14} aria-hidden="true"/></div>)}</div>
         </section>
       </section>}
-      {unknown && <section className="panel network-unknown-page"><PanelHead title="Unknown evidence" sub={<span lang="ko">저장된 기록에서 통신 상대나 소켓 본체를 복원하지 못한 경우</span>}/>
+      {unknown && <section className="panel network-unknown-page" aria-busy={loading}><PanelHead title="Unknown evidence" sub={<span lang="ko">저장된 기록에서 통신 상대나 소켓 본체를 복원하지 못한 경우</span>}/>
         <div className="network-unknown-options">{unknownTypes.map(([kind,label,count,description]) => <div key={kind} className="network-unknown-option">
-          <div><h3>{label}</h3><p lang="ko">{description}</p></div><strong>{count}</strong>
-          {count ? <a className="btn" href={evidenceLink('sockets',scope,{kind,scope:'unknown'})}>View records</a> : <span className="network-unknown-none">No matching records</span>}</div>)}
+          <div><h3>{label}</h3><p lang="ko">{description}</p></div><strong>{loading ? loadingValue : count}</strong>
+          {!loading && (count ? <a className="btn" href={evidenceLink('sockets',scope,{kind,scope:'unknown'})}>View records</a>
+            : <span className="network-unknown-none">No matching records</span>)}</div>)}
         </div></section>}
       {!unknown && <div className="network-evidence-grid network-overview-grid live-network-overview">
         <Distribution title="Network scope by pod" column="Pod / namespace" buckets={podBuckets} loading={loading} hasPreview={showSkeleton} podView activePod={scope.pod}

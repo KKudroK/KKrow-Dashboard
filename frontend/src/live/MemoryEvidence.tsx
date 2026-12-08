@@ -91,9 +91,9 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
   const headings = <thead><tr>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>;
   const pending = query.loading && <>
     <Pending label={english ? 'Loading records' : '기록을 불러오는 중'}/>
-    {pendingCount === 0 ? <Empty>{empty}</Empty> : !!pendingCount && <div className="network-records dashboard-scrollbar">
-      <div className="table-wrap"><table className="network-record-table">
-        {headings}<SkeletonTableRows columns={columns.length} count={Math.min(pendingCount, 4)}/>
+    {pendingCount === 0 ? <Empty>{empty}</Empty> : <div className="network-records dashboard-scrollbar">
+      <div className="table-wrap" role="region" aria-label={title}><table className="network-record-table">
+        {headings}{pendingCount && <SkeletonTableRows columns={columns.length} count={Math.min(pendingCount, 4)}/>}
       </table></div>
     </div>}
   </>;
@@ -124,7 +124,7 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
     <section className="panel" aria-busy={query.loading}>
       <PanelHead title={detailTitle}/>
       {selected ? <div className="memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
-        : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="memory-detail">
+        : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="memory-detail dashboard-scrollbar">
           <div className="memory-detail-title"><SkeletonLine size="medium"/></div>
           {detailLabels.length > 0 && <SkeletonFacts labels={detailLabels}/>}
         </div> : <Empty>{selectedId !== undefined && data ? (english ? 'The selected record is outside this scope.' : '이 범위에 선택한 기록이 없습니다.') : (english ? 'No record details available.' : '표시할 상세 기록이 없습니다.')}</Empty>}

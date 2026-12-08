@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Binary,
@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { Empty, Pager, Pending, Title, go, href } from '../ui';
-import { SkeletonLine } from '../Skeleton';
+import { SkeletonLine, SkeletonText } from '../Skeleton';
 import { QueryState, useApi, usePage, type LiveScreenProps } from './api';
 import FilterMenu from './FilterMenu';
 import type {
@@ -41,6 +41,7 @@ import type {
 import './ProvenanceGraph.css';
 
 const PAGE_LIMIT = 80;
+const PREVIEW_LIMIT = 5;
 const SEARCH_DELAY_MS = 200;
 const bytePageSize = 65_536;
 type EntitySide = 'subject' | 'object';
@@ -267,52 +268,107 @@ function DataDirection({ verb }: { verb: string }) {
   return <span className="pg-badge pg-badge-neutral">Data flow {direction}</span>;
 }
 
-function ActivityRow({ edge, mobile = false }: { edge: ProvenanceGraphEdge; mobile?: boolean }) {
+function ActivityRow({ edge, mobile = false, loading = false }: {
+  edge: ProvenanceGraphEdge; mobile?: boolean; loading?: boolean;
+}) {
   const temporal = TEMPORAL_META[temporalGroup(edge.temporal_state)];
+  const evidence = `Evidence (${edge.evidence_count.toLocaleString('en-US')})`;
   return <div className="pg-action-row">
     <span className={`pg-temp-dot pg-temp-${temporal.tone}`} title={temporal.description}>
       <i aria-hidden="true" />
     </span>
-    <span className="pg-verb-name" title={mobile ? undefined : verbTitle(edge.verb)}>{edge.verb}</span>
+    <span className="pg-verb-name" title={mobile ? undefined : verbTitle(edge.verb)}>
+      {loading ? <SkeletonText>{edge.verb}</SkeletonText> : edge.verb}
+    </span>
     <DataDirection verb={edge.verb}/>
     {mobile && edge.runtime_family && <span className="pg-rt-pill">{edge.runtime_family}</span>}
     {edge.memory_badges.slice(0, mobile ? 1 : 2).map(badge => (
-      <span key={badge} className={`pg-badge ${badgeTone(badge)}`}>{badge}</span>
+      <span key={badge} className={`pg-badge ${badgeTone(badge)}`}>{loading ? <SkeletonText>{badge}</SkeletonText> : badge}</span>
     ))}
     <span className="pg-ev-count" title={mobile ? undefined : edge.evidence_tables.join(', ')}>
-      Evidence ({edge.evidence_count.toLocaleString('en-US')})
+      {loading ? <SkeletonText>{evidence}</SkeletonText> : evidence}
     </span>
   </div>;
 }
 
-function ActivityDataChip({ edge }: { edge: ProvenanceGraphEdge }) {
+function ActivityDataChip({ edge, loading = false }: { edge: ProvenanceGraphEdge; loading?: boolean }) {
   let label;
   if (edge.has_data) label = 'Recovered data ' + formatBytes(edge.recovered_bytes);
   else if (edge.traffic_bytes != null) label = 'Cumulative traffic ' + edge.traffic_bytes.toLocaleString('en-US') + ' B';
   else if (edge.file_position != null) label = 'File offset ' + edge.file_position.toLocaleString('en-US') + ' B';
   else if (edge.data_preview) label = 'Preview';
   else return null;
+  const excerpt = edge.data_preview && shortLabel(edge.data_preview.replace(/\s+/g, ' '), 96);
   return <div className="pg-data-chip">
-    <Database size={12} aria-hidden="true" /><b>{label}</b>
-    {edge.data_preview && <span title={edge.data_preview}>{shortLabel(edge.data_preview.replace(/\s+/g, ' '), 96)}</span>}
+    <Database size={12} aria-hidden="true" /><b>{loading ? <SkeletonText>{label}</SkeletonText> : label}</b>
+    {excerpt && <span title={edge.data_preview || undefined}>{loading ? <SkeletonText>{excerpt}</SkeletonText> : excerpt}</span>}
   </div>;
 }
 
-/* Mobile-native single-column Subject -> Verb(+Data) -> Object flow list (zero horizontal scroll) */
-function FlowSkeleton({ count, compact }: { count: number; compact: boolean }) {
-  const rows = Array.from({ length: Math.min(count, 5) }, (_, index) => index);
-  return <div className={(compact ? 'pg-mobile-list' : 'pg-flow-scroll') + ' pg-flow-skeleton'} aria-busy="true">
+function MobileActivityEndpoints({ edge, loading = false }: { edge: ProvenanceGraphEdge; loading?: boolean }) {
+  const subject = shortLabel(edge.subject_label, 36);
+  const object = shortLabel(edge.object_label, 36);
+  return <div className="pg-mobile-triple">
+    <div className="pg-mobile-end">
+      <EntityIcon kind={edge.subject_kind} size={13}/>
+      <span title={edge.subject_label}>{loading ? <SkeletonText>{subject}</SkeletonText> : subject}</span>
+    </div>
+    <ArrowRight size={13} className="pg-mobile-arrow" aria-label="Subject to object"/>
+    <div className="pg-mobile-end pg-mobile-obj">
+      <EntityIcon kind={edge.object_kind} size={13}/>
+      <span title={edge.object_label}>{loading ? <SkeletonText>{object}</SkeletonText> : object}</span>
+    </div>
+  </div>;
+}
+
+const flowTrackLabels = { subjects: 'Subject', actions: 'Activity and recovered data', objects: 'Object' };
+
+function FlowTrack({ track, count, children }: {
+  track: keyof typeof flowTrackLabels; count?: number; children: ReactNode;
+}) {
+  return <div className={'pg-track pg-track-' + track}>
+    <div className="pg-track-head"><span>{flowTrackLabels[track]}</span>{count !== undefined && <strong>{count}</strong>}</div>
+    <div className="pg-track-body">{children}</div>
+  </div>;
+}
+
+function ActivityRowSkeleton() {
+  return <div className="pg-action-row"><SkeletonLine size="short"/><SkeletonLine size="medium"/></div>;
+}
+
+function FlowSkeleton({ count = 0, compact, preview }: {
+  count?: number; compact: boolean; preview?: ProvenanceGraphResponse;
+}) {
+  const rows = Array.from({ length: Math.min(count, PREVIEW_LIMIT) }, (_, index) => index);
+  const previewNodes = preview ? orderFlowNodes(preview.nodes, preview.edges) : undefined;
+  return <div className={(compact ? 'pg-mobile-list' : 'pg-flow-scroll') + ' dashboard-scrollbar pg-flow-skeleton'} aria-busy="true">
     <Pending label="Loading activities"/>
     {compact ? rows.map(index => <div className="pg-mobile-card" aria-hidden="true" key={index}>
-      <div className="pg-action-row"><SkeletonLine size="short"/></div>
-      <div className="pg-mobile-triple"><SkeletonLine size="wide"/><ArrowRight size={13}/><SkeletonLine size="wide"/></div>
+      {preview?.edges[index] ? <>
+        <ActivityRow edge={preview.edges[index]} mobile loading/>
+        <MobileActivityEndpoints edge={preview.edges[index]} loading/>
+        <ActivityDataChip edge={preview.edges[index]} loading/>
+      </> : <><ActivityRowSkeleton/><div className="pg-mobile-triple">
+        <div className="pg-mobile-end"><SkeletonLine/></div>
+        <ArrowRight size={13} className="pg-mobile-arrow"/>
+        <div className="pg-mobile-end pg-mobile-obj"><SkeletonLine/></div>
+      </div></>}
     </div>) : <div className="pg-tri-grid" aria-hidden="true">
-      {(['subjects', 'actions', 'objects'] as const).map((track, index) => <div key={track} className={'pg-track pg-track-' + track}>
-        <div className="pg-track-head"><span>{['Subject', 'Activity and recovered data', 'Object'][index]}</span></div>
-        <div className="pg-track-body">{rows.map(row => <div key={row} className={track === 'actions' ? 'pg-action-pill' : 'pg-entity-card'}>
-          <SkeletonLine size="short"/><SkeletonLine size="wide"/><SkeletonLine size={row % 2 ? 'short' : 'medium'}/>
-        </div>)}</div>
-      </div>)}
+      {(['subjects', 'actions', 'objects'] as const).map(track =>
+        <FlowTrack key={track} track={track} count={track === 'actions' ? count || undefined : undefined}>
+          {track === 'actions' ? rows.map(index => {
+            const edge = preview?.edges[index];
+            return <div key={index} className="pg-action-pill">
+              {edge ? <><ActivityRow edge={edge} loading/><ActivityDataChip edge={edge} loading/></> : <ActivityRowSkeleton/>}
+            </div>;
+          }) : previewNodes ? previewNodes[track].map(node => <div key={node.id} className="pg-entity-card">
+            <EntityCardContent node={node} subject={track === 'subjects'} loading/>
+          </div>) : rows.map(row => <div key={row} className="pg-entity-card">
+              <div className="pg-entity-top"><SkeletonLine size="short"/></div>
+              <SkeletonLine size="wide"/>
+              <div className="pg-entity-meta"><SkeletonLine size="medium"/></div>
+            </div>)}
+        </FlowTrack>)}
     </div>}
   </div>;
 }
@@ -343,17 +399,7 @@ function MobileFlowList({
           >
             <ActivityRow edge={e} mobile/>
 
-            <div className="pg-mobile-triple">
-              <div className="pg-mobile-end">
-                <EntityIcon kind={e.subject_kind} size={13} />
-                <span title={e.subject_label}>{shortLabel(e.subject_label, 36)}</span>
-              </div>
-              <ArrowRight size={13} className="pg-mobile-arrow" aria-label="Subject to object" />
-              <div className="pg-mobile-end pg-mobile-obj">
-                <EntityIcon kind={e.object_kind} size={13} />
-                <span title={e.object_label}>{shortLabel(e.object_label, 36)}</span>
-              </div>
-            </div>
+            <MobileActivityEndpoints edge={e}/>
 
             <ActivityDataChip edge={e}/>
           </button>
@@ -361,6 +407,29 @@ function MobileFlowList({
       })}
     </div>
   );
+}
+
+function EntityCardContent({ node, subject, loading = false }: {
+  node: ProvenanceGraphNode; subject: boolean; loading?: boolean;
+}) {
+  const kind = subject ? effectiveEntityKind(node.kind, node.label) : node.kind;
+  const display = parseEntityDisplay(node.label);
+  const label = shortLabel(display.title, 36);
+  const owner = node.pod_name || node.node_name;
+  return <>
+    <div className="pg-entity-top">
+      <span className="pg-entity-kind"><EntityIcon kind={kind} size={13}/>{entityKindLabel(kind)}</span>
+      {display.pid && <span className="pg-pid-pill mono">PID {display.pid}</span>}
+      {node.runtime_family && <span className="pg-rt-pill">{node.runtime_family}</span>}
+      {subject && node.lifecycle === 'exited_slab' && <span className="pg-exited-pill">Exited</span>}
+      {node.memory_only && <span className="pg-mem-dot" lang="ko" title="메모리 근거가 있는 활동" aria-label="메모리 근거가 있는 활동"/>}
+    </div>
+    <strong className="pg-entity-label" title={cleanEntityLabel(node.label)}>{loading ? <SkeletonText>{label}</SkeletonText> : label}</strong>
+    <div className="pg-entity-meta">
+      <span title={owner}>{loading ? <SkeletonText>{owner}</SkeletonText> : owner}</span>
+      <b>{loading ? <SkeletonText>{node.activity_count}</SkeletonText> : node.activity_count}</b>
+    </div>
+  </>;
 }
 
 const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connectedId, onFocus, onHover }: {
@@ -373,14 +442,9 @@ const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connecte
 }) {
   const subject = side === 'subject';
   return (
-    <div className={'pg-track pg-track-' + side + 's'}>
-      <div className="pg-track-head"><span>{subject ? 'Subject' : 'Object'}</span><strong>{nodes.length}</strong></div>
-      <div className="pg-track-body">
+    <FlowTrack track={subject ? 'subjects' : 'objects'} count={nodes.length}>
         {nodes.map(node => {
           const focused = node.id === focusedId;
-          const kind = subject ? effectiveEntityKind(node.kind, node.label) : node.kind;
-          const display = parseEntityDisplay(node.label);
-          const owner = node.pod_name || node.node_name;
           return (
             <button key={node.id} type="button"
               data-pg-subj={subject ? node.id : undefined}
@@ -389,22 +453,35 @@ const EntityTrack = memo(function EntityTrack({ side, nodes, focusedId, connecte
               aria-pressed={focused}
               onMouseEnter={() => onHover(node.id)} onMouseLeave={() => onHover(null)}
               onClick={() => onFocus(focused ? null : node.id, side)}>
-              <div className="pg-entity-top">
-                <span className="pg-entity-kind"><EntityIcon kind={kind} size={13} />{entityKindLabel(kind)}</span>
-                {display.pid && <span className="pg-pid-pill mono">PID {display.pid}</span>}
-                {node.runtime_family && <span className="pg-rt-pill">{node.runtime_family}</span>}
-                {subject && node.lifecycle === 'exited_slab' && <span className="pg-exited-pill">Exited</span>}
-                {node.memory_only && <span className="pg-mem-dot" lang="ko" title="메모리 근거가 있는 활동" aria-label="메모리 근거가 있는 활동" />}
-              </div>
-              <strong className="pg-entity-label" title={cleanEntityLabel(node.label)}>{shortLabel(display.title, 36)}</strong>
-              <div className="pg-entity-meta"><span title={owner}>{owner}</span><b>{node.activity_count}</b></div>
+              <EntityCardContent node={node} subject={subject}/>
             </button>
           );
         })}
-      </div>
-    </div>
+    </FlowTrack>
   );
 });
+
+function orderFlowNodes(nodes: ProvenanceGraphNode[], edges: ProvenanceGraphEdge[]) {
+  const nodeMap = new Map(nodes.map(node => [node.id, node]));
+  function orderedNodes(endpoint: 'source' | 'target') {
+    const stats = new Map<string, { node: ProvenanceGraphNode; sum: number; count: number; first: number }>();
+    edges.forEach((edge, row) => {
+      const id = edge[endpoint];
+      const current = stats.get(id);
+      if (current) {
+        current.sum += row;
+        current.count++;
+      } else {
+        const node = nodeMap.get(id);
+        if (node) stats.set(id, { node, sum: row, count: 1, first: row });
+      }
+    });
+    return [...stats.values()]
+      .sort((a, b) => a.sum / a.count - b.sum / b.count || a.first - b.first)
+      .map(item => item.node);
+  }
+  return { subjects: orderedNodes('source'), objects: orderedNodes('target') };
+}
 
 function DirectedFlowCanvas({
   nodes,
@@ -432,27 +509,7 @@ function DirectedFlowCanvas({
   const [svgSize, setSvgSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   // Place each endpoint near the average row of its connected activities.
-  const { subjects, objects } = useMemo(() => {
-    const nodeMap = new Map(nodes.map(node => [node.id, node]));
-    function orderedNodes(endpoint: 'source' | 'target') {
-      const stats = new Map<string, { node: ProvenanceGraphNode; sum: number; count: number; first: number }>();
-      edges.forEach((edge, row) => {
-        const id = edge[endpoint];
-        const current = stats.get(id);
-        if (current) {
-          current.sum += row;
-          current.count++;
-        } else {
-          const node = nodeMap.get(id);
-          if (node) stats.set(id, { node, sum: row, count: 1, first: row });
-        }
-      });
-      return [...stats.values()]
-        .sort((a, b) => a.sum / a.count - b.sum / b.count || a.first - b.first)
-        .map(item => item.node);
-    }
-    return { subjects: orderedNodes('source'), objects: orderedNodes('target') };
-  }, [nodes, edges]);
+  const { subjects, objects } = useMemo(() => orderFlowNodes(nodes, edges), [nodes, edges]);
   const selectedSide = focusedSide ?? (subjects.some(node => node.id === focusedNodeId) ? 'subject' : 'object');
 
   // Compute SVG geometry ONLY on data/layout/zoom/font changes — never on casual mouse hover!
@@ -603,12 +660,7 @@ function DirectedFlowCanvas({
         <EntityTrack side="subject" nodes={subjects} focusedId={selectedSide === 'subject' ? focusedNodeId : null} connectedId={activeEdge?.source}
           onFocus={onFocusNode} onHover={setHoveredNode} />
 
-        <div className="pg-track pg-track-actions">
-          <div className="pg-track-head">
-            <span>Activity and recovered data</span>
-            <strong>{edges.length}</strong>
-          </div>
-          <div className="pg-track-body">
+        <FlowTrack track="actions" count={edges.length}>
             {edges.map(e => {
               const isSelected = e.activity_id === selectedId;
               return (
@@ -629,8 +681,7 @@ function DirectedFlowCanvas({
                 </button>
               );
             })}
-          </div>
-        </div>
+        </FlowTrack>
 
         <EntityTrack side="object" nodes={objects} focusedId={selectedSide === 'object' ? focusedNodeId : null} connectedId={activeEdge?.target}
           onFocus={onFocusNode} onHover={setHoveredNode} />
@@ -740,7 +791,12 @@ function EvidenceDrawer({
                 <strong>{cleanEntityLabel(preview.object_label)}</strong></div>
             </div>
             <div className="pg-basis-line"><code>{preview.basis}</code><span>{preview.node_name}</span></div>
-            {(preview.evidence_count > 0 || preview.has_data) && <SkeletonLine size="wide"/>}
+          </section>}
+          {(preview?.has_data || preview?.data_preview) && <section className="pg-insp-section">
+            <header className="pg-insp-head"><span><Database size={13}/> {preview.has_data ? 'Recovered data' : 'Preview'}</span></header>
+            <div className="pg-payload-pre pg-payload-skeleton">
+              <SkeletonLine size="wide"/><SkeletonLine size="medium"/><SkeletonLine size="short"/>
+            </div>
           </section>}
         </>}
         <QueryState language="ko" query={detail}>
@@ -1297,10 +1353,16 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
       : changedFilter === 'with_data_only' ? (graphFilters.with_data_only ? priorSummary?.with_data_count : priorSummary?.without_data_filter)
         : changedFilter === 'memory_only' ? (graphFilters.memory_only ? priorSummary?.memory_only_count : priorSummary?.without_memory_filter)
           : undefined;
-  const unfilteredAll = scope === 'all' && !params.node && !params.pod_uid && !params.process_id && !params.verb &&
+  const unfiltered = !params.node && !params.pod_uid && !params.process_id && !params.verb &&
     !params.state && !graphFilters.with_data_only && !graphFilters.memory_only && !params.q && !focusedNodeId;
-  const knownTotal = graph?.total ?? (updating ? (unchangedFilters ? previous?.data.total : facetTotal) ??
-    (unfilteredAll ? activeCase.counts.activities : undefined) : undefined);
+  const caseActivityCount = activeCase.counts.activities;
+  const scopedTotal = (unchangedFilters ? previous?.data.total : facetTotal) ??
+    (caseActivityCount === 0 || (unfiltered && scope === 'all') ? caseActivityCount : undefined);
+  const needsPreview = updating && unfiltered && !displayedGraph && scopedTotal === undefined;
+  const preview = useApi<ProvenanceGraphResponse>(needsPreview ? '/provenance/graph' : null, {
+    ...graphFilters, limit: PREVIEW_LIMIT, offset,
+  }).data;
+  const knownTotal = graph?.total ?? (updating ? preview?.total ?? scopedTotal : undefined);
   const displayedTotal = displayedGraph?.total ?? knownTotal;
   const displayedPage = displayedGraph ? Math.floor(displayedGraph.offset / displayedGraph.limit) + 1 : page;
   const pageCount = Math.ceil((displayedTotal ?? 0) / PAGE_LIMIT);
@@ -1348,10 +1410,21 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
     go('provenance', { scope: 'focus' });
   };
 
-  const summary = graph?.summary ?? (updating ? priorSummary : undefined);
-  const displayedScope = graph?.scope ?? scope;
-  const excluded = graph?.summary.scope_excluded ?? (unchangedFilters ? priorSummary?.scope_excluded : undefined);
+  const summary = graph?.summary ?? (updating ? preview?.summary ?? priorSummary : undefined);
+  const displayedScope = graph?.scope ?? preview?.scope ?? scope;
+  const excluded = graph?.summary.scope_excluded ?? preview?.summary.scope_excluded ??
+    (unchangedFilters ? priorSummary?.scope_excluded : undefined);
   const allVerbsTotal = summary?.verb_filter_total ?? (params.verb ? undefined : knownTotal);
+  const activityMetrics = [
+    ...(['residual', 'retained', 'in_progress'] as const).map(state => ({
+      label: TEMPORAL_META[state].label, tone: TEMPORAL_META[state].tone, count: summary?.temporal[state],
+      active: params.state === state, filter: { state: params.state === state ? null : state },
+    })),
+    { label: 'Recovered data', tone: 'blue', count: summary?.with_data_count,
+      active: params.data === '1', filter: { data: params.data === '1' ? null : '1' } },
+    { label: 'Memory evidence', tone: 'purple', count: summary?.memory_only_count,
+      active: params.mem === '1', filter: { mem: params.mem === '1' ? null : '1' } },
+  ];
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
   if (params.node) {
@@ -1409,37 +1482,15 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
     <div className="pg-screen live-screen provenance-screen" data-theme="dark">
       <Title end={<ActivityClassificationHelp/>}>Provenance Graph</Title>
 
-      {summary && (
-        <section className="panel pg-kpi-strip" aria-label="Activity summary">
-          {(['residual', 'retained', 'in_progress'] as const).map(state => {
-            const { label, tone } = TEMPORAL_META[state];
-            const active = params.state === state;
-            return (
-              <button key={state} type="button" className="pg-kpi" aria-pressed={active}
-                onClick={() => updateRoute({ state: active ? null : state })}>
-                <span className="pg-kpi-label"><i className={'dot ' + tone} aria-hidden="true" />{label}</span>
-                <strong>{summary.temporal[state].toLocaleString('en-US')}</strong>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className="pg-kpi"
-            aria-pressed={params.data === '1'}
-            onClick={() => updateRoute({ data: params.data === '1' ? null : '1' })}
-          >
-            <span className="pg-kpi-label"><i className="dot blue" aria-hidden="true" />Recovered data</span>
-            <strong>{summary.with_data_count.toLocaleString('en-US')}</strong>
-          </button>
-          <button
-            type="button"
-            className="pg-kpi"
-            aria-pressed={params.mem === '1'}
-            onClick={() => updateRoute({ mem: params.mem === '1' ? null : '1' })}
-          >
-            <span className="pg-kpi-label"><i className="dot purple" aria-hidden="true" />Memory evidence</span>
-            <strong>{summary.memory_only_count.toLocaleString('en-US')}</strong>
-          </button>
+      {(summary || updating) && (
+        <section className="panel pg-kpi-strip" aria-label="Activity summary" aria-busy={!summary}>
+          {activityMetrics.map(({label, tone, count, active, filter}) => (
+            <button key={label} type="button" className="pg-kpi" aria-pressed={active}
+              disabled={!summary} onClick={() => updateRoute(filter)}>
+              <span className="pg-kpi-label"><i className={'dot ' + tone} aria-hidden="true"/>{label}</span>
+              <strong>{count?.toLocaleString('en-US') ?? (pendingCount ? <SkeletonLine/> : null)}</strong>
+            </button>
+          ))}
         </section>
       )}
 
@@ -1519,16 +1570,17 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           </div>
         </div>
 
-        {summary && (
+        {(summary || updating) && (
           <div className="pg-verb-rail" role="group" aria-label="Activity filters">
             <button
               type="button"
               className={`pg-verb-chip${!params.verb ? ' is-on' : ''}`}
+              disabled={!summary}
               onClick={() => updateRoute({ verb: null })}
             >
               All actions <b>{allVerbsTotal?.toLocaleString('en-US') ?? '—'}</b>
             </button>
-            {Object.keys(summary.verbs).filter(v => summary.verbs[v] > 0 || params.verb === v).map(v => {
+            {summary && Object.keys(summary.verbs).filter(v => summary.verbs[v] > 0 || params.verb === v).map(v => {
               const active = params.verb === v;
               return (
                 <button
@@ -1545,7 +1597,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
           </div>
         )}
 
-        {summary && (
+        {(summary || updating) && (
           <p className="pg-scope-status" role="status">
             {displayedScope === 'focus' ? 'Focused view includes activity linked to a Pod, recovered data, or memory evidence.'
               : displayedScope === 'memory_only' ? 'This view includes activity with memory evidence.'
@@ -1578,7 +1630,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                 <div className="pg-canvas-status">
                   <strong>Subject → Activity → Object</strong>
                   {displayedTotal !== undefined && <span className="panel-meta-pill">
-                    {`${edges?.length ?? pendingCount ?? 0} / ${displayedTotal.toLocaleString('en-US')} activities`}
+                    {edges ? edges.length : pendingCount ?? 0} / {displayedTotal.toLocaleString('en-US')} activities
                   </span>}
                   {pageCount > 1 && <div className="pg-page-controls" role="group" aria-label="Activity pages" lang="en">
                     <button type="button" className="btn" aria-label="Previous page" disabled={updating || page <= 1}
@@ -1631,8 +1683,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                   onFocusNode={handleFocusNode}
                 />
               )) : updating && (pendingCount === 0 ? <Empty><span lang="ko">현재 필터 조건에 맞는 활동이 없습니다.</span></Empty>
-                : pendingCount ? <FlowSkeleton count={pendingCount} compact={isCompactFlow}/>
-                  : <Pending label="Loading activities"/>)}
+                : <FlowSkeleton count={pendingCount} compact={isCompactFlow} preview={preview}/>)}
 
               {isCompactFlow && graph && pageCount > 1 && (
                 <Pager dragSelector=".pg-mobile-list"

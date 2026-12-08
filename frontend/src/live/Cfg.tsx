@@ -16,6 +16,10 @@ const blockHeight = 92;
 const rowHeight = 155;
 const top = 72;
 
+function blockPosition(x: number, y: number) {
+  return { left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y };
+}
+
 type FlowEdge = ControlFlow['edges'][number];
 
 function branchLabel(kind: FlowEdge['kind']) {
@@ -160,7 +164,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
         {label}
       </span>)}
       {positions.map(({ block, index, x, y }) => <button key={block.start} type="button" className="cfg-block"
-        style={{ left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y }}
+        style={blockPosition(x, y)}
         aria-pressed={block.start === selected} onClick={() => select(block.start)}>
         <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
         <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
@@ -187,7 +191,7 @@ function GraphSkeleton() {
     <Pending label="Loading control flow graph"/>
     <div className="cfg-canvas" aria-hidden="true">
       {positions.map(([x, y]) => <div className="cfg-block" key={x}
-        style={{ left: 100 * x / canvasWidth + '%', width: 100 * blockWidth / canvasWidth + '%', height: blockHeight, top: y }}>
+        style={blockPosition(x, y)}>
         <span className="cfg-block-title"><SkeletonLine size="medium"/></span>
         <code><SkeletonLine size="wide"/><SkeletonLine size="short"/></code>
       </div>)}
@@ -221,9 +225,15 @@ function blockPseudocode(source: RecoveredPseudocode, start: string, end?: strin
 
 const blockFactLabels = ['Called functions', 'Successors', 'Source record'] as const;
 
-function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPreview, inert }: {
+function SnippetSkeleton() {
+  return <pre className="cfg-snippet-skeleton" aria-hidden="true">
+    <SkeletonLine size="wide"/><SkeletonLine size="medium"/><SkeletonLine size="short"/>
+  </pre>;
+}
+
+function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPreview, hasSource, inert }: {
   cfg?: ControlFlow; source: ApiQuery<FunctionDetail>; start?: string; processId?: string; blockLink: (start: string) => string;
-  waiting: boolean; hasPreview: boolean; inert?: boolean;
+  waiting: boolean; hasPreview: boolean; hasSource: boolean; inert?: boolean;
 }) {
   const blocks = cfg?.blocks || [];
   const block = blocks.find(block => block.start === start);
@@ -249,7 +259,10 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
       ]}/>
       <div className="cfg-snippet">
         <h4>Recovered pseudocode</h4>
-        <QueryState language="en" query={source}>{detail => {
+        <QueryState language="en" query={source} fallback={source.loading && <>
+          <Pending label="Loading block source"/>
+          {hasSource && <SnippetSkeleton/>}
+        </>}>{detail => {
           if (detail.available && detail.view === 'pseudocode' && detail.pseudocode.mode === 'machine_listing') {
             return <pre>This function was recovered as an assembly listing.</pre>;
           }
@@ -263,7 +276,14 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
     </div> : waiting ? <>
       <Pending label="Loading block details"/>
       {hasPreview && <div className="cfg-detail-content" aria-hidden="true">
-        <SkeletonLine size="short"/><SkeletonFacts labels={blockFactLabels}/>
+        <h3 className="mono"><SkeletonLine size="short"/></h3>
+        <small className="mono cfg-range"><SkeletonLine size="medium"/></small>
+        <SkeletonFacts labels={blockFactLabels}/>
+        <div className="cfg-snippet">
+          <h4>Recovered pseudocode</h4>
+          {hasSource && <SnippetSkeleton/>}
+        </div>
+        {processId && <span className="btn primary detail-action cfg-process-link">View Process</span>}
       </div>}
     </> : <Empty>{cfg?.blocks?.length ? 'Select a block to inspect it.' : 'No blocks to display.'}</Empty>}
   </section>;
@@ -308,9 +328,11 @@ function CfgGraph({ params }: LiveScreenProps) {
   const scopedDetail = useApi<FunctionDetail>(functionOnly ? null : functionPath, { view, target_id: target });
   const detail = functionOnly ? linkedDetail : scopedDetail;
   const waiting = !emptyEditor && (detail.loading || (!id && (targets.loading || functions.loading || process.loading)));
-  const pendingFunction = detail.loading ? availableItems.find(item => item.id === id && item.representations?.some(
-    representation => representation.startsWith('control_flow:') === (view === 'cfg')
-  )) : undefined;
+  const listedFunction = availableItems.find(item => item.id === id);
+  const hasSource = listedFunction?.representations?.some(representation => !representation.startsWith('control_flow:')) ?? false;
+  const pendingFunction = detail.loading && (view === 'cfg'
+    ? listedFunction?.representations?.some(representation => representation.startsWith('control_flow:'))
+    : hasSource) ? listedFunction : undefined;
   const currentDetail = detail.data && detail.data.target_id === target ? detail.data : undefined;
   const code = currentDetail?.available && currentDetail.view === 'pseudocode' ? currentDetail.pseudocode.code : undefined;
   const source = useMemo(() => code?.split(/\r?\n/), [code]);
@@ -465,7 +487,7 @@ function CfgGraph({ params }: LiveScreenProps) {
   }
 
   return <div className="cfg-screen live-screen cfg-graph-screen">
-    <Title sub={header} end={sourceLink && <div className="cfg-page-actions" inert={!!retained}>
+    <Title sub={header && <span title={header}>{header}</span>} end={sourceLink && <div className="cfg-page-actions" inert={!!retained}>
       <a className="btn primary cfg-code-link" href={sourceLink}>
         <img src={codeIcon} width="17" height="17" alt=""/>{assembly ? 'Assembly Listing' : storedText ? 'View Pseudocode' : 'View Function Source'}
       </a>
@@ -482,7 +504,8 @@ function CfgGraph({ params }: LiveScreenProps) {
         </div>
       </section>
       <BlockDetails cfg={visibleGraph} source={retained?.source ?? blockSource} start={visibleBlock} processId={activeProcess?.id}
-        blockLink={block => link({ function_id: visibleId, block })} waiting={waiting} hasPreview={!!pendingFunction} inert={!!retained}/>
+        blockLink={block => link({ function_id: visibleId, block })} waiting={waiting} hasPreview={!!pendingFunction}
+        hasSource={!retained && hasSource} inert={!!retained}/>
     </div>
   </div>;
 }

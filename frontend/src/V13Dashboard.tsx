@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Metrics, Pager, Pending, Title, href, usePreventDrag, useRoute, type Metric } from './ui';
 import Sidebar from './Sidebar';
-import { LoadingRows, SkeletonTableRows } from './Skeleton';
+import { SkeletonLine, SkeletonTableRows } from './Skeleton';
 import { useCollectionRead } from './useCollection';
 import LiveScreen from './live/LiveScreen';
 import { shortContainerId, useApi } from './live/api';
@@ -155,33 +155,35 @@ function rowKey(row: Row, section: string): string {
   return `${cell(row.node_id)}:${cell(row.target_id)}:${cell(row[key])}`;
 }
 
-function Detail({ section, row, english }: { section: string; row: Row | undefined; english: boolean }) {
+function Detail({ section, row, english, pending = false }: {
+  section: string; row: Row | undefined; english: boolean; pending?: boolean;
+}) {
   const [detail, setDetail] = useState<Row | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     setDetail(null);
     setError('');
-    if (section !== 'code' || !row) return;
+    if (pending || section !== 'code' || !row) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ node: String(row.node_id), target_id: String(row.target_id) });
     load<Row>(`${apiRoot}/code/${encodeURIComponent(String(row.unit_id))}?${params}`, controller.signal)
       .then(result => setDetail(result.data))
       .catch(cause => { if (!controller.signal.aborted) setError(String(cause)); });
     return () => controller.abort();
-  }, [section, row]);
+  }, [section, row, pending]);
   if (!row) return <div className="v13-empty">{english ? 'Select a row to view its details.' : '행을 선택하면 저장된 증거와 필드를 볼 수 있습니다.'}</div>;
   const title = section === 'processes'
     ? [row.comm, row.host_pid == null ? null : 'PID ' + cell(row.host_pid)].filter(Boolean).join(' / ')
     : row.pod_name ?? row.comm ?? row.name ?? row.indicator_value ?? row.subject_label ?? row.orig_src_ip ?? row.src_ip;
-  return <div className="network-detail v13-detail-body" tabIndex={0} aria-label={english ? 'Selected record details' : '선택한 기록 상세'}>
+  return <div className="network-detail v13-detail-body" tabIndex={pending ? undefined : 0} aria-label={english ? 'Selected record details' : '선택한 기록 상세'}>
     {title != null && <h3 className="v13-detail-title">{cell(title)}</h3>}
     <dl className="facts">
       {Object.entries(row).map(([key, value]) => <div key={key}>
-        <dt>{key}</dt><dd>{typeof value === 'object' && value !== null ?
+        <dt>{key}</dt><dd>{pending ? <SkeletonLine size="medium"/> : typeof value === 'object' && value !== null ?
           <pre className="live-field">{JSON.stringify(value, null, 2)}</pre> : cell(value, english)}</dd>
       </div>)}
     </dl>
-    {section === 'code' && <section className="v13-code-detail">
+    {section === 'code' && !pending && <section className="v13-code-detail">
             <a className="btn primary" href={href('cfg', { node: String(row.node_id), target_id: String(row.target_id), unit: String(row.unit_id) })}>View Control Flow Graph</a>
       <h3>Saved CFG and call relationships</h3>
       {error && <p role="alert">{error}</p>}
@@ -290,6 +292,7 @@ export default function V13Dashboard() {
   }, [section.id, query, live, networkRecords]);
 
   const selected = items?.find(row => rowKey(row, section.id) === selectedKey) ?? items?.[0];
+  const previewRecord = selectedKey ? firstPage?.find(row => rowKey(row, section.id) === selectedKey) : firstPage?.[0];
   const totals = summary?.counts;
   const metrics: Metric[] = [
     [english ? 'Nodes' : '노드', summary?.total_nodes],
@@ -360,8 +363,7 @@ export default function V13Dashboard() {
             }}>{english ? 'Reset' : '초기화'}</button>}
           </form>
             </div>
-            {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : !items && !hasKnownRecords ?
-              <Pending label={english ? 'Loading records' : undefined}/> : items?.length === 0 ?
+            {recordsError ? <div className="v13-error" role="alert">{english ? 'Could not load the records.' : '목록을 읽지 못했습니다.'} {recordsError}</div> : items?.length === 0 ?
               <div className="v13-empty">{english ? 'No matching records.' : '이 조건에 맞는 기록이 없습니다.'}</div> :
               <div className="network-records"><div className={networkRecords ? 'table-wrap v13-table-scroll network-scroll-list' : 'table-wrap v13-table-scroll'} tabIndex={networkRecords && !recordsPending ? 0 : undefined}
                 role={networkRecords ? 'region' : undefined} aria-label={networkRecords ? 'Recorded network evidence' : undefined}><table className="network-record-table"><thead><tr>{section.fields.map(field => <th key={field.key}>{field.title}</th>)}</tr></thead>
@@ -371,13 +373,15 @@ export default function V13Dashboard() {
                     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedKey(rowKey(row, section.id)); }
                   }} onClick={() => setSelectedKey(rowKey(row, section.id))}>
                   {section.fields.map(field => <td key={field.key} title={cell(row[field.key], english)}>{cell(row[field.key], english)}</td>)}
-                </tr>)}</tbody> : <SkeletonTableRows columns={section.fields.length}/>}</table>
+                </tr>)}</tbody> : hasKnownRecords && <SkeletonTableRows columns={section.fields.length}
+                  count={Math.min(5, networkRecords ? firstPage?.length ?? 0 : unfilteredCount ?? 0)}/>}</table>
                 {recordsPending && <Pending label={english ? 'Loading records' : undefined}/>}
               </div></div>}
             {!networkRecords && rows && <Pager dragSelector=".table-wrap, .panel-head" page={pageNumber} size={pageSize} total={rows.total} onChange={setPageNumber}/>}
           </section>
           <section className="panel v13-detail" aria-busy={recordsPending}><header className="panel-head"><h2>{detailHeading}</h2></header>
-            {recordsPending ? <LoadingRows label={english ? 'Loading record details' : undefined} hasRecords={hasKnownRecords} count={4}/> :
+            {recordsPending ? <><Pending label={english ? 'Loading record details' : undefined}/>
+              {previewRecord && <Detail section={section.id} row={previewRecord} english={english} pending/>}</> :
               <Detail section={section.id} row={selected} english={english}/>}</section>
         </div>
         </div></div>}
