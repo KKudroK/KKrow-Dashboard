@@ -229,8 +229,9 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
     ['socket_reference', 'FD references without a recovered socket', unresolved, 'FD가 가리키는 소켓 주소에 해당하는 소켓 기록이 없습니다.'],
   ] as const;
   const loading = !query;
-  const showSkeleton = loading && hasRecordedSockets && !unknown && !selectedScope && !scope.node && !scope.pod && !scope.pid;
-  const loadingValue = <LoadingValue hasPreview={showSkeleton}/>;
+  const showScopeSkeleton = loading && hasRecordedSockets && !unknown && !selectedScope && !scope.pod && !scope.pid;
+  const showDistributionSkeleton = showScopeSkeleton && !scope.node;
+  const loadingValue = <LoadingValue hasPreview={showScopeSkeleton}/>;
   return <div className="network-screen live-screen">
     <Title sub={scopeLabel} end={unknown ? <a className="btn" href={href('network',scope)}>Back to network scope</a> : <div className="network-actions">
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
@@ -248,7 +249,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
           {' '}({summary ? summary.with_peer : loadingValue} with a peer IP, {summary ? incomplete : loadingValue} without a peer IP,
           {' '}{summary ? unresolved : loadingValue} unresolved socket references)</p>
         <div className="bar network-bar">{summary ? scopeOptions.map(([id,,color]) =>
-          <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : showSkeleton && <SkeletonLine/>}</div>
+          <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : showScopeSkeleton && <SkeletonLine/>}</div>
         <div className="network-scopes">
           {scopeOptions.map(([id,label,color]) => id === 'external_candidate' ? <div key={id} className={'network-scope-multi '+color}>
             <span><i className="dot" aria-hidden="true"/>{label}</span>
@@ -298,10 +299,10 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
             : <span className="network-unknown-none">No matching records</span>)}</div>)}
         </div></section>}
       {!unknown && <div className="network-evidence-grid network-overview-grid live-network-overview">
-        <Distribution title="Network scope by pod" column="Pod / namespace" buckets={podBuckets} loading={loading} hasPreview={showSkeleton} podView activePod={scope.pod}
+        <Distribution title="Network scope by pod" column="Pod / namespace" buckets={podBuckets} loading={loading} hasPreview={showDistributionSkeleton} podView activePod={scope.pod}
           resetPod={scope.pod && href('network', { ...scope, pod: undefined, scope: selectedScope })}
           to={b => href('network', { ...scope, scope:selectedScope, node: b.node, pod: b.pod })}/>
-        <Distribution title="Top peers" column="Peer IP:port" buckets={peerBuckets} loading={loading} hasPreview={showSkeleton}
+        <Distribution title="Top peers" column="Peer IP:port" buckets={peerBuckets} loading={loading} hasPreview={showDistributionSkeleton}
           page={Number(params.peerPage)} onPage={peerPage => go('network', { ...params, peerPage })}
           to={b => evidenceLink('sockets', { ...scope, scope:selectedScope, peerIp: b.ip, peerPort: b.port }, {kind:'all-sockets'})}/>
       </div>}</>}
