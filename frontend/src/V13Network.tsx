@@ -271,33 +271,31 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
         <div className="bar network-bar">{summary ? scopeOptions.map(([id,,color]) =>
           <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : showScopeSkeleton && <SkeletonLine/>}</div>
         <div className="network-scopes">
-          {scopeOptions.map(([id,label,color]) => id === 'external_candidate' ? <div key={id} className={'network-scope-multi '+color}>
-            <a className="network-scope-title" aria-current={externalSelected ? 'true' : undefined} href={scopeHref(id)}>
-              <i className="dot" aria-hidden="true"/>{label}
-            </a>
-            <small className="network-scope-stats">
-              <span>Sockets <strong>{loading ? loadingValue : scopeCounts[id] || 0}</strong></span>
-              <span>conntrack <strong>{loading ? loadingValue : externalCount ?? '—'}</strong></span>
-            </small></div> : id === 'unknown' ?
-            <div key={id} className={'network-scope-unknown ' + color}>
-              <span className="network-scope-label">
-                <a className="network-scope-title" aria-current={selectedScope === id ? 'true' : undefined} href={scopeHref(id)}>
-                  <i className="dot" aria-hidden="true"/>{label}
-                </a>
-                <HelpTip lang="ko" text={unknownScopeHelp}/>
-              </span>
-              <small className="network-scope-stats">
-                <span>Sockets <strong>{loading ? loadingValue : incomplete}</strong></span>
-                <span>FD references <strong>{loading ? loadingValue : unresolved}</strong></span>
-              </small>
-            </div> : loading ? <div key={id} className={'network-scope-multi '+color}>
-              <span><i className="dot" aria-hidden="true"/>{label}</span><small>{loadingValue}</small>
-            </div> :
-            <a key={id} className={color} aria-current={selectedScope === id ? 'true' : undefined}
-              href={scopeHref(id)}>
-              <span><i className="dot" aria-hidden="true"/>{label}</span>
-              <small>{scopeCounts[id] || 0} / {percent(scopeCounts[id] || 0,classified).toFixed(1)}%</small>
-            </a>)}
+          {scopeOptions.map(([id,label,color]) => {
+            const name = <><i className="dot" aria-hidden="true"/>{label}</>;
+            const current = selectedScope === id ? 'true' : undefined;
+            const count = scopeCounts[id] || 0;
+            const isUnknown = id === 'unknown';
+            if (isUnknown || id === 'external_candidate') {
+              const title = <a className="network-scope-title" aria-current={current} href={scopeHref(id)}>{name}</a>;
+              const socketCount = isUnknown ? incomplete : count;
+              const secondaryLabel = isUnknown ? 'FD references' : 'conntrack';
+              const secondaryCount = isUnknown ? unresolved : externalCount ?? '—';
+              return <div key={id} className={(isUnknown ? 'network-scope-unknown ' : 'network-scope-multi ') + color}>
+                {isUnknown ? <span className="network-scope-label">{title}<HelpTip lang="ko" text={unknownScopeHelp}/></span> : title}
+                <small className="network-scope-stats">
+                  <span>Sockets <strong>{loading ? loadingValue : socketCount}</strong></span>
+                  <span>{secondaryLabel} <strong>{loading ? loadingValue : secondaryCount}</strong></span>
+                </small>
+              </div>;
+            }
+            return loading ? <div key={id} className={'network-scope-multi '+color}>
+              <span>{name}</span><small>{loadingValue}</small>
+            </div> : <a key={id} className={color} aria-current={current} href={scopeHref(id)}>
+              <span>{name}</span>
+              <small>{count} / {percent(count, classified).toFixed(1)}%</small>
+            </a>;
+          })}
         </div>
         <section className="network-socket-groups" aria-label="Other socket types">
           <div className="network-socket-group-heading">
