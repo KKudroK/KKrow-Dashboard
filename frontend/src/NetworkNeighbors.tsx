@@ -1,4 +1,3 @@
-import { Network } from 'lucide-react';
 import { Facts, Pending } from './ui';
 import { SkeletonLine, SkeletonText } from './Skeleton';
 import { metricHelp } from './NetworkEvidenceHelp';
@@ -62,7 +61,6 @@ export function NeighborDetails({ row, loading = false }: { row?: Row; loading?:
   if (!row && !loading) return null;
   return <div className="network-detail neighbor-detail" tabIndex={loading ? undefined : 0} aria-label="Selected neighbor">
     <header className="neighbor-identity">
-      <Network size={20} aria-hidden="true"/>
       <div><h3>{row ? shown(row.ip_addr) : <SkeletonLine size="medium"/>}</h3>
         <span>{row ? shown(row.node_id) : <SkeletonLine size="short"/>}</span></div>
       <NeighborState value={row?.state} loading={loading}/>

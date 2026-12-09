@@ -17,7 +17,7 @@ import '../ProvenanceGraph.css';
 function DestinationPending({ page, params }: { page: string; params: UrlParams }) {
   const memory = page === 'workload' && !!params.evidence && ['resources', 'execution', 'stacks'].includes(params.evidence);
   const network = page === 'network' ? networkReadPlan(params) : undefined;
-  const title = memory ? '프로세스 메모리 근거' : page === 'workload' ? 'Workload Relation'
+  const title = memory ? 'Process Memory Evidence' : page === 'workload' ? 'Workload Relation'
     : page === 'cfg' ? params.view === 'investigation' ? 'Investigation Clues' : 'CFG'
     : page === 'indicators' ? 'Indicators'
     : network ? network.unknown ? 'Unknown evidence' : network.evidence && evidenceTab(params) === 'overview' ? 'Evidence' : 'Network'
@@ -25,7 +25,7 @@ function DestinationPending({ page, params }: { page: string; params: UrlParams 
   const screen = page === 'activities' ? 'provenance' : page;
   return <div className={screen + '-screen live-screen'}>
     <Title>{title}</Title>
-    <Pending label={memory || screen === 'provenance' ? '불러오는 중입니다' : 'Loading ' + title}/>
+    <Pending label={screen === 'provenance' ? '불러오는 중입니다' : 'Loading ' + title}/>
   </div>;
 }
 
@@ -57,7 +57,7 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
   const filters = useApi<MemoryPage<FilterEvidence>>(packetFilters ? '/memory/filters' : null, {
     node: params.node, process_id: params.process_id, pod_uid: params.pod_uid, limit: memoryPageSize, offset: (filterPage-1)*memoryPageSize
   });
-  if (memory) return <QueryState query={process} fallback={<DestinationPending page={page} params={params}/>}>
+  if (memory) return <QueryState language="en" query={process} fallback={<DestinationPending page={page} params={params}/>}>
     {p => <WorkloadMemory params={params} activeCase={activeCase} process={p}/>}</QueryState>;
   if (packetFilters) {
     const link = (changes: RouteParams) => href('network', {...params, ...changes});

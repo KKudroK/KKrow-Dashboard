@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { Empty, Facts, Metrics, Pager, PanelHead, Pending, Title, href } from './ui';
+import { Empty, Facts, Metrics, Pager, PanelHead, Pending, Title, href, type Fact } from './ui';
 import { useCollectionRead, useNetworkRead } from './useCollection';
 import { LoadingRows, SkeletonLine, SkeletonText, useSkeletonRowCount } from './Skeleton';
 import NetworkEvidenceOverview, { MiniBars, evidenceSections, type Bar } from './NetworkEvidenceOverview';
@@ -11,7 +11,7 @@ import { NeighborDetails, NeighborRows, NeighborSummary } from './NetworkNeighbo
 import { metricHelp, panelHelp, unixGroupHelp } from './NetworkEvidenceHelp';
 import HelpTip from './live/HelpTip';
 import type { RouteParams, UrlParams } from './routeTypes';
-import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceSocketScope, evidenceTab, field, isNetworkRecordSearch, isTcp, isUnix, matchesPeer, networkFilters, separateSocketGroup, separateSocketGroups, queueBytes, rowKey, shown, socketOwnerLabels, socketScope, tables, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
+import { apiUrl, bytes, endpoint, externalConntrack, evidenceLink, evidenceSocketScope, evidenceTab, field, isNetworkRecordSearch, isTcp, isUnix, matchesPeer, networkFilters, separateSocketGroup, separateSocketGroups, queueBytes, rowKey, shown, socketOwnerFacts, socketOwnerLabels, socketScope, tables, type InternalSocketEvidence, type QueueField, type Row, type Table } from './networkEvidenceV13';
 
 type Page = { total: number; items: Row[] };
 
@@ -23,8 +23,8 @@ const queueColumns = [
 ] as const;
 const sessionColumns = [['Pod', 'sessionPod'], ['Evidence source', 'source_kind'], ['Protocol', 'protocol'], ['Size', 'byteSize']] as const;
 const timewaitColumns = [['Local address', 'local'], ['Peer address', 'peer'], ['TIME_WAIT', 'sock_addr']] as const;
-const externalColumns = [['Local address', 'local'], ['Peer address', 'peer'], ['Sockets', 'sock_addr']] as const;
-const tcpColumns = [['Local address', 'local'], ['Peer address', 'peer'], ['Owning process / FD', 'owner'], ['State', 'state']] as const;
+const externalColumns = [['Local address', 'local'], ['Peer address', 'peer'], ['Pod', 'ownerPod'], ['Process', 'ownerProcess'], ['Sockets', 'sock_addr']] as const;
+const tcpColumns = tables.sockets.columns.filter(([, key]) => key !== 'protocol');
 
 function QueueValue({ value }: { value?: number }) {
   return value == null ? <span className="network-queue-missing" title="Not recorded">
@@ -37,7 +37,7 @@ function recordValue(row: Row, key: string) {
 }
 
 function evidenceCell(row: Row, key: string) {
-  if (key === 'sessionPod') return String(row.pod_name || row.pod_uid || 'Unknown pod');
+  if (key === 'sessionPod') return shown(row.pod_name || row.pod_uid);
   if (key === 'byteSize') return bytes(typeof row.byte_length === 'number' ? row.byte_length : undefined);
   if (key !== 'queueSocket') return field(row, key);
   const fds = [...new Set((Array.isArray(row.owners) ? row.owners : [])
@@ -57,13 +57,23 @@ function SocketOwners({ row, preview = false, loading = false }: { row?: Row; pr
     <li key={index}>{loading ? <SkeletonText>{owner}</SkeletonText> : owner}</li>)}</ul>;
 }
 
+function SocketOwnerColumn({ row, field, loading }: { row?: Row; field: 'ownerPod' | 'ownerProcess'; loading: boolean }) {
+  const labels = row && socketOwnerFacts(row).map(owner => owner[field === 'ownerPod' ? 0 : 1][1]);
+  const value = labels?.[0] ?? (row ? 'N/A' : field === 'ownerPod' ? 'Pod name' : 'Process / PID');
+  return <span className="network-owner-preview" title={loading ? undefined : labels?.join('\n')}>
+    <span>{loading ? <SkeletonText>{value}</SkeletonText> : value}</span>
+    {labels && labels.length > 1 && <small>{loading ? <SkeletonText>{labels.length - 1} more</SkeletonText> : (labels.length - 1) + ' more'}</small>}
+  </span>;
+}
+
 function EvidenceRow({ row, columns, ownerPreview, loading, link, selected }: {
   row?: Row; columns: Table['columns']; ownerPreview: boolean; loading: boolean; link?: string; selected?: boolean;
 }) {
   return <tr className={loading ? 'skeleton-table-row network-record-preview' : selected ? 'network-selected' : undefined}>
     {columns.map(([label, key], index) => {
       const value = row && (index === 0 ? evidenceCell(row, key) : recordValue(row, key));
-      return <td key={key}>{key === 'owner' && ownerPreview ? <SocketOwners row={row} preview loading={loading}/>
+      return <td key={key}>{key === 'ownerPod' || key === 'ownerProcess' ? <SocketOwnerColumn row={row} field={key} loading={loading}/>
+        : key === 'owner' && ownerPreview ? <SocketOwners row={row} preview loading={loading}/>
         : loading ? (value !== undefined ? <SkeletonText>{value}</SkeletonText>
           : <SkeletonLine size={index === 0 ? 'wide' : key === 'state' || key === 'protocol' || key === 'byteSize' ? 'short' : 'medium'}/>)
           : index === 0 ? <a href={link} aria-label={label + ' ' + value} aria-current={selected ? 'true' : undefined}>{value}</a>
@@ -188,10 +198,14 @@ function Details({ row, table, tab, scope, sockets, unixPeers, params, loading =
     {loading && <Pending label="Loading record details"/>}
     <h3>{identity?.title ?? <SkeletonLine size="medium"/>}</h3>
     <p className="mono">{identity?.subtitle ?? <SkeletonLine size="short"/>}</p>
-    <Facts items={(identity?.fields ?? table.fields).map(([label, key]) => {
+    <Facts items={(identity?.fields ?? table.fields).flatMap(([label, key]): Fact[] => {
+      if (socketDetail && key === 'owner') {
+        const owners = row && socketOwnerFacts(row);
+        return (owners?.length ? owners : [[['Pod', 'N/A'], ['Process', 'N/A'], ['FD', 'N/A']]]).flatMap((owner, index) =>
+          owner.map(([ownerLabel, value]) => [ownerLabel, loading ? <SkeletonText>{value}</SkeletonText> : value, 'owner-' + index + '-' + ownerLabel] as Fact));
+      }
       const value = row && recordValue(row, key);
-      return [label, socketDetail && key === 'owner' ? <SocketOwners row={row} loading={loading}/>
-        : loading ? (value !== undefined ? <SkeletonText>{value}</SkeletonText> : <SkeletonLine size="medium"/>) : value];
+      return [[label, loading ? (value !== undefined ? <SkeletonText>{value}</SkeletonText> : <SkeletonLine size="medium"/>) : value]];
     })}/>
     {(table === tables.sessions || table === tables.calls) && row?.preview_text != null &&
       <><h4>Recovered content</h4><pre className="live-field">{loading ? <SkeletonText>{String(row.preview_text)}</SkeletonText> : String(row.preview_text)}</pre></>}
@@ -369,7 +383,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const ownerPreview = columns === tcpColumns || table === tables.unix;
   const displayRows = waiting ? Array.from({ length: skeletonRows }, (_, index) => previewRows[index]) : rows;
   const tableLayout = tab === 'queues' ? ' network-queue-table'
-    : columns === tcpColumns ? ' network-tcp-table' : table === tables.unix ? ' network-unix-table' : '';
+    : columns === tcpColumns || columns === externalColumns ? ' network-tcp-table' : table === tables.unix ? ' network-unix-table' : '';
   const title = searching ? (isCtx ? 'Conntrack results' : 'Socket results')
     : sockTable && !isRef && params.scope === 'unknown' ? 'Sockets without a peer IP'
     : externalCt ? 'External candidate conntrack entries' : sockTable && kind === 'external' ? 'External candidate sockets'
@@ -390,7 +404,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const filters = <>
     <FilterMenu language="en" name="Node" allLabel="All nodes" selected={scope.node} options={nodes.map(n => ({id:n.node_id, name:n.node_name || n.node_id}))}
       onChange={node => { location.hash = edit({...clearEvidenceScope, node}); }}/>
-    {params.scope && <a className="btn" href={edit({scope:null, queue_socket:null,
+    {params.scope && <a className="btn detail-action" href={edit({scope:null, queue_socket:null,
       ...(kind === 'external' ? {kind:'all-sockets'} : {})})}>Clear scope filter</a>}
     {params.socket_group && <a className={socketGroupLabel ? 'btn network-active-socket-filter' : 'btn'}
       href={edit({socket_group:null, queue_socket:null})}
@@ -403,8 +417,8 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const searchNode = scope.node ? nodes.find(node => node.node_id === scope.node)?.node_name || scope.node : 'All nodes';
   const resultSummary = total == null ? searchNode : `${searchNode} / ${total} ${total === 1 ? 'record' : 'records'}`;
   const loadingMetric = <SkeletonLine/>;
-  const unixLoadingMetric = !isCalls && unix.length ? loadingMetric : '—';
-  const sessionFallback = sessions ? '—' : loadingMetric;
+  const unixLoadingMetric = !isCalls && unix.length ? loadingMetric : 'N/A';
+  const sessionFallback = sessions ? 'N/A' : loadingMetric;
   return <div className="network-screen live-screen">
     <Title sub={tab === 'diff' ? undefined : scopeLabel} start={
       <a className="btn network-statistics-back" href={href('network', {...scope, scope:params.scope})}
@@ -421,8 +435,8 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
         {(socketsLoading || overviewConntrackLoading || neighborsLoading) && <Pending label="Loading network overview"/>}
         <Metrics items={[[ 'TCP sockets', socketsLoading ? <SkeletonLine/> : stats.length ],
           ['TIME_WAIT', socketsLoading ? <SkeletonLine/> : timeWaitCount],
-          ['Conntrack', overviewConntrackLoading ? <SkeletonLine/> : conntrackCount?.data?.total ?? '—'],
-          ['ARP / NDP', neighborsLoading ? <SkeletonLine/> : neighbors?.data?.total ?? '—']]}/>
+          ['Conntrack', overviewConntrackLoading ? <SkeletonLine/> : conntrackCount?.data?.total ?? 'N/A'],
+          ['ARP / NDP', neighborsLoading ? <SkeletonLine/> : neighbors?.data?.total ?? 'N/A']]}/>
         {conntrackCount?.error && <p className="v13-error" role="alert">{conntrackCount.error}</p>}
         {neighbors?.error && <p className="v13-error" role="alert">{neighbors.error}</p>}
         <NetworkEvidenceOverview source={caseId} stateSource="analysis.db" nodes={nodes.filter(n => !scope.node || n.node_id === scope.node).map(n => n.node_name || n.node_id).join(' / ')}
@@ -454,7 +468,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
             sub={searching ? resultSummary : hasAddressFilter && !waiting && !error && !needsNodeScope
               ? <span role="status">{total} matching {total === 1 ? 'record' : 'records'}</span>
               : peer ? 'Peer address / ' + endpoint(peer, params.peerPort) : tab === 'arp' || isCtx ? 'Node-level kernel records' : caseId}
-            end={<div className="live-actions">{filters}{sockTable && !searching && !isRef && !needsNodeScope && <a className="btn" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>Raw records</a>}</div>}/>
+            end={<div className="live-actions">{filters}{sockTable && !searching && !isRef && !needsNodeScope && <a className="btn detail-action" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>Raw records</a>}</div>}/>
             <div className="network-records">
               {!!options.length && <nav className={'network-categories' + (searching ? ' network-search-types' : '')}
                 aria-label={searching ? 'Search record types' : sockTable ? 'Socket types' : 'Record types'}>{options.map(([id, name]) =>
@@ -472,7 +486,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
               </div> : error ? <p className="v13-error" role="alert">{error}</p> : !waiting && !rows.length ? <Empty>
                 {hasAddressFilter ? 'No records match this address or port.' : emptyQueue ? 'No TCP queue records.' :
                   (sockTable && !isRef && !isCtx && emptySocketsLabel) || 'No records match these filters.'}
-              </Empty> :
+              </Empty> : waiting && isCalls && !showTableSkeleton ? <Pending label="Loading records"/> :
                 <div ref={tableWrap} className={scrollRecords ? 'table-wrap network-scroll-list' : 'table-wrap'}
                   role="region" aria-label="Recorded network evidence" tabIndex={waiting ? undefined : 0}>
                   {waiting && <Pending label="Loading records"/>}

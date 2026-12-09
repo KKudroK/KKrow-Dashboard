@@ -2,7 +2,7 @@ use crate::{
     repository::{availability, id, timestamp, Catalog},
     routes::{ApiError, ApiResult, Filters},
 };
-use rrudrok_storage_v13::IndicatorCandidate;
+use rrudrok_storage_v13::{IndicatorCandidate, PodView};
 use rusqlite::{Connection, ToSql};
 use serde_json::{json, Value};
 use std::{
@@ -171,7 +171,33 @@ pub fn indicators(c: &Catalog, f: &Filters, detail: Option<&str>) -> ApiResult {
     Filters::require_values(f.view.as_deref(), &["list"])?;
     let reports = read_reports(c.reader.connection(), &c.run_id, None)?;
     let candidates = rrudrok_ioc_candidates::read(&c.reader, None)?;
-    indicator_results(candidates, &reports, f, detail)
+    let mut result = indicator_results(candidates, &reports, f, detail)?;
+    if let Some(evidence) = result.get_mut("evidence").and_then(Value::as_array_mut) {
+        let pods = c.pods()?;
+        for record in evidence {
+            record["pod_name"] = json!(observed_pod_name(
+                pods,
+                record["node_id"].as_str(),
+                record["pod_uid"].as_str(),
+            ));
+        }
+    }
+    Ok(result)
+}
+
+fn observed_pod_name<'a>(
+    pods: &'a [PodView],
+    node: Option<&str>,
+    uid: Option<&str>,
+) -> Option<&'a str> {
+    let (node, uid) = (node?, uid.filter(|uid| !uid.is_empty())?);
+    pods.iter()
+        .filter(|pod| pod.node_id == node && pod.pod_uid == uid)
+        .find_map(|pod| {
+            pod.pod_name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty())
+        })
 }
 
 fn indicator_results(
@@ -282,6 +308,41 @@ fn indicator_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pod_name_requires_matching_node_and_uid() {
+        let pods: Vec<PodView> = [("node-a", ""), ("node-a", "frontend"), ("node-b", "worker")]
+            .into_iter()
+            .map(|(node, name)| {
+                serde_json::from_value(json!({
+                    "node_id": node, "pod_uid": "pod-1", "pod_name": name,
+                    "state": "running", "confidence": "confirmed",
+                    "live_proc_count": 1, "dead_proc_count": 0, "target_count": 0,
+                    "open_socket_count": 0, "secret_count": 0, "drift_count": 0,
+                    "activity_count": 0, "containers": [], "sources": [], "basis": {}
+                }))
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            observed_pod_name(&pods, Some("node-a"), Some("pod-1")),
+            Some("frontend")
+        );
+        assert_eq!(
+            observed_pod_name(&pods, Some("node-b"), Some("pod-1")),
+            Some("worker")
+        );
+        assert_eq!(
+            observed_pod_name(&pods, Some("node-a"), Some("pod-2")),
+            None
+        );
+        assert_eq!(
+            observed_pod_name(&pods, Some("node-c"), Some("pod-1")),
+            None
+        );
+        assert_eq!(observed_pod_name(&pods, Some("node-a"), None), None);
+        assert_eq!(observed_pod_name(&pods, Some("node-a"), Some("")), None);
+    }
 
     fn candidate(id: i64, kind: &str, value: &str) -> IndicatorCandidate {
         IndicatorCandidate {

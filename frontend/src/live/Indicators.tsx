@@ -59,13 +59,13 @@ function reputation(item: Indicator) {
   return { text: statuses[item.status], tone: 'muted' };
 }
 
-function ReportTimes({ item }: { item: Indicator }) {
+function ReportTimes({ item, loading = false }: { item: Indicator; loading?: boolean }) {
   if (!item.looked_up_at && !item.vt_analyzed_at) return null;
   return <dl className="indicator-report-times">
     {item.looked_up_at && <div><dt>Retrieved from VirusTotal</dt>
-      <dd><time dateTime={item.looked_up_at}>{utc(item.looked_up_at)}</time></dd></div>}
+      <dd>{loading ? <SkeletonText>{utc(item.looked_up_at)}</SkeletonText> : <time dateTime={item.looked_up_at}>{utc(item.looked_up_at)}</time>}</dd></div>}
     {item.vt_analyzed_at && <div><dt>Last analysis</dt>
-      <dd><time dateTime={item.vt_analyzed_at}>{utc(item.vt_analyzed_at)}</time></dd></div>}
+      <dd>{loading ? <SkeletonText>{utc(item.vt_analyzed_at)}</SkeletonText> : <time dateTime={item.vt_analyzed_at}>{utc(item.vt_analyzed_at)}</time>}</dd></div>}
   </dl>;
 }
 
@@ -78,7 +78,7 @@ function FindingSkeleton({ count, preview }: { count: number; preview?: Indicato
         : <div className="live-finding-card indicator-source-skeleton" aria-hidden="true" key={index}>
           <span className="indicator-source-context"><SkeletonLine size="short"/><SkeletonLine size="medium"/></span>
           <span className="indicator-source-object mono">
-            <span><SkeletonLine size="wide"/></span><small><SkeletonLine size="short"/></small>
+            <span><SkeletonLine size="wide"/></span>
           </span>
           <span/>
         </div>;
@@ -106,8 +106,7 @@ function MoreFindings({ id, offset, total }: { id: string; offset: number; total
 
 function FindingRow({ record, loading = false }: { record: IndicatorDetail['evidence'][number]; loading?: boolean }) {
   const label = sourceLabels[record.source_table] ?? record.source_table;
-  const sourceId = shown(record.source_record_id ?? record.id);
-  const object = record.file_path || record.pod_uid;
+  const pod = shown(record.pod_name?.trim() || record.pod_uid);
   const meta = [record.node_name || record.node_id, record.host_pid == null ? null : 'PID ' + record.host_pid]
     .filter(Boolean).join(' / ');
   const to = record.network_evidence_id ? href('network', {
@@ -118,11 +117,10 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
   const content = <>
     <span className="indicator-source-context">
       <strong>{loading ? <SkeletonText>{label}</SkeletonText> : label}</strong>
-      <small>{loading ? <SkeletonText>{meta}</SkeletonText> : meta}</small>
+      <small>{loading ? <SkeletonText>{shown(meta)}</SkeletonText> : shown(meta)}</small>
     </span>
     <span className="indicator-source-object mono">
-      {object && <span title={object}>{loading ? <SkeletonText>{object}</SkeletonText> : object}</span>}
-      <small title={sourceId}>{loading ? <SkeletonText>{sourceId}</SkeletonText> : sourceId}</small>
+      <span title={record.pod_uid || undefined}>{loading ? <SkeletonText>{pod}</SkeletonText> : pod}</span>
     </span>
     {to && <ArrowRight size={16} aria-hidden="true"/>}
   </>;
@@ -146,20 +144,22 @@ function DetailPage({ item, detail, preview, back }: {
 }) {
   const score = item && reputation(item);
   return <div className="ioc-details live-ioc-details">
-    <Title sub={item && kindLabel(item.kind)} end={<a className="btn" href={back}>Back to list</a>}>
-      {item ? <span className="mono">{item.value}</span> : 'Indicator Details'}
+    <Title end={<a className="btn" href={back}>Back to list</a>}>
+      {item ? <span className="indicator-detail-heading"><span className="mono">{item.value}</span>
+        <span className="indicator-type-badge">{kindLabel(item.kind)}</span></span> : 'Indicator Details'}
     </Title>
     {!item && <Pending label="Loading indicator details"/>}
     <div className="indicator-detail-panels" role="region" aria-label="Indicator details" tabIndex={0}>
       <section className="panel indicator-report" aria-label="VirusTotal Results">
-        <PanelHead title="VirusTotal Results" end={item?.status === 'completed' && <small>Saved report</small>}/>
-        <div className="indicator-report-body" role="region" aria-label="VirusTotal report data" tabIndex={0}>
+        <PanelHead title={<span className="indicators-brand-title"><span className="indicators-vt-logo" aria-hidden="true"/>VirusTotal Results</span>} end={item?.status === 'completed' && <small>Saved report</small>}/>
+        <div className="indicator-report-body" role="region" aria-label="VirusTotal report data" aria-busy={!detail} tabIndex={0}>
+          {!item && <div className="indicator-report-summary"><SkeletonLine size="medium"/></div>}
           {score && <div className="indicator-report-summary">
-            <strong className={'indicator-verdict ' + score.tone}>{score.text}</strong>
+            <strong className={'indicator-verdict ' + score.tone}>{detail ? score.text : <SkeletonText>{score.text}</SkeletonText>}</strong>
           </div>}
-          {item && <ReportTimes item={item}/>}
+          {item && <ReportTimes item={item} loading={!detail}/>}
           {score?.outcomes && <div className="ioc-report-content indicator-engine-results">
-            <OutcomeCounts outcomes={score.outcomes}/>
+            <OutcomeCounts outcomes={score.outcomes} loading={!detail}/>
           </div>}
         </div>
       </section>
@@ -168,6 +168,9 @@ function DetailPage({ item, detail, preview, back }: {
           {item.workload_count ? ' / ' + workloadCount(item.workload_count) : null}</small>}/>
         <div className="ioc-finding-list" role="region" aria-label={sourceHeading}
           aria-busy={!detail && (!item || item.evidence_count > 0)} tabIndex={0}>
+          <div className="indicator-source-head" aria-label="Observation source columns">
+            <span>Evidence source / Node</span><span>Pod</span><span aria-hidden="true"/>
+          </div>
           {detail ? <FindingBatch key={detail.id} item={detail}/>
             : item && (item.evidence_count > 0 ? <FindingSkeleton count={item.evidence_count} preview={preview}/>
               : <Empty>No observation sources were recorded.</Empty>)}
@@ -267,7 +270,7 @@ export default function Indicators({ params }: { params: UrlParams }) {
   return <div className="indicators-screen indicators-dashboard live-indicators live-screen">
     <Title>Indicators</Title>
     <section className="panel indicators-results">
-      <PanelHead title="VirusTotal Detections" sub={knownList ?
+      <PanelHead title={<span className="indicators-brand-title"><span className="indicators-vt-logo" aria-hidden="true"/>VirusTotal Detections</span>} sub={knownList ?
         knownList.total.toLocaleString('en-US') + (knownList.total === 1 ? ' detection' : ' detections') +
         (knownList.total ? ' from saved reports' : '') : undefined}
         end={<FilterMenu language="en" allLabel="All" name="Type" options={kindOptions} selected={kind} onChange={kind => updateFilter({ kind })}/>}/>

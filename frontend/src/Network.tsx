@@ -99,7 +99,7 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
   return <>
     <Title end={<div className="network-actions">
       {(params.scope || params.pod || params.pid) && <a className="btn" href={networkLink()}>Show all</a>}
-      <a className="btn" href={evidenceHref}>Evidence</a>
+      <a className="btn detail-action" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <ScopeSummary rows={rows} active={params.scope} scopeLink={scopeLink}/>
     <div className="equal-grid network-overview-grid">
@@ -143,7 +143,7 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
   return <>
     <Title end={<div className="network-actions network-peer-actions">
       <a className="btn" href={link({ view: undefined, peer: undefined })}>Back to statistics</a>
-      <a className="btn" href={evidenceHref}>Evidence</a>
+      <a className="btn detail-action" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <section className="panel network-peer-summary">
       <div>
@@ -162,10 +162,10 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
             kind: row.scope === 'external' ? 'external' : undefined })}>{row.number ? '#' + row.number : row.id}</a></td>
           <td>{row.local}</td>
           <td className="network-linked-pod">{row.pod}</td>
-          <td>{row.pid ?? '—'}</td>
-          <td>{row.fd ?? '—'}</td>
-          <td>{row.conntrack?.replace(/^CT /, '') ?? '—'}</td>
-          <td className={row.nat ? 'blue' : undefined}>{row.nat ?? '—'}</td>
+          <td>{row.pid ?? 'N/A'}</td>
+          <td>{row.fd ?? 'N/A'}</td>
+          <td>{row.conntrack?.replace(/^CT /, '') ?? 'N/A'}</td>
+          <td className={row.nat ? 'blue' : undefined}>{row.nat ?? 'N/A'}</td>
         </tr>)}</tbody>
       </table></div>
       {!records.length && <Empty>No linked sockets match these filters.</Empty>}

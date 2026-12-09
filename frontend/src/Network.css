@@ -1,4 +1,5 @@
 .network-screen .page-title { min-height: 49px; margin-bottom: 20px; }
+.network-screen .gray { --tone: rgb(229 233 240 / 70%); --tone-fill: var(--tone); --muted: var(--tone); }
 .network-screen .btn:where(:not(.live-filter-trigger)) { min-height: 44px; }
 .network-screen .network-statistics-back { width: 38px; min-height: 38px; padding: 0; flex: none; }
 .network-screen .panel-head { min-height: 84px; padding: 18px 22px; }
@@ -17,6 +18,10 @@
   background: var(--surface-low);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.network-search-field input:focus {
+  border-color: rgb(0 26 255 / 65%);
+  outline: none;
 }
 .network-search-pages { display: flex; flex: none; justify-content: center; align-items: center; gap: 8px; padding: 4px 12px; font-variant-numeric: tabular-nums }
 .network-screen .network-search-pages .btn { width: 32px; min-height: 32px; padding: 0 }
@@ -211,6 +216,7 @@
 .network-detail .facts dt, .network-detail .facts dd { font-size: 12px; }
 .network-detail .facts dd { font-family: var(--font-family); }
 .network-detail-actions { display: grid; gap: 10px; margin-top: auto; }
+.network-detail-actions:not(:empty) { padding-top: 16px; flex-shrink: 0; }
 .network-screen .network-session-back { display: none; }
 .network-screen .network-record-back { display: none; }
 .network-state-bars { margin: 29px 0 21px; }
@@ -248,7 +254,8 @@
 }
 :is(.network-record-table, .network-linked-table) th {
   border: 0;
-  padding: 8px 12px;
+  padding: 10px 12px 12px;
+  font-size: 13px;
   color: var(--fg);
   box-shadow: inset 0 -1px var(--border);
 }
@@ -304,7 +311,8 @@
 }
 .network-record-table td a::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }
 .network-record-table td a:focus-visible::after { outline: 2px solid var(--blue); outline-offset: -2px; }
-.network-tcp-table th:nth-child(3) { width: 34%; }
+.network-tcp-table th:nth-child(3) { width: 27%; }
+.network-tcp-table th:nth-child(4) { width: 23%; }
 .network-evidence-grid .network-record-table.network-tcp-table :is(th, td):last-child { inline-size: min(108px, 20%); }
 .network-unix-table th:nth-child(1) { width: 34%; }
 .network-unix-table th:nth-child(2) { width: 24%; }
@@ -325,13 +333,14 @@
 .network-queue-summary .metric strong { font-size: clamp(18px, calc(var(--layout-width) * .024), 32px); }
 .network-screen .network-stable-record-frame .panel-head { min-height: 60px; padding: 12px 18px; }
 .network-queue-missing { color: var(--muted); font-size: 12px; font-weight: 500; }
+.network-queue-summary .metric strong .network-queue-missing,
+.network-queue-summary .metric strong .network-queue-missing > [aria-hidden] { color: inherit; font: inherit; }
 
 .network-screen .metric strong.network-pod-diff-name { font-size: clamp(16px, 2vw, 22px); }
 .network-body:has(> .network-pod-diff-grid) > .metrics .metric span { font-size: 11px; line-height: 1.35; }
 .network-body:has(> .network-pod-diff-grid) > .metrics .metric strong { font-size: clamp(16px, 2vw, 22px); }
 .network-pod-diff-grid { min-height: 566px; }
 .network-pod-diff-list { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-list .panel-head h2 { font-size: 17px; }
 .network-pod-diff-list .network-records { flex: 1; min-width: 0; }
 .network-pod-diff-groups { max-width: 360px; margin-bottom: 20px; }
 .network-pod-diff-groups .live-filter-trigger { max-width: 100%; }
@@ -345,8 +354,7 @@
 .network-pod-diff-table :is(th, td):nth-child(n + 2) { text-align: right; }
 .network-pod-diff-note { color: var(--muted); font-size: 12px; margin-top: 18px; }
 .network-pod-diff-result { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-result .panel-head h2 { font-size: 17px; }
-.network-pod-diff-result .network-detail h3 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+.network-pod-diff-result .network-detail h3 { line-height: 1.35; overflow-wrap: anywhere; }
 .network-pod-diff-observations { display: grid; gap: 22px; margin-top: 14px; }
 .network-pod-diff-observations h4 { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 550; }
 .network-pod-diff-observations .network-pod-diff-note { margin: 0; }

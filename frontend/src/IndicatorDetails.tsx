@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
+import { SkeletonLine, SkeletonText } from './Skeleton';
 import { evidenceById, type DemoEvidence, type DemoIndicator, type DemoSocket } from './data';
 import type { UrlParams } from './routeTypes';
 import { Facts, PanelHead, Title, href, type Fact } from './ui';
@@ -66,10 +67,10 @@ export function indicatorContextHref(item: DemoIndicator, params: UrlParams = {}
   });
 }
 
-export function EngineBar({ outcomes }: { outcomes: EngineOutcomes }) {
+export function EngineBar({ outcomes, loading = false }: { outcomes: EngineOutcomes; loading?: boolean }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
   const colors = ['amber', 'purple', 'gray'];
-  return <div className="bar ioc-report-bar" aria-hidden="true">{colors.map((color, index) =>
+  return <div className="bar ioc-report-bar" aria-hidden="true">{loading && total > 0 ? <SkeletonLine/> : colors.map((color, index) =>
     outcomes[index] > 0 && <i key={color} className={color} style={{ width: 100 * outcomes[index] / total + '%' }}/>
   )}</div>;
 }
@@ -89,14 +90,14 @@ export function indicatorEvidence(item: DemoIndicator | undefined, id: string) {
   return findings.find(finding => finding.id === id) ?? findings.find(finding => finding.id === displayId);
 }
 
-export function OutcomeCounts({ outcomes }: { outcomes: EngineOutcomes }) {
+export function OutcomeCounts({ outcomes, loading = false }: { outcomes: EngineOutcomes; loading?: boolean }) {
   const total = outcomes.reduce((sum, count) => sum + count, 0);
   const keys = [['Malicious', 'amber'], ['Suspicious', 'purple'], ['Other results', 'gray']];
   return <>
-    <div className="ioc-report-engines"><span>Analysis engines</span><b>{total}</b></div>
-    <EngineBar outcomes={outcomes}/>
+    <div className="ioc-report-engines"><span>Analysis engines</span><b>{loading ? <SkeletonText>{total}</SkeletonText> : total}</b></div>
+    <EngineBar outcomes={outcomes} loading={loading}/>
     <dl className="ioc-report-counts">{keys.map(([label, color], index) => <div key={label}>
-      <dt><i className={'dot ' + color} aria-hidden="true"/>{label}</dt><dd>{outcomes[index]}</dd>
+      <dt><i className={'dot ' + color} aria-hidden="true"/>{label}</dt><dd>{loading ? <SkeletonText>{outcomes[index]}</SkeletonText> : outcomes[index]}</dd>
     </div>)}</dl>
   </>;
 }
@@ -112,8 +113,8 @@ export default function IndicatorDetails({ item, params, status, pending, checke
 }) {
   const detail = details[item.id];
   const tone = pending ? 'blue' : indicatorTone(item);
-  const lookupFields: Fact[] = [['Last VirusTotal analysis', !pending && detail.outcomes ? indicatorReportTime : '—'],
-    ['Report retrieved', pending ? '—' : formatLookupTime(checkedAt)]];
+  const lookupFields: Fact[] = [['Last VirusTotal analysis', !pending && detail.outcomes ? indicatorReportTime : 'N/A'],
+    ['Report retrieved', pending ? 'N/A' : formatLookupTime(checkedAt)]];
   const evidenceHref = indicatorContextHref(item, params);
   const records = indicatorFindings(item);
   const workloadCount = new Set(records.map(record => record.pod)).size;

@@ -1,0 +1,214 @@
+/* Shared card fills; record interactions remain scoped to each screen. */
+.record-row-styles, .workload-screen {
+  --row-radius: 6px;
+  --row-marker: #001AFF;
+  --row-base-fill: linear-gradient(106deg, rgb(59 66 82 / 60%) 8%, rgb(46 52 64 / 60%) 86%);
+  --row-hover-fill: linear-gradient(106deg, rgb(0 26 255 / 16%) 8%, rgb(0 26 255 / 6%) 86%), var(--row-base-fill);
+  --row-selected-fill: linear-gradient(106deg, rgb(0 26 255 / 34%) 8%, rgb(0 26 255 / 18%) 86%), var(--row-base-fill);
+}
+
+#main.record-row-styles :is(
+  tbody > tr, .indicators-select, .indicators-finding, .ioc-finding-list > a,
+  .ioc-finding-list > .live-finding-card, .network-overview-row, .network-explorer > a,
+  .explorer-items > a, .ci-finding-card, .ci-process-group button,
+  .pg-action-pill, .pg-mobile-card, .pg-entity-card, .pg-data-chip,
+  .network-scopes > *, .network-socket-group-list > *, .network-active-socket-filter
+) {
+  --row-fill: transparent;
+  --row-edge: rgb(229 233 240 / 12%);
+  --row-outline: transparent;
+  --row-corner: 0px;
+  --row-bar: transparent;
+  position: relative;
+  background: var(--row-fill);
+  border: 1px solid var(--row-outline);
+  border-bottom-color: var(--row-edge);
+  border-radius: var(--row-corner);
+  box-shadow: none;
+}
+
+#main.record-row-styles .network-scope :is(.network-scopes > *, .network-socket-group-list > *),
+#main.record-row-styles .network-evidence-home .network-explorer > a,
+#main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card, .pg-data-chip) {
+  --row-radius: 12px;
+  --row-fill: var(--row-base-fill);
+  --row-outline: var(--row-edge);
+  --row-corner: var(--row-radius);
+}
+
+#main.record-row-styles .network-scope :is(.network-scopes > *, .network-socket-group-list > *)::before {
+  display: none;
+}
+
+#main.record-row-styles .cfg-block {
+  background: var(--row-base-fill);
+  color: #E5E9F0;
+  border-color: rgb(229 233 240 / 12%);
+  border-radius: 12px;
+}
+#main.record-row-styles .cfg-block:not([aria-pressed="true"]):is(:hover, :focus-visible) {
+  background: var(--row-base-fill);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .cfg-block[aria-pressed="true"] {
+  background:
+    linear-gradient(rgb(0 26 255 / 90%), rgb(0 26 255 / 90%)) left / 3px 100% no-repeat,
+    linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)),
+    var(--row-base-fill);
+  border-color: rgb(0 26 255 / 20%);
+}
+#main.record-row-styles .cfg-block-title { border-bottom-color: rgb(229 233 240 / 12%); }
+
+#main.record-row-styles .pg-entity-card.is-connected,
+#main.record-row-styles :is(
+  tbody > tr:has(a, button), a.indicators-select, .indicators-finding,
+  .ioc-finding-list > a, a.network-overview-row, .network-explorer > a,
+  .explorer-items > a, button.ci-finding-card, .ci-process-group button,
+  button.pg-action-pill, button.pg-mobile-card, button.pg-entity-card,
+  .network-scopes > a,
+  .network-scopes > :has(.network-scope-title:is(:hover, :focus-visible)),
+  .network-socket-group-list > a, .network-active-socket-filter
+):is(:hover, :focus-visible, :focus-within) {
+  --row-fill: var(--row-hover-fill);
+  --row-edge: rgb(0 26 255 / 42%);
+  --row-outline: var(--row-edge);
+  --row-corner: var(--row-radius);
+}
+
+#main.record-row-styles :is(
+  tbody > tr.network-selected, tbody > tr:has([aria-current]:not([aria-current="false"])),
+  .indicators-select[aria-current]:not([aria-current="false"]),
+  .network-overview-row[aria-current]:not([aria-current="false"]),
+  .explorer-items > a[aria-current]:not([aria-current="false"]), .ci-finding-card.active,
+  .ci-process-group button[aria-pressed="true"], .pg-action-pill.is-selected,
+  .pg-mobile-card.is-selected, .pg-entity-card.is-focused,
+  .network-scopes > a[aria-current]:not([aria-current="false"]),
+  .network-scopes > :has(.network-scope-title[aria-current]:not([aria-current="false"])),
+  .network-active-socket-filter
+) {
+  --row-fill: var(--row-selected-fill);
+  --row-edge: rgb(0 26 255 / 65%);
+  --row-outline: var(--row-edge);
+  --row-corner: var(--row-radius);
+  --row-bar: var(--row-marker);
+}
+
+#main.record-row-styles .network-screen .live-network-overview a.network-overview-row:is(:hover, :focus-visible) {
+  --row-fill: transparent;
+  --row-edge: rgb(0 26 255 / 65%);
+  --row-outline: var(--row-edge);
+  --row-corner: 12px;
+}
+#main.record-row-styles .network-screen .live-network-overview a.network-overview-row:is(:active, [aria-current]:not([aria-current="false"])) {
+  --row-fill: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--row-base-fill);
+  --row-edge: rgb(0 26 255 / 20%);
+  --row-outline: var(--row-edge);
+  --row-corner: 12px;
+  --row-bar: rgb(0 26 255 / 90%);
+}
+
+#main.record-row-styles .network-scopes > .blue { --scope-rgb: 0 26 255; }
+#main.record-row-styles .network-scopes > .amber { --scope-rgb: 255 146 2; }
+#main.record-row-styles .network-scopes > .purple { --scope-rgb: 127 36 217; }
+#main.record-row-styles .network-scopes > .gray { --scope-rgb: 229 233 240; }
+#main.record-row-styles .network-socket-group-list > * { --scope-rgb: 0 26 255; }
+#main.record-row-styles :is(.network-scopes > *, .network-socket-group-list > *) {
+  --scope-selected-tint: rgb(var(--scope-rgb) / 20%);
+  --row-hover-fill: var(--row-base-fill);
+}
+#main.record-row-styles .network-screen .network-scope :is(.network-scopes > a, .network-socket-group-list > a):is(:hover, :focus-visible, :focus-within),
+#main.record-row-styles .network-screen .network-scope .network-scopes > .network-scope-unknown:is(:hover, :focus-within),
+#main.record-row-styles .network-screen .network-scope .network-scopes > :has(.network-scope-title:is(:hover, :focus-visible)) {
+  --row-fill: var(--row-base-fill);
+  --row-edge: rgb(var(--scope-rgb) / 65%);
+  --row-outline: var(--row-edge);
+}
+#main.record-row-styles .network-screen .network-scope :is(.network-scopes > *, .network-socket-group-list > *):is(
+  [aria-current]:not([aria-current="false"]),
+  :has(.network-scope-title[aria-current]:not([aria-current="false"])),
+  :active, :has(.network-scope-title:active)
+) {
+  --row-fill: linear-gradient(106deg, var(--scope-selected-tint) 8%, var(--scope-selected-tint) 86%), var(--row-base-fill);
+  --row-edge: var(--scope-selected-tint);
+  --row-outline: var(--row-edge);
+}
+
+#main.record-row-styles :is(
+  .indicators-select, .indicators-finding, .ioc-finding-list > a,
+  .ioc-finding-list > .live-finding-card, .network-overview-row, .network-explorer > a,
+  .explorer-items > a, .ci-finding-card, .ci-process-group button,
+  .pg-action-pill, .pg-mobile-card, .pg-entity-card,
+  .network-scopes > *, .network-socket-group-list > *, .network-active-socket-filter
+)::before,
+#main.record-row-styles tbody > tr > td:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--row-bar);
+  pointer-events: none;
+}
+
+#main.record-row-styles :is(thead th, .network-list-heading, .indicators-column-head, .indicator-source-head, .ioc-head, .list-head) {
+  border-bottom: 0;
+  box-shadow: inset 0 -2px rgb(229 233 240 / 20%);
+}
+
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:hover, :focus-within),
+#main.record-row-styles :is(.indicators-screen, .ioc-details) :is(.indicators-list > a.indicators-select, .indicators-records > a.indicators-finding, .ioc-finding-list > a):is(:hover, :focus-visible) {
+  --row-fill: transparent;
+  --row-edge: rgb(0 26 255 / 65%);
+  --row-outline: var(--row-edge);
+  --row-corner: 12px;
+}
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:active, .network-selected, :has([aria-current]:not([aria-current="false"]))),
+#main.record-row-styles :is(.indicators-screen, .ioc-details) :is(.indicators-list > a.indicators-select, .indicators-records > a.indicators-finding, .ioc-finding-list > a):is(:active, [aria-current]:not([aria-current="false"])) {
+  --row-fill: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--row-base-fill);
+  --row-edge: rgb(0 26 255 / 20%);
+  --row-outline: var(--row-edge);
+  --row-corner: 12px;
+  --row-bar: rgb(0 26 255 / 90%);
+}
+
+/* Paint one continuous gradient across the row instead of repeating it per cell. */
+#main.record-row-styles table {
+  border-collapse: separate;
+  border-spacing: 0 4px;
+}
+#main.record-row-styles tbody > tr {
+  border: 0;
+  clip-path: inset(0 round var(--row-corner));
+}
+#main.record-row-styles tbody > tr > td {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--row-outline);
+  border-bottom: 1px solid var(--row-edge);
+  border-radius: 0;
+}
+#main.record-row-styles tbody > tr > td:first-child {
+  border-left: 1px solid var(--row-outline);
+  border-radius: var(--row-corner) 0 0 var(--row-corner);
+}
+#main.record-row-styles tbody > tr > td:last-child {
+  border-right: 1px solid var(--row-outline);
+  border-top-right-radius: var(--row-corner);
+  border-bottom-right-radius: var(--row-corner);
+}
+#main.record-row-styles .network-record-table .network-selected td:first-child > a {
+  color: inherit;
+}
+
+#main.record-row-styles .provenance-screen .pg-entity-card.is-connected,
+#main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card):is(:hover, :focus-visible, :focus-within) {
+  background: var(--row-base-fill);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .provenance-screen :is(.pg-entity-card.is-focused, .pg-action-pill.is-selected, .pg-mobile-card.is-selected) {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--row-base-fill);
+  border-color: rgb(229 233 240 / 12%);
+}
+#main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card)::before {
+  inset: 6px auto 6px 0;
+}

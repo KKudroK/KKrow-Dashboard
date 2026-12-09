@@ -1,6 +1,17 @@
 .nav-item svg { flex: none; color: var(--shell-muted); stroke-width: 1.8; }
 .nav-item[aria-current] svg { color: var(--shell-text); }
 
+#main.record-row-styles .tabs a { color: #E5E9F0; }
+#main.record-row-styles .tabs a.active,
+#main .live-filter-control .live-filter-menu[open] > .live-filter-trigger,
+#main .live-filter-control .live-filter-options button[aria-pressed="true"] { background: rgb(0 26 255 / 16%); }
+#main .live-filter-control .live-filter-menu:not([open], .is-disabled) > .live-filter-trigger:hover,
+#main .live-filter-control .live-filter-options button:not([aria-pressed="true"], .muted-option):is(:hover, :focus-visible) {
+  background: rgb(0 26 255 / 8%);
+}
+#main .live-filter-control .live-filter-options button svg { color: #E5E9F0; }
+#main .live-filter-control .live-filter-trigger:focus-visible { outline-color: rgb(0 26 255 / 80%); }
+
 .case-info { position: relative; min-width: 0; max-width: 100%; }
 .v13-app .topbar:has(.case-info[open]) { z-index: 6; }
 .case-info > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; }

@@ -155,7 +155,7 @@ function InvestigationBoard({ process, activeCase, preferredFunction, onAnalyzed
 export default function CfgInvestigation({ params, activeCase }: LiveScreenProps) {
   const { process_id: processId, target_id: targetId } = params;
   const list = useApi<Page<Process>>('/processes', { limit: 200 }, 0, true);
-  const rows = list.data?.items;
+  const rows = list.data?.items ?? list.firstPage as Process[] | undefined;
   const listed = processId ? rows?.find(item => item.id === processId) : undefined;
   const exact = useApi<Process>(!listed && processId ? '/processes/' + encodeURIComponent(processId) : undefined);
   const process = processId ? listed ?? exact.data

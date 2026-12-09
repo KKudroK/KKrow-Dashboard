@@ -22,7 +22,7 @@ export default function FilterMenu({
   const details = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   const activeOption = options.find(option => option.id === selected);
-  const label = activeOption?.name ?? allLabel;
+  const label = activeOption ? activeOption.name || 'N/A' : allLabel;
   const english = language === 'en';
   const choices = includeAll ? [{ id: '', name: allLabel }, ...options] : options;
   const activeId = activeOption?.id ?? (live && !includeAll ? undefined : '');
@@ -65,12 +65,12 @@ export default function FilterMenu({
           const mutedStart = option.muted && !choices[index - 1]?.muted;
           return <button type="button" key={option.id}
             className={[option.muted && 'muted-option', mutedStart && 'muted-start'].filter(Boolean).join(' ') || undefined}
-            aria-label={option.muted ? option.name + (english ? ', no saved CFG' : ', 저장된 CFG 없음') : undefined}
+            aria-label={option.muted ? (option.name || 'N/A') + (english ? ', no saved CFG' : ', 저장된 CFG 없음') : undefined}
             aria-pressed={active} onClick={() => {
             close();
             if (!active) onChange(option.id);
           }}>
-            <span>{option.name}</span>{active && <Check size={15} aria-hidden="true"/>}
+            <span>{option.name || 'N/A'}</span>{active && <Check size={15} aria-hidden="true"/>}
           </button>;
         })}
         {!choices.length && <p className="live-filter-empty">{english ? 'No options available.' : '선택할 항목이 없습니다.'}</p>}

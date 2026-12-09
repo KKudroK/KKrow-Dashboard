@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { Empty, Facts, PanelHead, Pending, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
 import { SkeletonFacts, SkeletonLine } from '../Skeleton';
@@ -169,7 +169,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
         <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
         <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
           <span title={mnemonic}>{mnemonic}{operands && ' '}</span><span title={operands}>{operands}</span>
-        </span>) : '—'}</code>
+        </span>) : 'N/A'}</code>
       </button>)}
     </div>
   </div>;
@@ -245,7 +245,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
       <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
       <small className="mono cfg-range">{[block.start, block.end].filter(Boolean).join(' – ')}</small>
       <Facts items={[
-        [blockFactLabels[0], calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
+        [blockFactLabels[0], calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : 'N/A'],
         [blockFactLabels[1], edges.length ? edges.map((edge, index) => {
           const next = blocks.findIndex(item => item.start === edge.target);
           const side = branchLabel(edge.kind);
@@ -253,9 +253,9 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
           return <React.Fragment key={index}>{index > 0 && ', '}{side && side + ' '}{status
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
-        }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : '—'],
+        }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : 'N/A'],
         ...(block.goroutine_ids?.length ? [['Goroutines', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
-        [blockFactLabels[2], cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+        [blockFactLabels[2], cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : 'N/A']
       ]}/>
       <div className="cfg-snippet">
         <h4>Recovered pseudocode</h4>
@@ -302,6 +302,14 @@ function CfgGraph({ params }: LiveScreenProps) {
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
   const allFunctions = params.functions === 'all';
   const pickerRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const picker = pickerRef.current;
+      if (picker?.open && event.target instanceof Node && !picker.contains(event.target)) picker.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, []);
   const emptyEditor = view === 'pseudocode' && params.empty === '1' && !params.function_id;
   const targets = useApi<Page<Process>>('/processes', {
     has_target: true, view, scope: allFunctions ? 'all' : 'key',
@@ -311,7 +319,10 @@ function CfgGraph({ params }: LiveScreenProps) {
   const requestedFunction = params.function_id && '/functions/' + encodeURIComponent(params.function_id);
   const functionOnly = !!requestedFunction && !params.target_id && !params.process_id;
   const linkedDetail = useApi<FunctionDetail>(functionOnly ? requestedFunction : null, { view });
-  const candidates = targets.data?.items || [];
+  const targetPreview = useApi<Page<Process>>(targets.loading ? '/processes' : null, {
+    has_target: true, view, scope: allFunctions ? 'all' : 'key', limit: 1, offset: (targetPage - 1) * pageSize
+  });
+  const candidates = targets.data?.items ?? targetPreview.data?.items ?? [];
   const defaultTarget = candidates.find(p => view === 'cfg' ? p.cfg_units : p.source_units)
     ?? candidates.find(p => p.unreadable_units || (view === 'cfg' && p.source_units));
   const scopeConflict = !!(params.target_id && process.data && process.data.target_id !== params.target_id);
@@ -322,7 +333,10 @@ function CfgGraph({ params }: LiveScreenProps) {
   const functions = useApi<Page<FunctionListItem> & { unfiltered_total: number; unreadable_total: number }>(target ? '/functions' : null, {
     target_id: target, view, scope: allFunctions ? 'all' : 'key', limit: pageSize, offset: (page - 1) * pageSize
   });
-  const availableItems = functions.data?.items || [];
+  const functionPreview = useApi<Page<FunctionListItem>>(functions.loading && target ? '/functions' : null, {
+    target_id: target, view, scope: allFunctions ? 'all' : 'key', limit: 1, offset: (page - 1) * pageSize
+  });
+  const availableItems = functions.data?.items ?? functionPreview.data?.items ?? [];
   const id = target && !emptyEditor ? params.function_id || availableItems[0]?.id : undefined;
   const functionPath = id && '/functions/' + encodeURIComponent(id);
   const scopedDetail = useApi<FunctionDetail>(functionOnly ? null : functionPath, { view, target_id: target });
@@ -391,19 +405,6 @@ function CfgGraph({ params }: LiveScreenProps) {
     <QueryState language="en" query={detail}>{unit => unit.target_id !== target
       ? <Empty>This function could not be matched to the selected target.</Empty>
       : !unit.available && <Empty>No recovered data was saved for this view.</Empty>}</QueryState></>;
-  const targetFilter = <QueryState language="en" query={targets}>{data => <div>
-    <div className="live-filter">
-      <select aria-label="Analysis target" value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
-        {!target && <option value="">Select a target</option>}
-        {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
-        {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
-          {p.comm} / PID {p.pid} / {p.node_name}
-        </option>] : [])}
-      </select>
-    </div>
-    {data.total > data.limit && <PageNav dragSelector=".live-filter" page={targetPage} data={data}
-      go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
-  </div>}</QueryState>;
   const functionPager = (dragSelector: string, scopeSelector?: string) => <QueryState language="en" query={functions}>{data =>
     data.total > data.limit ? <PageNav dragSelector={dragSelector} scopeSelector={scopeSelector} page={page} data={data}
       go={next => go('cfg', {
@@ -414,7 +415,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     if (p.target_id && !options.some(option => option.id === p.target_id)) {
       options.push({
         id: p.target_id, name: p.comm + ' / PID ' + p.pid + ' / ' + p.node_name,
-        muted: !p.cfg_units && !p.unreadable_units
+        muted: view !== 'pseudocode' && !p.cfg_units && !p.unreadable_units
       });
     }
     return options;
@@ -423,7 +424,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     const option = {
       id: target,
       name: activeProcess ? activeProcess.comm + ' / PID ' + activeProcess.pid + ' / ' + activeProcess.node_name : target,
-      muted: !!activeProcess && !activeProcess.cfg_units && !activeProcess.unreadable_units
+      muted: view !== 'pseudocode' && !!activeProcess && !activeProcess.cfg_units && !activeProcess.unreadable_units
     };
     if (option.muted) targetOptions.push(option);
     else targetOptions.unshift(option);
@@ -440,6 +441,7 @@ function CfgGraph({ params }: LiveScreenProps) {
   };
   const cfgTargetFilter = <QueryState language="en" query={targets}>{data => <div>
     <FilterMenu language="en" name="Analysis target" options={targetOptions} selected={target || undefined} allLabel="Select a target" includeAll={false}
+      hideLabel={view === 'pseudocode'} align={view === 'pseudocode' ? 'left' : 'right'}
       onChange={value => {
         closePicker();
         go('cfg', { target_id: value, view, functions: params.functions, target_page: targetPage });
@@ -480,7 +482,7 @@ function CfgGraph({ params }: LiveScreenProps) {
       total={functions.data?.total ?? entries.length} source={source} assembly={assembly}
       state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined
         : pendingFunction ? <SourceSkeleton/> : waiting ? <Pending label="Loading function source"/> : sourceStatus}
-      controls={<div className="live-code-controls">{targetFilter}{scopeSwitch}{readNotice}
+      controls={<div className="live-code-controls">{cfgTargetFilter}{scopeSwitch}{readNotice}
         {functionPager('.explorer-items, .explorer-summary', '.function-explorer')}
       </div>}
       codeLink={selectFunction} graphLink={link({ function_id: id, view: null, empty: null })}/>;

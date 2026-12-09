@@ -83,7 +83,7 @@ function useOpenedFunctions(targetId: string | null | undefined, selected?: Reco
   return { tabs: selected && !tabs.some(item => item.id === selected.id) ? [...tabs, selected] : tabs, close };
 }
 
-export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source, assembly = false, controls, state, total }: {
+export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source: rawSource, assembly = false, controls, state, total }: {
   processName: string;
   targetId?: string | null;
   entries: readonly RecoveredFunction[];
@@ -97,6 +97,7 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
   state?: React.ReactNode;
   total: number;
 }) {
+  const source = React.useMemo(() => assembly ? rawSource : rawSource?.filter(line => !/^\s*\/\/\s*source\s*:/i.test(line)), [rawSource, assembly]);
   const { tabs, close } = useOpenedFunctions(targetId, selected);
   const current = selected ?? tabs.find(tab => tab.id === selectedId);
   const editor = React.useRef<HTMLDivElement>(null);
@@ -134,14 +135,14 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         <div className="explorer-summary"><span>Explorer</span><span>{total}</span></div>
         <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join('　/　')}</div>
         {controls}
-        <div className="explorer-items">{entries.map(item =>
+        <div className="explorer-items dashboard-scrollbar">{entries.map(item =>
           <a key={item.id} href={codeLink(item.id)} title={item.name} aria-current={item.id === selectedId ? 'page' : undefined}>
             <FunctionLabel name={item.name}/>
           </a>
         )}</div>
       </nav>
       <div className="recovered-document" ref={editor}>
-        {!!tabs.length && <div className="function-tabs" role="tablist" aria-label="Open functions">
+        {!!tabs.length && <div className="function-tabs dashboard-scrollbar" role="tablist" aria-label="Open functions">
           {tabs.map((item, index) => <div className="function-tab" role="presentation" key={item.id}>
             <a id={'tab-' + item.id} role="tab" aria-controls="recovered-source" title={item.name}
               aria-selected={item.id === selectedId} tabIndex={item.id === current?.id || (!current && index === 0) ? 0 : -1}
@@ -157,11 +158,11 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         <div className="source-path">{path.join('　/　')}</div>
         <div key={selectedId} id="recovered-source" role="tabpanel"
           aria-labelledby={current && 'tab-' + current.id}
-          className="recovered-source" tabIndex={0}>
+          className="recovered-source dashboard-scrollbar" tabIndex={0}>
           {body ?? state ?? <Empty>Select a function in the explorer.</Empty>}
         </div>
       </div>
-      <footer className="source-status">{source && <><span>{current?.address || '—'}</span><span>/</span><span>{source.length} {source.length === 1 ? 'line' : 'lines'}</span></>}</footer>
+      <footer className="source-status">{source && <><span>{current?.address || 'N/A'}</span><span>/</span><span>{source.length} {source.length === 1 ? 'line' : 'lines'}</span></>}</footer>
     </section>
   </div>;
 }

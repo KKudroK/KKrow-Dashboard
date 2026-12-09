@@ -21,34 +21,6 @@ main:has(> .workload-screen.live-screen),
 .workspace:has(> main > .workload-screen.live-screen) > .topbar,
 .workload-screen.live-screen > :is(.page-title, .metrics) { flex: none }
 main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
-.memory-workload > .memory-tabs { flex: none }
-
-@media (min-width: 768px) and (min-height: 560px) {
-  .memory-workload > .memory-grid {
-    flex: 1 1 0;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-    align-items: stretch;
-  }
-  .memory-workload > .memory-grid > .panel { min-height: 0 }
-  .memory-workload > .memory-grid > .panel > :is(.panel-head, .network-card-source) { flex: none }
-  .memory-workload > .memory-grid > .panel > :is(.network-records, .memory-detail) {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior-y: contain;
-  }
-  .memory-workload .memory-detail:focus-visible { outline-offset: -3px }
-}
-
-@media (width < 768px), (height < 560px) {
-  .app:has(> .workspace > main > .workload-screen.live-screen.memory-workload) {
-    height: auto;
-    min-height: var(--layout-dynamic-height);
-    overflow: visible;
-  }
-}
-
 .workload-screen.live-screen .work-grid {
   flex: 1;
   min-height: 0;
@@ -142,6 +114,7 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   background: var(--panel);
   box-shadow: 0 8px 18px #0006;
 }
+.live-filter-left .live-filter-options { left: 0; right: auto; }
 .live-filter-options button {
   display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px;
   min-height: 34px; padding: 6px 9px; border: 1px solid transparent; background: transparent; color: var(--fg);
@@ -155,14 +128,14 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   background: #242a30;
   border-color: #68747f;
 }
-.live-filter-options button.muted-option { color: var(--muted) }
-.live-filter-options button.muted-option:not([aria-pressed="true"]) { background: #242a30 }
+.live-filter-options button.muted-option { border-radius: 0; color: rgb(229 233 240 / 55%); }
+.live-filter-options button.muted-option:not([aria-pressed="true"]) { background: transparent; }
 .live-filter-options button.muted-option:not([aria-pressed="true"]):hover {
-  background: #2b323a;
-  border-color: #68747f;
+  background: rgb(229 233 240 / 4%);
+  border-color: rgb(229 233 240 / 12%);
 }
-.live-filter-options button.muted-start { margin-top: 4px }
-.live-filter-options button.muted-start:not([aria-pressed="true"]) { border-top-color: #444d56 }
+.live-filter-options button.muted-start { margin-top: 8px; }
+.live-filter-options button.muted-start:not([aria-pressed="true"]) { border-top-color: rgb(229 233 240 / 12%); }
 .live-filter-empty { padding: 8px 9px; color: var(--muted); font-size: 12px }
 @media (max-width: 512px) {
   .live-filter-trigger { padding-inline: 8px }
@@ -208,7 +181,8 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   color: var(--muted);
 }
 .workload-screen .live-workload-graph .node:is(.without-relations, .process-exited):not(.selected, :hover) {
-  background: var(--surface-low);
+  background: linear-gradient(106deg, rgb(46 52 64 / 70%) 8%, rgb(46 52 64 / 35%) 86%);
+  border-color: rgb(229 233 240 / 8%);
 }
 .live-workload-graph .node:is(.without-relations, .process-exited) .workload-node-icon { filter: grayscale(1); opacity: .7 }
 .live-workload-graph .node:is(.without-relations, .process-exited):focus-visible { outline-color: var(--muted) }

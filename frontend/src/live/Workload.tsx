@@ -5,11 +5,38 @@ import { SkeletonFacts, SkeletonLine } from '../Skeleton';
 import { pageSize, usePage, useApi, QueryState, shortContainerId, shown, type LiveScreenProps } from './api';
 import type { Container, Page, Process, RouteParams, UrlParams, Workload as WorkloadRow } from './contracts';
 import NodeFilter from './NodeFilter';
+import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 
 type ContainerChoice = Omit<Container, 'container_id'> & { container_id: string | null };
 
-function containerChoices(pod?: WorkloadRow): ContainerChoice[] {
-  return pod?.processes_unattributed.length
+const layerHelp = [
+  '컨테이너에 낯선 프로그램이 추가됐는지 살펴보는 기능입니다.',
+  '',
+  'Lower: 이미지에 원래 들어 있던 프로그램입니다.',
+  'Upper: 컨테이너 실행 후 추가되거나 변경됐을 가능성이 있는 프로그램입니다.',
+  'All layers: 분류되지 않은 프로그램까지 모두 보여줍니다.',
+  '',
+  'Upper에서 낯선 프로그램을 발견하면 네트워크 연결과 실행 흔적을 함께 확인해 보세요. 이 분류는 조사할 대상을 좁히는 단서입니다.',
+].join('\n');
+
+function workloadsInLayer(items: readonly WorkloadRow[], layer?: string, selection: UrlParams = {}) {
+  if (!layer) return items;
+  return items.flatMap(pod => {
+    const selected = pod.id === selection.pod;
+    const matches = (process: Process) => process.exec_layer === layer || selected &&
+      (process.id === selection.process_id || process.process_key === selection.process);
+    const containers = pod.containers.map(container => ({ ...container, processes: container.processes.filter(matches) }))
+      .filter(container => container.processes.length > 0 || selected &&
+        (container.id === selection.container || container.container_id === selection.container));
+    const processes_unattributed = pod.processes_unattributed.filter(matches);
+    return containers.length || processes_unattributed.length || selected
+      ? [{ ...pod, containers, processes_unattributed }] : [];
+  });
+}
+
+function containerChoices(pod?: WorkloadRow, selected?: string): ContainerChoice[] {
+  return pod && (pod.processes_unattributed.length || selected === 'unattributed' || selected === '__unattributed__')
     ? [...pod.containers, { id: 'unattributed', container_id: null, processes: pod.processes_unattributed }]
     : pod?.containers ?? [];
 }
@@ -41,11 +68,11 @@ function ProcessDetails({ process: p, container, pending = false }: {
   const nameSource = container?.name_from_pod_inventory ? 'From Pod observations' : undefined;
   const parent = p.parent_process;
   const facts: Fact[] = [
-    ['Node', p.node_name],
+    ['Node', shown(p.node_name || p.node_id)],
     ['Runtime', processRuntime(p, true) ?? 'Unconfirmed'],
     ...(parent ? [['Parent process', `${parent.comm} (PID ${parent.pid})`] as const] : []),
     p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
-    name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', p.container_id || 'Unknown']
+    name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', shown(p.container_id)]
   ];
   const canViewCfg = p.target_id && (p.cfg_units ?? 0) > 0;
   return <div ref={details} className="detail-body" role="region" aria-label="Selected process details"
@@ -71,7 +98,7 @@ function podLinkParts(podId?: string): [string, string] | undefined {
   }
 }
 
-function selectedPod(items: WorkloadRow[], params: UrlParams, linkedUid: string | undefined, fromProcess: Process | undefined, page: number) {
+function selectedPod(items: readonly WorkloadRow[], params: UrlParams, linkedUid: string | undefined, fromProcess: Process | undefined, page: number) {
   const podId = params.pod;
   if (podId) {
     return items.find(item => (linkedUid !== undefined && item.pod_uid === linkedUid) ||
@@ -84,6 +111,7 @@ function selectedPod(items: WorkloadRow[], params: UrlParams, linkedUid: string 
 }
 
 export default function Workload({ params, activeCase }: LiveScreenProps) {
+  const layer = params.exec_layer === 'overlay_lower' || params.exec_layer === 'overlay_upper' ? params.exec_layer : undefined;
   const rawPod = podLinkParts(params.pod);
   const process = useApi<Process>(!params.pod && params.process_id
     ? '/processes/' + encodeURIComponent(params.process_id) : null);
@@ -103,9 +131,11 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
   const data = workloads.data;
   const workloadError = workloads.error;
   const link = (changes: RouteParams) => href('workload', { ...params, node, process: null, ...changes });
-  const items = data?.items || [];
+  const retainedPodId = podId || fromProcess ? selectedPod(data?.items || [], params, rawPod?.[1], fromProcess, page)?.id : undefined;
+  const items = useMemo(() => workloadsInLayer(data?.items || [], layer, { ...params, pod: retainedPodId ?? podId }),
+    [data, layer, retainedPodId, podId, params]);
   const pod = selectedPod(items, params, rawPod?.[1], fromProcess, page);
-  const containers = containerChoices(pod);
+  const containers = containerChoices(pod, containerId);
   const conflictingLink = !pod && podId && items.some(item => item.conflict_id === podId);
   const processRequested = Boolean(processId || params.process);
   const matchesProcess = (item: Process) => item.id === processId || Boolean(params.process && item.process_key === params.process);
@@ -122,18 +152,18 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
     ? href('processes', { node: pod.node_id, pod: pod.pod_uid, container_id: container.container_id, workload_scope: true })
     : href('processes', { node, pod: pod?.pod_uid });
   const selectedProcess = processRequested ? processes.find(matchesProcess) : undefined;
-  const previewItems = loading
+  const previewItems = workloadsInLayer(loading
     ? ((workloads.firstPage as readonly WorkloadRow[] | undefined) ?? lastItems.current)
       .filter(item => !node || item.node_id === node)
-    : [];
+    : [], layer, { ...params, pod: retainedPodId ?? podId });
   const previewPod = selectedPod(previewItems, params, rawPod?.[1], fromProcess, page);
-  const previewContainers = containerChoices(previewPod);
+  const previewContainers = containerChoices(previewPod, containerId);
   const previewContainer = selectContainer(previewContainers);
   const previewProcesses = previewContainer?.processes;
   const previewProcess = processRequested
     ? previewProcesses?.find(matchesProcess) ?? (!podId && !containerId ? fromProcess : undefined)
     : undefined;
-  const unscoped = !node && !podId && !containerId && !processRequested && page === 1;
+  const unscoped = !node && !layer && !podId && !containerId && !processRequested && page === 1;
   const pendingPodCount = previewPod ? (podId || fromProcess ? 1 : previewItems.length)
     : unscoped ? activeCase.counts.pods : 0;
   const pendingStep = previewContainer && (containerId || processRequested) ? 'processes'
@@ -141,7 +171,7 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
   const showWorkloadSkeleton = loading && pendingPodCount > 0;
   const showInspectorSkeleton = loading && Boolean(processRequested ? previewProcess
     : previewPod ? previewPod.pod_uid : pendingPodCount);
-  const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && data
+  const standaloneProcess = !selectedProcess && !podId && !containerId && !params.node && data && (!layer || fromProcess?.exec_layer === layer)
     ? fromProcess : undefined;
   const contextPod = pod ?? previewPod;
   const workloadContext = contextPod ? (contextPod.node_name || 'Unknown node') + ' / Namespace ' + (contextPod.namespace || 'Unknown') :
@@ -166,17 +196,30 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
     <div className="work-grid">
       <section className="panel graph-panel" aria-busy={loading}>
         <PanelHead title="Workload Explorer" sub={workloadContext}
-          end={<NodeFilter language="en" nodes={activeCase.nodes} selected={node} onChange={value => go('workload', { node: value })}/>}/>
+          end={<div className="live-actions">
+            <NodeFilter language="en" nodes={activeCase.nodes} selected={node}
+              onChange={value => go('workload', { node: value, exec_layer: layer })}/>
+            <div className="live-filter-control">
+              <span>Layer<HelpTip text={layerHelp} lang="ko" align="right"/></span>
+              <FilterMenu language="en" name="Layer" hideLabel allLabel="All layers" selected={layer}
+                options={[{ id: 'overlay_lower', name: 'Lower' }, { id: 'overlay_upper', name: 'Upper' }]}
+                onChange={value => go('workload', {
+                  ...params, node, pod: pod?.id ?? podId, container: container?.id ?? containerId,
+                  process_id: selectedProcess?.id ?? processId, process: selectedProcess ? undefined : params.process,
+                  exec_layer: value || undefined
+                })}/>
+            </div>
+          </div>}/>
         <QueryState query={workloads} language="en" fallback={showWorkloadSkeleton ?
           <WorkloadGraphSkeleton counts={{ pods: pendingPodCount, containers: previewContainers.length, processes: previewProcesses?.length ?? 0 }}
             step={pendingStep} pod={previewPod && podLabel(previewPod)}
             container={previewContainer && containerLabel(previewContainer)}/> :
-          loading ? <Pending label="Loading workloads"/> : null}>{data => {
-          if (!data.items.length) return <Empty>No workload records found.</Empty>;
+          loading ? <Pending label="Loading workloads"/> : null}>{() => {
+          if (!items.length) return <Empty>No workload records found.</Empty>;
           return <RelationshipGraph podList={href('pods', { view: 'records', node })} processList={processList} relations={relations} containerCount={pod?.containers.length ?? 0}
-              podCount={new Set(data.items.flatMap(item => item.pod_uid ? [item.pod_uid] : [])).size}
+              podCount={new Set(items.flatMap(item => item.pod_uid ? [item.pod_uid] : [])).size}
               selectionStep={container && (containerId || processRequested) ? 'processes' : pod && podId ? 'containers' : 'pods'}
-              pods={data.items.map(item => {
+              pods={items.map(item => {
                 const title = podLabel(item);
                 const sub = [item.namespace, item.node_name || 'Unknown node',
                   item.conflict_id && 'Observed on multiple nodes'].filter(Boolean).join(' / ');

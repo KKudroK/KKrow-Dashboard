@@ -50,7 +50,7 @@ function DashboardShell({ current, children }: { current: string; children: Reac
         <span>Dashboard</span>
         <span className="case-id"><span aria-hidden="true">/  </span>K-024 / {english ? 'Demo' : '데모'}</span>
       </header>
-      <main id="main" tabIndex={-1}>{children}</main>
+      <main id="main" className={current === 'workload' ? undefined : 'record-row-styles'} tabIndex={-1}>{children}</main>
     </div>
   </div>;
 }

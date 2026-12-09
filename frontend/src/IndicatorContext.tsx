@@ -27,7 +27,7 @@ function Reputation({ item, queue, detailLink }: { item: DemoIndicator; queue: D
   const { outcomes } = indicatorProfile(item);
   const pending = queue.pending.includes(item.id);
   const status = statusFor(item, queue);
-  const count = !pending && outcomes ? outcomes.reduce((sum, value) => sum + value, 0) : '—';
+  const count = !pending && outcomes ? outcomes.reduce((sum, value) => sum + value, 0) : 'N/A';
   return <section className="panel">
     <PanelHead title="VirusTotal"/>
     <div className="indicators-preview indicators-context-reputation">
@@ -35,8 +35,8 @@ function Reputation({ item, queue, detailLink }: { item: DemoIndicator; queue: D
       <p className="mono">{item.value}</p>
       <strong className={pending ? 'blue' : indicatorTone(item)}>{status}</strong>
       <Facts items={[
-        ['Detection engines', count], ['Last VirusTotal analysis', !pending && outcomes ? indicatorReportTime : '—'],
-        ['Last automatic lookup', pending ? '—' : formatLookupTime(queue.checked[item.id])]
+        ['Detection engines', count], ['Last VirusTotal analysis', !pending && outcomes ? indicatorReportTime : 'N/A'],
+        ['Last automatic lookup', pending ? 'N/A' : formatLookupTime(queue.checked[item.id])]
       ]}/>
       <a className="btn primary" href={detailLink}>View indicator details</a>
     </div>

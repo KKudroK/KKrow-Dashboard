@@ -73,7 +73,7 @@ function BlockDetails({ block, pid, codeLink }: {
   codeLink: (name: string) => string;
 }) {
   const range = block.endAddress ? block.address + ' – ' + block.endAddress : block.address;
-  const called = block.call ? <a className={block.tone} href={codeLink(block.call)}>{block.call}</a> : '—';
+  const called = block.call ? <a className={block.tone} href={codeLink(block.call)}>{block.call}</a> : 'N/A';
   return <section className="panel cfg-inspector">
     <PanelHead title="Block Details"/>
     <div className="cfg-detail-content">

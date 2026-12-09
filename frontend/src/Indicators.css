@@ -1,7 +1,12 @@
+.indicators-screen, .ioc-details, .indicators-context-reputation {
+  --accent-memory: #7F24D9;
+  --purple: var(--accent-memory);
+  --muted: rgb(229 233 240 / 70%);
+  --border: rgb(229 233 240 / 12%);
+  --subtle: rgb(229 233 240 / 12%);
+}
+
 .indicators-screen {
-  --muted: #a9b5be;
-  --border: #373f48;
-  --subtle: #373f48;
   color: var(--fg);
 }
 .indicators-screen .page-title { min-height: 49px; margin-bottom: 19px; }
@@ -33,6 +38,14 @@
   min-height: 623px;
 }
 .indicators-screen .panel-head { min-height: 66px; padding: 10px 19px; }
+.indicators-brand-title { display: inline-flex; align-items: center; gap: 9px; }
+.indicators-vt-logo {
+  flex: none;
+  width: 22px;
+  height: 20px;
+  background: #E5E9F0;
+  mask: url('./assets/virustotal.svg') center / contain no-repeat;
+}
 .indicators-list { padding: 8px 18px 16px; }
 .indicators-overview-grid .indicators-list { padding-inline: 19px; }
 .indicators-overview-grid .indicators-select { min-height: 68px; border-bottom-color: transparent; }
@@ -215,7 +228,7 @@
   gap: 12px;
 }
 .live-indicators .indicators-column-head {
-  padding-block: 15px 5px;
+  padding-block: 15px 12px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -224,20 +237,13 @@
   border-bottom-color: color-mix(in srgb, var(--fg) 13%, transparent);
   border-radius: 0;
 }
-.live-indicators .indicators-select:hover {
-  background: var(--selection-hover-bg);
-}
-.live-indicators .indicators-select[aria-current] {
-  background: var(--selection-bg);
-  box-shadow: inset 3px 0 var(--blue);
-}
 .indicator-list-skeleton { pointer-events: none; }
 .indicator-list-skeleton .indicator-value { display: grid; gap: 5px; }
 .indicator-list-skeleton .skeleton-line { height: 10px; }
 .live-indicators .indicator-verdict { font-weight: 650; overflow-wrap: anywhere; }
 :is(.live-indicators, .live-ioc-details) .indicator-verdict.amber { color: var(--accent-comparison); }
 :is(.live-indicators, .live-ioc-details) .indicator-verdict.purple {
-  color: oklch(from var(--accent-memory) 0.77 c h);
+  color: var(--accent-memory);
 }
 .live-indicators .indicators-select small { margin-top: 2px; color: var(--muted); }
 .indicator-pagination {

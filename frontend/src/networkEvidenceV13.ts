@@ -6,7 +6,7 @@ export type Field = readonly [label: string, key: string];
 export type Table = { title: string; detail: string; id: string; columns: readonly Field[]; fields: readonly Field[] };
 export const tables = {
   sockets: { title: 'Socket Records', detail: 'Socket Detail', id: 'sock_addr',
-    columns: [['Local address', 'local'], ['Peer address', 'peer'], ['Protocol', 'protocol'], ['State', 'state']],
+    columns: [['Local address', 'local'], ['Peer address', 'peer'], ['Pod', 'ownerPod'], ['Process', 'ownerProcess'], ['Protocol', 'protocol'], ['State', 'state']],
     fields: [['Protocol', 'protocol'], ['Local address', 'local'], ['Peer address', 'peer'], ['State', 'state'], ['Network namespace', 'netns_inum'], ['Owning process / FD', 'owner']] },
   queues: { title: 'TCP Queues', detail: 'Queue Detail', id: 'sock_addr',
     columns: [['Sockets', 'sock_addr'], ['Owning process / FD', 'owner'], ['Unread receive data', 'unread'], ['Unsent', 'unsent'], ['Unacknowledged', 'unacked']],
@@ -31,9 +31,9 @@ export const tables = {
     fields: [['Node', 'node_id'], ['Socket address', 'sk_addr'], ['FD references', 'reference_count'], ['Owning process / FD', 'owner']] },
 } as const satisfies Record<string, Table>;
 
-export const shown = (value: unknown) => value == null || value === '' ? '—' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value);
+export const shown = (value: unknown) => value == null || value === '' ? 'N/A' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value);
 export function endpoint(ip: unknown, port: unknown) {
-  if (!ip) return '—';
+  if (!ip) return 'N/A';
   if (port == null) return String(ip);
   return (String(ip).includes(':') ? '[' + ip + ']' : ip) + ':' + port;
 }
@@ -47,10 +47,18 @@ export function queueBytes(row: Row, key: QueueField) {
   const delta = (hi - lo) >>> 0;
   return delta < 0x80000000 ? delta : 0;
 }
-export const bytes = (value?: number) => value == null ? '—' : value.toLocaleString('en-US') + ' B';
+export const bytes = (value?: number) => value == null ? 'N/A' : value.toLocaleString('en-US') + ' B';
+export function socketOwnerFacts(row: Row): Field[][] {
+  const owners = Array.isArray(row.owners) ? row.owners : [];
+  return owners.map(owner => [
+    ['Pod', shown(owner.pod_name?.trim())],
+    ['Process', shown(owner.comm) + ' / PID ' + shown(owner.host_pid)],
+    ['FD', shown(owner.fd)],
+  ]);
+}
 export function socketOwnerLabels(row: Row): string[] {
   const owners = Array.isArray(row.owners) ? row.owners : [];
-  return owners.map(owner => [owner.comm || 'Unknown name', 'PID ' + shown(owner.host_pid), 'FD ' + shown(owner.fd)].join(' / '));
+  return owners.map(owner => [shown(owner.comm), 'PID ' + shown(owner.host_pid), 'FD ' + shown(owner.fd)].join(' / '));
 }
 
 export function field(row: Row, key: string) {
@@ -59,7 +67,7 @@ export function field(row: Row, key: string) {
   const prefix = addressFields[key];
   if (prefix) return endpoint(row[prefix + '_ip'], row[prefix + '_port']);
   if (key === 'owner') return shown(socketOwnerLabels(row).join(', '));
-  if (key === 'unix_path') return shown(row.unix_path || 'No path recorded');
+  if (key === 'unix_path') return shown(row.unix_path);
   if (key === 'host') return shown(row.host_header || row.tls_sni || row.remote_endpoint);
   if (key === 'methodStatus') return shown([row.method, row.status_code].filter(x => x != null).join(' / '));
   if (key === 'baseline' || key === 'candidate') return shown(row[key + '_pod_name'] || row[key + '_pod_uid']);

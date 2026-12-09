@@ -12,8 +12,6 @@
   --success-fg: var(--green);
   --success-soft: color-mix(in srgb, var(--accent-success) 14%, var(--surface-low));
   --border-strong: #49545e;
-  --curve-default: #68798a;
-  --curve-active: var(--blue);
   --code-bg: var(--panel);
   --code-fg: var(--fg);
   --radius-ctrl: 7px;
@@ -25,6 +23,11 @@
   --pg-card-hover-sheen: linear-gradient(141deg,
     color-mix(in srgb, var(--panel) 64%, var(--surface-hover)) 10%,
     var(--surface-hover) 82%);
+}
+.pg-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card) {
+  --muted: rgb(229 233 240 / 70%);
+  --blue-fg: rgb(229 233 240 / 90%);
+  --purple: rgb(127 36 217 / 90%);
 }
 /* Directed SVG Flow Graph (Height clamped cleanly for 50%~75% zoom / 4K) */
 .pg-flow-scroll {
@@ -44,26 +47,29 @@
   z-index: 1;
 }
 
+.pg-screen [data-temporal-state] { --pg-temporal-color: rgb(229 233 240 / 70%); }
+.pg-screen [data-temporal-state="residual"] { --pg-temporal-color: var(--accent-danger); }
+.pg-screen [data-temporal-state="retained"] { --pg-temporal-color: var(--accent-comparison); }
+.pg-screen [data-temporal-state="in_progress"] { --pg-temporal-color: var(--accent-success); }
+
 .pg-curve {
   fill: none;
-  stroke: var(--curve-default);
+  stroke: var(--pg-temporal-color);
   stroke-width: 1.45;
   opacity: 0.56;
   transition: stroke 0.14s ease, opacity 0.14s ease, stroke-width 0.14s ease;
 }
 
-.pg-curve.is-dashed { stroke-dasharray: 4 4; }
+.pg-curve[data-temporal-state="residual"] { stroke-dasharray: 4 4; }
 
 .pg-curve.is-active {
-  stroke: var(--curve-active);
   opacity: 1;
   stroke-width: 2.3;
 }
 
 .pg-curve.is-dimmed { opacity: 0.12; }
 
-.pg-marker-default { fill: var(--curve-default); }
-.pg-marker-active { fill: var(--curve-active); }
+.pg-marker { fill: var(--pg-temporal-color); }
 
 .pg-tri-grid {
   position: relative;
@@ -314,7 +320,7 @@
 }
 
 .pg-temp-danger i { background: var(--danger); }
-.pg-temp-unknown i { background: var(--muted); }
+.pg-temp-unknown i { background: rgb(229 233 240 / 70%); }
 .pg-temp-amber i { background: var(--accent-comparison); }
 .pg-temp-success i { background: var(--success); }
 
@@ -352,6 +358,22 @@
 .pg-badge-alert { background: var(--danger-soft); color: var(--danger-fg); }
 .pg-badge-live { background: var(--success-soft); color: var(--success-fg); }
 .pg-badge-neutral { background: var(--surface-hover); color: var(--fg-secondary); }
+
+.pg-evidence-kind[data-evidence-kind="recovered"] { --evidence-rgb: 0 26 255; }
+.pg-evidence-kind[data-evidence-kind="memory"] { --evidence-rgb: 127 36 217; }
+.pg-evidence-kind {
+  gap: 5px;
+  background: rgb(var(--evidence-rgb) / 16%);
+  border: 1px solid rgb(var(--evidence-rgb) / 20%);
+  color: rgb(229 233 240 / 90%);
+}
+.pg-evidence-kind > i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgb(var(--evidence-rgb) / 90%);
+}
 
 .pg-rt-pill {
   padding: 2px 6px;

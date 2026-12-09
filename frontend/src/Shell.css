@@ -86,10 +86,24 @@
   flex: none;
 }
 
-.nav-item:not([aria-current]):any-link:hover { background: var(--selection-hover-bg); }
+.nav-item:not([aria-current]):any-link:hover {
+  background: transparent;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 65%);
+}
 .nav-item[aria-current] {
-  background: linear-gradient(154.63deg, #162339 9.12%, #142238 53.02%, #151e2c 84.81%);
-  box-shadow: 0 0 10px #001aff2e;
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-pressed);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.nav-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: #001AFF;
+  pointer-events: none;
 }
 
 .workspace { margin-left: var(--sidebar); }

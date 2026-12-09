@@ -27,31 +27,22 @@
 :is(.neighbor-summary, .neighbor-grid) [data-state="DELAY"] { --state-color: var(--accent-memory); }
 :is(.neighbor-summary, .neighbor-grid) [data-state="FAILED"] { --state-color: var(--accent-danger); }
 
-.network-screen .neighbor-grid .panel-head { min-height: 60px; padding: 12px 18px; }
-.neighbor-grid .network-records { padding: 8px 12px 10px; }
 .neighbor-grid .network-record-table { width: 100%; min-width: 0; table-layout: fixed; }
-.neighbor-grid .network-record-table th { font-size: 12px; padding: 10px; }
 .neighbor-grid .network-record-table th:last-child { width: 24%; }
 .neighbor-grid .network-record-table td {
-  padding: 9px 10px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 .neighbor-grid .network-record-table td small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.25; color: var(--muted); }
 .neighbor-grid .neighbor-skeleton-row td > .skeleton-line { vertical-align: baseline; }
 .neighbor-address, .neighbor-detail .facts dd {
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-family);
   font-variant-numeric: tabular-nums;
 }
-.neighbor-detail { padding: 16px 18px; }
 .neighbor-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 15px; border-bottom: 1px solid var(--border); }
-.neighbor-identity > svg { color: var(--blue); }
 .neighbor-identity > div { min-width: 0; flex: 1; }
-.neighbor-identity h3 { font-size: 20px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.neighbor-identity h3 { line-height: 1.25; font-variant-numeric: tabular-nums; }
 .neighbor-identity > div > span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.neighbor-detail .facts { margin: 6px 0 14px; }
-.neighbor-detail .facts div { min-height: 32px; padding-block: 6px; grid-template-columns: minmax(94px, 40%) minmax(0, 1fr); }
-.neighbor-detail .facts dd { font-size: 12px; }
 @media (max-width: 736px) {
   .network-body .neighbor-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px; }
   .neighbor-total { display: flex; align-items: baseline; gap: 10px; padding: 0; border: 0; }

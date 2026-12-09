@@ -26,8 +26,9 @@ import {
 } from 'lucide-react';
 import { Empty, Pager, Pending, Title, go, href } from '../ui';
 import { SkeletonLine, SkeletonText } from '../Skeleton';
-import { QueryState, useApi, usePage, type LiveScreenProps } from './api';
+import { QueryState, shown, useApi, usePage, type LiveScreenProps } from './api';
 import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 import type {
   ActivityDetailResponse,
   BlobBytesResponse,
@@ -55,7 +56,12 @@ const TEMPORAL_META = {
 
 function ActivityClassificationHelp() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [closing, setClosing] = useState(false);
   const titleId = useId();
+  const closeHelp = () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) dialog.current?.close();
+    else setClosing(true);
+  };
   const timingDescriptions = {
     residual: '캡처 전에 끝난 활동이나 삭제된 파일에 남은 기록이다.',
     retained: '캡처 당시 열린 파일이나 유지 중인 연결에 남아 있던 기록이다.',
@@ -64,15 +70,19 @@ function ActivityClassificationHelp() {
 
   return <>
     <button type="button" className="btn pg-classification-trigger" lang="ko" aria-label="분류 기준" aria-haspopup="dialog"
-      onClick={() => dialog.current?.showModal()}>
+      onClick={() => { setClosing(false); dialog.current?.showModal(); }}>
       <HelpCircle aria-hidden="true"/>
     </button>
-    <dialog ref={dialog} className="pg-sheet-backdrop pg-classification-dialog" lang="ko" aria-labelledby={titleId}
-      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
-      <div className="panel pg-drawer-sheet">
+    <dialog ref={dialog} className={'pg-sheet-backdrop pg-classification-dialog' + (closing ? ' is-closing' : '')} lang="ko" aria-labelledby={titleId}
+      onClose={() => setClosing(false)}
+      onCancel={event => { event.preventDefault(); closeHelp(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeHelp(); }}>
+      <div className="panel pg-drawer-sheet" onAnimationEnd={event => {
+        if (event.target === event.currentTarget && event.animationName === 'kk-help-slide-out') dialog.current?.close();
+      }}>
         <header className="pg-drawer-head">
           <h2 className="pg-drawer-title" id={titleId}>활동 분류 기준</h2>
-          <button type="button" className="pg-icon-btn" aria-label="닫기" onClick={() => dialog.current?.close()}>
+          <button type="button" className="pg-icon-btn" aria-label="닫기" onClick={closeHelp}>
             <X size={18} aria-hidden="true"/>
           </button>
         </header>
@@ -258,7 +268,7 @@ interface CurveGeom {
   source: string;
   target: string;
   d: string;
-  dashed: boolean;
+  temporalState: keyof typeof TEMPORAL_META;
   isRight: boolean;
 }
 
@@ -266,6 +276,13 @@ function DataDirection({ verb }: { verb: string }) {
   if (!['read', 'receive', 'write', 'send'].includes(verb)) return null;
   const direction = verb === 'read' || verb === 'receive' ? 'object → subject' : 'subject → object';
   return <span className="pg-badge pg-badge-neutral">Data flow {direction}</span>;
+}
+
+function EvidenceKind({ kind, loading = false }: { kind: 'recovered' | 'memory'; loading?: boolean }) {
+  const label = kind === 'recovered' ? 'Recovered data' : 'Memory evidence';
+  return <span className="pg-badge pg-evidence-kind" data-evidence-kind={kind}>
+    <i aria-hidden="true"/>{loading ? <SkeletonText>{label}</SkeletonText> : label}
+  </span>;
 }
 
 function ActivityRow({ edge, mobile = false, loading = false }: {
@@ -281,6 +298,8 @@ function ActivityRow({ edge, mobile = false, loading = false }: {
       {loading ? <SkeletonText>{edge.verb}</SkeletonText> : edge.verb}
     </span>
     <DataDirection verb={edge.verb}/>
+    {edge.has_data && <EvidenceKind kind="recovered" loading={loading}/>}
+    {edge.memory_badges.length > 0 && <EvidenceKind kind="memory" loading={loading}/>}
     {mobile && edge.runtime_family && <span className="pg-rt-pill">{edge.runtime_family}</span>}
     {edge.memory_badges.slice(0, mobile ? 1 : 2).map(badge => (
       <span key={badge} className={`pg-badge ${badgeTone(badge)}`}>{loading ? <SkeletonText>{badge}</SkeletonText> : badge}</span>
@@ -503,6 +522,7 @@ function DirectedFlowCanvas({
   const wrapRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const arrowId = useId();
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
   const [geoms, setGeoms] = useState<CurveGeom[]>([]);
@@ -555,15 +575,15 @@ function DirectedFlowCanvas({
         const mid = edgePos.get(String(e.activity_id));
         if (!s || !o || !mid) continue;
 
-        const dashed = e.temporal_state === 'residual';
+        const temporalState = temporalGroup(e.temporal_state);
         const dx1 = (mid.left - s.right) * 0.5;
         const dLeft = `M ${s.right} ${s.midY} C ${s.right + dx1} ${s.midY}, ${mid.left - dx1} ${mid.midY}, ${mid.left} ${mid.midY}`;
         const dx2 = (o.left - mid.right) * 0.5;
         const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left} ${o.midY}`;
 
         next.push(
-          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false },
-          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, dashed, isRight: true },
+          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, temporalState, isRight: false },
+          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, temporalState, isRight: true },
         );
       }
       setGeoms(next);
@@ -616,8 +636,9 @@ function DirectedFlowCanvas({
         aria-hidden="true"
       >
         <defs>
-          <marker
-            id="pg-arrow-default"
+          {Object.keys(TEMPORAL_META).map(state => <marker
+            key={state}
+            id={arrowId + '-' + state}
             viewBox="0 0 10 9"
             refX="7.8"
             refY="4.5"
@@ -626,20 +647,8 @@ function DirectedFlowCanvas({
             markerUnits="userSpaceOnUse"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker-default" />
-          </marker>
-          <marker
-            id="pg-arrow-active"
-            viewBox="0 0 10 9"
-            refX="7.8"
-            refY="4.5"
-            markerWidth="9.5"
-            markerHeight="8.5"
-            markerUnits="userSpaceOnUse"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker-active" />
-          </marker>
+            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker" data-temporal-state={state}/>
+          </marker>)}
         </defs>
         {layers.flatMap((curves, layer) => curves.map(c => (
             <path
@@ -648,10 +657,10 @@ function DirectedFlowCanvas({
               className={
                 'pg-curve' +
                 (layer > 0 ? ' is-active' : '') +
-                (activeEdge && layer === 0 ? ' is-dimmed' : '') +
-                (c.dashed ? ' is-dashed' : '')
+                (activeEdge && layer === 0 ? ' is-dimmed' : '')
               }
-              markerEnd={c.isRight ? `url(#${layer > 0 ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
+              data-temporal-state={c.temporalState}
+              markerEnd={c.isRight ? `url(#${arrowId}-${c.temporalState})` : undefined}
             />
         )))}
       </svg>
@@ -777,21 +786,22 @@ function EvidenceDrawer({
       <div className="pg-drawer-body dashboard-scrollbar" aria-busy={detail.loading}>
         {detail.loading && <>
           <Pending label="Loading activity details"/>
-          {preview && <section className="pg-insp-section">
+          <section className="pg-insp-section">
             <div className="pg-insp-badges">
-              <span className="pg-verb-pill-strong">{preview.verb}</span>
-              <DataDirection verb={preview.verb}/>
-              {preview.runtime_family && <span className="pg-rt-pill">{preview.runtime_family}</span>}
+              <span className="pg-verb-pill-strong">{preview ? <SkeletonText>{preview.verb}</SkeletonText> : <SkeletonLine size="short"/>}</span>
+              {preview && <DataDirection verb={preview.verb}/>}
+              {preview?.runtime_family && <span className="pg-rt-pill">{preview.runtime_family}</span>}
             </div>
             <div className="pg-triple-visual">
-              <div className="pg-triple-end"><small>Subject {entityKindLabel(preview.subject_kind)}</small>
-                <strong>{cleanEntityLabel(preview.subject_label)}</strong></div>
+              <div className="pg-triple-end"><small>Subject {preview && entityKindLabel(preview.subject_kind)}</small>
+                <strong>{preview ? <SkeletonText>{cleanEntityLabel(preview.subject_label)}</SkeletonText> : <SkeletonLine size="wide"/>}</strong></div>
               <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true"/>
-              <div className="pg-triple-end"><small>Object {entityKindLabel(preview.object_kind)}</small>
-                <strong>{cleanEntityLabel(preview.object_label)}</strong></div>
+              <div className="pg-triple-end"><small>Object {preview && entityKindLabel(preview.object_kind)}</small>
+                <strong>{preview ? <SkeletonText>{cleanEntityLabel(preview.object_label)}</SkeletonText> : <SkeletonLine size="wide"/>}</strong></div>
             </div>
-            <div className="pg-basis-line"><code>{preview.basis}</code><span>{preview.node_name}</span></div>
-          </section>}
+            <div className="pg-basis-line"><code>{preview ? <SkeletonText>{preview.basis}</SkeletonText> : <SkeletonLine size="medium"/>}</code>
+              <span>{preview ? <SkeletonText>{preview.node_name}</SkeletonText> : <SkeletonLine size="short"/>}</span></div>
+          </section>
           {(preview?.has_data || preview?.data_preview) && <section className="pg-insp-section">
             <header className="pg-insp-head"><span><Database size={13}/> {preview.has_data ? 'Recovered data' : 'Preview'}</span></header>
             <div className="pg-payload-pre pg-payload-skeleton">
@@ -1122,7 +1132,7 @@ function EvidenceDrawer({
                           <summary>Stack frames / {chain.stack_frames.length}</summary>
                           {chain.stack_frames.map((frame, index) => (
                             <div key={index} className="pg-chain-item">
-                              <strong>{frame.function || frame.func}</strong>
+                              <strong>{shown(frame.function || frame.func)}</strong>
                               {frame.pc && <code>{frame.pc}</code>}
                             </div>
                           ))}
@@ -1135,7 +1145,7 @@ function EvidenceDrawer({
                           {chain.code_units.map((u, i) => (
                             <div key={i} className="pg-chain-item">
                               <FileCode2 size={12} />
-                              <strong>{u.name}</strong>
+                              <strong>{shown(u.name)}</strong>
                               {u.dialect && <span className="pg-rt-pill">{u.dialect}</span>}
                               {u.start_addr && <code>{u.start_addr}</code>}
                               {u.function_id && u.target_id && (
@@ -1162,7 +1172,7 @@ function EvidenceDrawer({
                             <div key={i} className="pg-chain-item">
                               {ce.pc && <code>{ce.pc}</code>}
                               <ArrowRight size={11} />
-                              <span>{ce.callee_name || ce.callee_addr || ce.edge_kind}</span>
+                              <span>{shown(ce.callee_name || ce.callee_addr || ce.edge_kind)}</span>
                               {ce.edge_kind && <span className="pg-chip-muted">{ce.edge_kind}</span>}
                             </div>
                           ))}
@@ -1174,7 +1184,7 @@ function EvidenceDrawer({
                           <summary>Object reference locations / {chain.runtime_roots.length}</summary>
                           {chain.runtime_roots.map(root => (
                             <div key={root.root_id} className="pg-chain-item">
-                              <strong>{root.func_name || root.kind}</strong>
+                              <strong>{shown(root.func_name || root.kind)}</strong>
                               <code>{root.root_id}</code>
                               {root.raw_pc && <code>{root.raw_pc}</code>}
                               {root.target_object_id && <><ArrowRight size={11} /><code>{root.target_object_id}</code></>}
@@ -1188,7 +1198,7 @@ function EvidenceDrawer({
                           <div className="pg-chain-label">Runtime objects</div>
                           {chain.runtime_objects.map((o, i) => (
                             <div key={i} className="pg-chain-item">
-                              <strong>{o.type_name || o.object_kind}</strong>
+                              <strong>{shown(o.type_name || o.object_kind)}</strong>
                               <code>{o.object_id}</code>
                               {o.addr && <code>{o.addr}</code>}
                             </div>
@@ -1202,7 +1212,7 @@ function EvidenceDrawer({
                           {chain.runtime_links.map((link, index) => (
                             <div key={index} className="pg-chain-item">
                               <code>{link.source_id}</code>
-                              <span>{link.member_name || link.relationship}</span>
+                              <span>{shown(link.member_name || link.relationship)}</span>
                               <ArrowRight size={11} />
                               <code>{link.dst_id}</code>
                             </div>
@@ -1251,13 +1261,13 @@ function EvidenceDrawer({
                               <small title={ev.source_key}>{shortLabel(ev.source_key, 24)}</small>
                             </td>
                             <td>
-                              {ev.address ? <code>{ev.address}</code> : '—'}
+                              {ev.address ? <code>{ev.address}</code> : 'N/A'}
                               {ev.file_offset != null && (
                                 <small>off 0x{ev.file_offset.toString(16)}</small>
                               )}
                             </td>
                             <td>
-                              <small>{ev.input_id || '—'}</small>
+                              <small>{ev.input_id || 'N/A'}</small>
                               {ev.byte_length != null && ev.byte_length > 0 && (
                                 <small>{formatBytes(ev.byte_length)}</small>
                               )}
@@ -1488,7 +1498,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <button key={label} type="button" className="pg-kpi" aria-pressed={active}
               disabled={!summary} onClick={() => updateRoute(filter)}>
               <span className="pg-kpi-label"><i className={'dot ' + tone} aria-hidden="true"/>{label}</span>
-              <strong>{count?.toLocaleString('en-US') ?? (pendingCount ? <SkeletonLine/> : null)}</strong>
+              <strong>{count?.toLocaleString('en-US') ?? (pendingCount ? <SkeletonLine/> : 'N/A')}</strong>
             </button>
           ))}
         </section>
@@ -1516,7 +1526,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               hideLabel
               align="left"
               disabled={!summary}
-              allLabel={`All pods (${summary?.available_pods.length ?? '—'})`}
+              allLabel={`All pods (${summary?.available_pods.length ?? 'N/A'})`}
               options={(summary?.available_pods ?? []).map(p => ({
                 id: p.pod_uid,
                 name: `${p.pod_name} (${p.node_name})`,
@@ -1530,7 +1540,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               hideLabel
               align="left"
               disabled={!summary}
-              allLabel={`All processes (${summary?.available_processes.length ?? '—'})`}
+              allLabel={`All processes (${summary?.available_processes.length ?? 'N/A'})`}
               options={(summary?.available_processes ?? []).map(p => ({
                 id: p.process_id,
                 name: `${p.comm} (PID ${p.host_pid}${p.pod_name ? ` / ${p.pod_name}` : ''})`,
@@ -1578,7 +1588,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               disabled={!summary}
               onClick={() => updateRoute({ verb: null })}
             >
-              All actions <b>{allVerbsTotal?.toLocaleString('en-US') ?? '—'}</b>
+              All actions <b>{allVerbsTotal?.toLocaleString('en-US') ?? 'N/A'}</b>
             </button>
             {summary && Object.keys(summary.verbs).filter(v => summary.verbs[v] > 0 || params.verb === v).map(v => {
               const active = params.verb === v;
@@ -1629,6 +1639,20 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               <header className="pg-canvas-head">
                 <div className="pg-canvas-status">
                   <strong>Subject → Activity → Object</strong>
+                  <HelpTip lang="ko" text={[
+                    { heading: '활동 표시 순서', items: [
+                      '현재 필터에 맞는 활동에 아래 기준을 순서대로 적용합니다. 앞 기준이 같으면 다음 기준으로 비교합니다.',
+                      '1. 실제 데이터를 복구한 활동',
+                      '2. Go Stack, Page Cache 같은 메모리 근거가 있는 활동',
+                      '3. Subject 또는 Object가 Pod와 연결된 활동',
+                      '4. Before capture → Retained in memory → In progress → Timing unknown',
+                      '5. 기록된 시간이 빠른 활동. 시간이 없는 활동은 같은 조건에서 뒤에 표시합니다.',
+                      '6. 앞 조건이 모두 같으면 활동 ID 순서',
+                    ] },
+                    { heading: '페이지 구분', items: [
+                      `정렬된 활동을 페이지당 최대 ${PAGE_LIMIT}개씩 표시합니다. Pod나 사건별로 묶어 나눈 페이지는 아닙니다.`,
+                    ] },
+                  ]}/>
                   {displayedTotal !== undefined && <span className="panel-meta-pill">
                     {edges ? edges.length : pendingCount ?? 0} / {displayedTotal.toLocaleString('en-US')} activities
                   </span>}
@@ -1657,10 +1681,13 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : !isCompactFlow && (
-                    <div className="pg-legend-inline" aria-hidden="true">
-                      <span><i className="pg-legend-dash" />Before capture</span>
-                      <span><i className="dot amber" />Retained in memory</span>
-                      <span><i className="dot success" />In progress</span>
+                    <div className="pg-legend-inline" role="group" aria-label="Connection states and evidence types">
+                      {Object.entries(TEMPORAL_META).filter(([state]) => state !== 'unknown' || edges?.some(edge => temporalGroup(edge.temporal_state) === 'unknown'))
+                        .map(([state, meta]) => <span key={state} title={meta.description}>
+                          <i className="pg-legend-line" data-temporal-state={state} aria-hidden="true"/>{meta.label}
+                        </span>)}
+                      <EvidenceKind kind="recovered"/>
+                      <EvidenceKind kind="memory"/>
                     </div>
                   )}
                 </div>

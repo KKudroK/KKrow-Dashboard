@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import { SkeletonLine } from '../Skeleton';
 import type { FunctionDetail, FunctionListItem } from '../live/contracts';
 import { readJson } from './api';
 import type { CodeIndex, IndexedFunction } from './code-index';
@@ -142,12 +143,13 @@ function IndexedDetail({ fn, active, occurrences }: {
   const result = useRead(load);
   const source = fn.source ?? valueOf(result);
   return <EvidenceDetail current={fn} active={active} source={source} extracted={fn.evidence} occurrences={occurrences}
+    loading={!source && !result && !!fn.representations?.some(item => !item.startsWith('control_flow:'))}
     codeStatus={source ? '' : failed(result) ? 'Could not load the function source.' : !result ? 'Loading function source…' : 'No function source was saved.'}/>;
 }
 
-function EvidenceDetail({ current, source, active, extracted, codeStatus, occurrences }: {
+function EvidenceDetail({ current, source, active, extracted, codeStatus, occurrences, loading = false }: {
   current?: FunctionListItem; source?: Pseudocode; active?: Evidence; extracted: Evidence[]; codeStatus: string;
-  occurrences?: OccurrencePicker;
+  occurrences?: OccurrencePicker; loading?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   const codeArea = useRef<HTMLDivElement>(null);
@@ -203,7 +205,11 @@ function EvidenceDetail({ current, source, active, extracted, codeStatus, occurr
             </div>;
           })}
           {last < body.length && <div className="ci-gap">{body.length - last} later {body.length - last === 1 ? 'line' : 'lines'} omitted</div>}
-          {!body.length && <p className="ci-muted-pad">{codeStatus || 'No function source to display.'}</p>}
+          {!body.length && (loading ? <div role="status" aria-label="Loading function source">
+            {Array.from({ length: 10 }, (_, index) => <div className="ci-code-row" key={index}>
+              <span className="ci-line-number">{index + 1}</span><SkeletonLine size={index % 3 === 0 ? 'medium' : 'wide'}/>
+            </div>)}
+          </div> : <p className="ci-muted-pad">{codeStatus || 'No function source to display.'}</p>)}
         </div>
         {active && !callEvidence && <div className="ci-document-foot">{active.credential === 'path' ? 'The recovered code contains a token path. A token value requires separate evidence.'
           : active.credential === 'literal' ? 'The recovered code assigns this string to a credential-related variable. Actual use requires runtime evidence.'

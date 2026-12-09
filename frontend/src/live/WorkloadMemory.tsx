@@ -1,75 +1,82 @@
-import { BackLink, Facts, Metrics, Title, go, href } from '../ui';
+import { ArrowLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { SkeletonLine, SkeletonText } from '../Skeleton';
+import { Facts, Metrics, Title, go, href } from '../ui';
 import { QueryState, shown, useApi, usePage } from './api';
 import { FieldProofs, MemoryLocations, MemoryRecords, memoryPageSize, observation, sameCase } from './MemoryEvidence';
+import HelpTip from './HelpTip';
 import type { CaseSummary, MemoryOverview, MemoryPage, Process, ResourceEvidence, RouteParams, StackEvidence, ThreadEvidence, UrlParams } from './contracts';
 
 const tabs = [
-  ['resources', '열린 FD'], ['execution', '스레드'], ['stacks', 'Go 스택']
+  ['resources', 'Open FDs'], ['execution', 'Threads'], ['stacks', 'Go stacks']
 ] as const;
-const resources: Record<string, string> = { eventfd_ctx: '이벤트 카운터', pipe_inode_info: '파이프', eventpoll: '이벤트 대기 목록' };
+const resources: Record<string, string> = { eventfd_ctx: 'Event counter', pipe_inode_info: 'Pipe', eventpoll: 'Event polling' };
 const memberLabels: Record<string, string> = {
-  head: '쓰기 위치', tail: '읽기 위치', readers: '읽기 프로세스 수', writers: '쓰기 프로세스 수',
-  count: '카운터', id: '이벤트 ID', flags: '플래그', ring_size: '버퍼 슬롯 수', max_usage: '최대 사용 슬롯', files: '파일 수'
+  head: 'Write position', tail: 'Read position', readers: 'Reader count', writers: 'Writer count',
+  count: 'Counter', id: 'Event ID', flags: 'Flags', ring_size: 'Buffer slots', max_usage: 'Maximum buffer slots', files: 'File count'
 };
 
 function resourceName(row: ResourceEvidence) {
-  return row.target_type ? resources[row.target_type] || row.target_type : row.path || '파일';
+  return row.target_type ? resources[row.target_type] || row.target_type : row.path || 'File';
 }
 
-function ResourceDetail({ row }: { row: ResourceEvidence }) {
+function ResourceDetail({ row, loading = false }: { row: ResourceEvidence; loading?: boolean }) {
+  const text = (value: ReactNode) => loading ? <SkeletonText>{value}</SkeletonText> : value;
   const state = row.fields.filter(field => field.type === row.target_type && field.value != null);
   return <>
-    <div className="memory-detail-title"><h3>FD {row.fd} <span>{resourceName(row)}</span></h3><small>{observation(row.status)}</small></div>
-    <div className="memory-provenance">{row.comm} · PID {row.host_pid} · {row.node_name}</div>
+    <div className="memory-detail-title"><h3>{text('FD ' + row.fd)} <span>{text(resourceName(row))}</span></h3><small>{text(observation(row.status, true))}</small></div>
+    <div className="memory-provenance">{text(`${row.comm} / PID ${row.host_pid} / ${row.node_name}`)}</div>
     <div className="memory-section">
-      <h3>이 FD에 연결된 Go 객체 <span>{row.go_object_count}개</span></h3>
+      <h3>Linked Go objects <span>{text(row.go_object_count)}</span></h3>
       {row.go_objects.length ? <ul className="memory-objects">{row.go_objects.map(object =>
-        <li key={object.object_id}><b>{object.type_name || '자료형 미확인'}</b>
-          <MemoryLocations locations={[["Go 객체", object.address]]}/>
-        </li>)}</ul> : <p className="memory-note">참조하는 Go 객체가 확인되지 않았습니다.</p>}
-      {row.go_objects.length < row.go_object_count && <small>전체 {row.go_object_count}개 중 {row.go_objects.length}개 표시</small>}
+        <li key={object.object_id}><b>{text(object.type_name || 'Unknown type')}</b>
+          <MemoryLocations english locations={[["Go objects", object.address]]}/>
+        </li>)}</ul> : <p className="memory-note">No linked Go objects identified.</p>}
+      {row.go_objects.length < row.go_object_count && <small>Showing {row.go_objects.length} of {row.go_object_count} objects</small>}
     </div>
     <section className="memory-section">
-      <h3>커널 자원 상태</h3>
+      <h3>Kernel resource state</h3>
       <Facts items={[
-        ...(row.path ? [['파일 경로', row.path] as const] : []),
-        ...(row.f_op_symbol ? [['파일 연산', row.f_op_symbol] as const] : []),
-        ...(row.target_type ? [['자료형', row.target_type] as const] : []),
-        ...state.filter(field => field.member in memberLabels).map(field => [memberLabels[field.member], shown(field.value), field.member] as const)
+        ...(row.path ? [['File path', text(row.path)] as const] : []),
+        ...(row.f_op_symbol ? [['File operations', text(row.f_op_symbol)] as const] : []),
+        ...(row.target_type ? [['Type', text(row.target_type)] as const] : []),
+        ...state.filter(field => field.member in memberLabels).map(field => [memberLabels[field.member], text(shown(field.value)), field.member] as const)
       ]}/>
-      <MemoryLocations locations={[["파일", row.file_address], ["커널 자원", row.target_address]]}/>
+      <MemoryLocations english locations={[["File", row.file_address], ["Kernel resource", row.target_address]]}/>
     </section>
-    <FieldProofs fields={row.fields}/>
+    <FieldProofs english fields={row.fields} loading={loading}/>
   </>;
 }
 
-function ThreadDetail({ row, stackLink }: { row: ThreadEvidence; stackLink: (id: string) => string }) {
+function ThreadDetail({ row, stackLink, loading = false }: { row: ThreadEvidence; stackLink: (id: string) => string; loading?: boolean }) {
+  const text = (value: ReactNode) => loading ? <SkeletonText>{value}</SkeletonText> : value;
   return <>
-    <div className="memory-detail-title"><h3>TID {row.tid}</h3><small>수집 시점 스레드</small></div>
+    <div className="memory-detail-title"><h3>{text('TID ' + row.tid)}</h3><small>Captured thread</small></div>
     <Facts items={[
-      ['실행 중 함수', row.functions.length ? row.functions.join(', ') : '확인된 함수 없음'],
-      ['연결된 Go 스택', row.goroutines.length
-        ? <div className="memory-stack-links">{row.goroutines.map(id => <a className="text-link" key={id} href={stackLink(id)}>고루틴 {id}</a>)}</div>
-        : '확인된 스택 없음']
+      ['Executing functions', text(row.functions.length ? row.functions.join(', ') : 'No functions identified')],
+      ['Linked Go stacks', row.goroutines.length
+        ? <div className="memory-stack-links">{row.goroutines.map(id => <a className="btn" key={id} href={stackLink(id)}>{text('Goroutine ' + id)}</a>)}</div>
+        : 'No linked stacks']
     ]}/>
-    <MemoryLocations locations={[["명령어 (RIP)", row.instruction_address], ["스택 (RSP)", row.stack_address]]}/>
-    <FieldProofs fields={row.fields}/>
+    <MemoryLocations english locations={[["Instruction pointer (RIP)", row.instruction_address], ["Stack pointer (RSP)", row.stack_address]]}/>
+    <FieldProofs english fields={row.fields} loading={loading}/>
   </>;
 }
 
-function StackDetail({ row }: { row: StackEvidence }) {
+function StackDetail({ row, loading = false }: { row: StackEvidence; loading?: boolean }) {
+  const text = (value: ReactNode) => loading ? <SkeletonText>{value}</SkeletonText> : value;
   return <>
-    <div className="memory-detail-title"><h3>고루틴 {row.goroutine_id}</h3><small>{shown(row.status)}</small></div>
+    <div className="memory-detail-title"><h3>{text('Goroutine ' + row.goroutine_id)}</h3><small>{text(shown(row.status))}</small></div>
     <Facts items={[
-      ['대기 이유', shown(row.wait_reason)], ['최상위 함수', shown(row.top_function)], ['저장된 프레임 수', shown(row.frame_count)]
+      ['Wait reason', text(shown(row.wait_reason))], ['Top function', text(shown(row.top_function))], ['Recorded frame count', text(shown(row.frame_count))]
     ]}/>
-    <MemoryLocations locations={[["최상위 명령어 (PC)", row.top_pc], ["스택 시작", row.stack_low], ["스택 끝", row.stack_high]]}/>
-    <section className="memory-section"><h3>저장된 호출 프레임</h3>
+    <MemoryLocations english locations={[["Top instruction (PC)", row.top_pc], ["Stack start", row.stack_low], ["Stack end", row.stack_high]]}/>
+    <section className="memory-section"><h3>Recorded stack frames</h3>
       {row.frames.length ? <><ol className="memory-frames">{row.frames.map((frame, i) =>
-        <li key={i}><b>{frame.name || '함수 이름 미확인'}</b>{frame.status && <small>{observation(frame.status)}</small>}</li>)}</ol>
-        <MemoryLocations locations={row.frames.map((frame, index) => [frame.name ? `${index + 1}. ${frame.name}` : `프레임 ${index + 1}`, frame.address])}/>
-        {row.frames_status === 'partial' && <small>앞의 {row.frames.length}개 프레임을 표시합니다.</small>}</>
-        : <p className="memory-note">{row.frame_count ? '프레임 요약만 저장됨' : '조회된 호출 프레임이 없습니다.'}</p>}
+        <li key={i}><b>{text(frame.name || 'Unknown function')}</b>{frame.status && <small>{text(observation(frame.status, true))}</small>}</li>)}</ol>
+        <MemoryLocations english locations={row.frames.map((frame, index) => [frame.name ? `${index + 1}. ${frame.name}` : `Frame ${index + 1}`, frame.address])}/>
+        {row.frames_status === 'partial' && <small>Showing the first {row.frames.length} frames.</small>}</>
+        : <p className="memory-note">{row.frame_count ? 'Only the frame summary was recorded' : 'No stack frames recorded.'}</p>}
     </section>
   </>;
 }
@@ -85,48 +92,65 @@ export default function WorkloadMemory({ process, params, activeCase }: {
   const files = useApi<MemoryPage<ResourceEvidence>>(mode === 'resources' ? '/memory/resources' : null, { ...request, fd: params.fd });
   const threads = useApi<MemoryPage<ThreadEvidence>>(mode === 'execution' ? '/memory/threads' : null, request);
   const stacks = useApi<MemoryPage<StackEvidence>>(mode === 'stacks' ? '/memory/stacks' : null, { ...request, goroutine_id: params.goroutine_id });
+  const filePreview = useApi<MemoryPage<ResourceEvidence>>(files.loading ? '/memory/resources' : null, { ...request, fd: params.fd, limit: 1 });
+  const threadPreview = useApi<MemoryPage<ThreadEvidence>>(threads.loading ? '/memory/threads' : null, { ...request, limit: 1 });
+  const stackPreview = useApi<MemoryPage<StackEvidence>>(stacks.loading ? '/memory/stacks' : null, { ...request, goroutine_id: params.goroutine_id, limit: 1 });
   const base = { ...params, process_id: process.id };
-  const context = [process.namespace, process.pod_name || process.pod_uid, process.comm + ' · PID ' + process.host_pid, process.node_name].filter(Boolean).join(' / ');
+  const context = [process.namespace, process.pod_name || process.pod_uid, process.comm + ' / PID ' + process.host_pid, process.node_name].filter(Boolean).join(' / ');
   const tabLink = (tab: string, more: RouteParams = {}) => href('workload', {
     ...base, evidence: tab, memory_page: null, memory_row: null, fd: null, goroutine_id: null, ...more
   });
   const switchPage = (next: number) => go('workload', { ...base, memory_page: next, memory_row: null });
   const rowLink = (key: string) => href('workload', { ...base, memory_row: key });
-  const shared = { activeCase, page, changePage: switchPage, sub: process.comm + ' · PID ' + process.host_pid, selectedId: params.memory_row };
+  const shared = { english: true, showSource: false, activeCase, page, changePage: switchPage, sub: process.comm + ' / PID ' + process.host_pid, selectedId: params.memory_row };
   const scopeKey = JSON.stringify([process.id, mode, params.fd, params.goroutine_id]);
   const knownCounts = overview.data?.status !== 'unavailable' && overview.data && sameCase(overview.data, activeCase) ? overview.data.counts : undefined;
+  const hasPreview = [files.data, threads.data, stacks.data, filePreview.data, threadPreview.data, stackPreview.data]
+    .some(data => data && sameCase(data, activeCase) && data.status !== 'unavailable' && data.total > 0);
   const fdKey = (row: ResourceEvidence) => String(row.fd_row_id ?? [row.input_id, row.fd, row.file_address, row.target_address].join('/'));
   const threadKey = (row: ThreadEvidence) => [row.input_id, row.note_id, row.tid].join('/');
   const back = href('workload', { ...base, evidence: null, memory_row: null, memory_page: null, fd: null, goroutine_id: null });
-  return <div className="workload-screen live-screen memory-workload">
-    <Title sub={context} end={<BackLink to={back}>워크로드 탐색</BackLink>}>프로세스 메모리 근거</Title>
-    <QueryState query={overview}>{data => sameCase(data, activeCase) && data.status !== 'unavailable' && <Metrics items={[
-      ['열린 FD', data.counts.resources.toLocaleString('ko-KR'), 'blue'], ['수집 스레드', data.counts.threads.toLocaleString('ko-KR'), 'purple'],
-      ['패킷 필터', <a href={href('network', { ...scope, view: 'packet-filters' })} aria-label={'패킷 필터 ' + data.counts.filters + '건 보기'}>{data.counts.filters.toLocaleString('ko-KR')}</a>, 'amber']
+  const tabBar = <nav className="tabs network-tabs" role="tablist" aria-label="Process memory evidence types">{tabs.map(([key, label]) =>
+    <a key={key} role="tab" href={tabLink(key)} className={key === mode ? 'active' : undefined} aria-selected={key === mode} aria-current={key === mode ? 'page' : undefined}>{label}</a>)}</nav>;
+  return <div className="network-screen live-screen memory-workload" lang="en">
+    <Title sub={context} start={<a className="btn network-statistics-back" href={back} aria-label="Back to Workload Explorer" title="Back to Workload Explorer">
+      <ArrowLeft size={18} aria-hidden="true"/>
+    </a>} end={tabBar}>Process Memory Evidence <HelpTip lang="ko" text={
+      '선택한 프로세스가 열어 둔 자원과 실행 흔적을 확인하는 화면입니다. 왼쪽 항목을 누르면 오른쪽에 상세 근거가 나옵니다.\n\n' +
+      'Open FDs: 열린 파일과 연결된 커널 자원\n' +
+      'Threads: 덤프에 남은 스레드 실행 위치\n' +
+      'Go stacks: Go 함수 호출 흐름과 대기 상태\n\n' +
+      'Memory locations와 Fields and raw bytes를 펼치면 주소와 원본 바이트를 확인할 수 있습니다.'
+    }/></Title>
+    <div className="network-body">
+    <QueryState language="en" query={overview} fallback={hasPreview && <Metrics items={[
+      ['Open FDs', <SkeletonLine/>], ['Captured threads', <SkeletonLine/>], ['Packet filters', <SkeletonLine/>]
+    ]}/>}>{data => sameCase(data, activeCase) && data.status !== 'unavailable' && <Metrics items={[
+      ['Open FDs', data.counts.resources.toLocaleString('en-US')], ['Captured threads', data.counts.threads.toLocaleString('en-US')],
+      ['Packet filters', <a href={href('network', { ...scope, view: 'packet-filters' })} aria-label={'Packet filters ' + data.counts.filters + ' records'}>{data.counts.filters.toLocaleString('en-US')}</a>]
     ]}/>}</QueryState>
-    <nav className="tabs memory-tabs" role="tablist" aria-label="프로세스 메모리 근거 유형">{tabs.map(([key, label]) =>
-      <a key={key} role="tab" href={tabLink(key)} className={key === mode ? 'active' : undefined} aria-selected={key === mode} aria-current={key === mode ? 'page' : undefined}>{label}</a>)}</nav>
-    {mode === 'resources' ? <MemoryRecords<ResourceEvidence> {...shared} title="열린 FD와 커널 자원" detailTitle="FD · 커널 자원 상세" query={files}
+    {mode === 'resources' ? <MemoryRecords<ResourceEvidence> {...shared} title="Open FDs and kernel resources" detailTitle="FD and kernel resource details" query={files} preview={filePreview.data}
       scopeKey={scopeKey} previewTotal={params.fd ? undefined : knownCounts?.resources} detailLabels={[]}
-      controls={params.fd && <a className="btn" href={tabLink('resources')}>FD 전체</a>} preferred={row => Boolean(row.target_type && row.go_object_count)}
-      empty="연결된 FD 근거가 없습니다." identify={fdKey} select={row => rowLink(fdKey(row))}
+      controls={params.fd && <a className="btn" href={tabLink('resources')}>All FDs</a>} preferred={row => Boolean(row.target_type && row.go_object_count)}
+      empty="No linked FD evidence recorded." identify={fdKey} select={row => rowLink(fdKey(row))}
       columns={[
-        { label: 'FD', cell: row => 'FD ' + row.fd }, { label: '커널 자원', cell: resourceName },
-        { label: 'Go 객체', cell: row => row.go_object_count + '개' }, { label: '관측 상태', cell: row => observation(row.status) }
-      ]} render={row => <ResourceDetail row={row}/>}/>
-      : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="수집 스레드" detailTitle="스레드 실행 위치" query={threads}
-        scopeKey={scopeKey} previewTotal={knownCounts?.threads} detailLabels={['실행 중 함수', '연결된 Go 스택']}
-        empty="저장된 스레드 레지스터가 없습니다." identify={threadKey} select={row => rowLink(threadKey(row))}
+        { label: 'FD', cell: row => 'FD ' + row.fd }, { label: 'Kernel resource', cell: resourceName },
+        { label: 'Go objects', cell: row => row.go_object_count }, { label: 'Observation state', cell: row => observation(row.status, true) }
+      ]} render={(row, loading) => <ResourceDetail row={row} loading={loading}/>}/>
+      : mode === 'execution' ? <MemoryRecords<ThreadEvidence> {...shared} title="Captured threads" detailTitle="Thread execution locations" query={threads} preview={threadPreview.data}
+        scopeKey={scopeKey} previewTotal={knownCounts?.threads} detailLabels={['Executing functions', 'Linked Go stacks']}
+        empty="No thread registers recorded." identify={threadKey} select={row => rowLink(threadKey(row))}
         columns={[
-          { label: '스레드', cell: row => 'TID ' + row.tid }, { label: '실행 중 함수', cell: row => row.functions.join(', ') || '—' }
-        ]} render={row => <ThreadDetail row={row} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
-        : <MemoryRecords<StackEvidence> {...shared} title="Go 고루틴" detailTitle="고루틴 호출 스택" query={stacks}
-          scopeKey={scopeKey} previewTotal={params.goroutine_id ? undefined : knownCounts?.stacks} detailLabels={['대기 이유', '최상위 함수', '저장된 프레임 수']}
-          controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>고루틴 전체</a>}
-          empty="복원된 Go 고루틴 스택이 없습니다." identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
+          { label: 'Threads', cell: row => 'TID ' + row.tid }, { label: 'Executing functions', cell: row => row.functions.join(', ') || 'N/A' }
+        ]} render={(row, loading) => <ThreadDetail row={row} loading={loading} stackLink={id => tabLink('stacks', { goroutine_id: id })}/>}/>
+        : <MemoryRecords<StackEvidence> {...shared} title="Go goroutines" detailTitle="Goroutine call stack" query={stacks} preview={stackPreview.data}
+          scopeKey={scopeKey} previewTotal={params.goroutine_id ? undefined : knownCounts?.stacks} detailLabels={['Wait reason', 'Top function', 'Recorded frame count']}
+          controls={params.goroutine_id && <a className="btn" href={tabLink('stacks')}>All goroutines</a>}
+          empty="No recovered Go stacks." identify={row => row.goroutine_id} select={row => rowLink(row.goroutine_id)}
           columns={[
-            { label: '고루틴', cell: row => '고루틴 ' + row.goroutine_id }, { label: '최상위 함수', cell: row => shown(row.top_function) },
-            { label: '프레임', cell: row => shown(row.frame_count) }
-          ]} render={row => <StackDetail row={row}/>}/>}
+            { label: 'Goroutine', cell: row => 'Goroutine ' + row.goroutine_id }, { label: 'Top function', cell: row => shown(row.top_function) },
+            { label: 'Frame', cell: row => shown(row.frame_count) }
+          ]} render={(row, loading) => <StackDetail row={row} loading={loading}/>}/>}
+    </div>
   </div>;
 }
