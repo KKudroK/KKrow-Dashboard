@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { contextFor, otherEvidence } from './data';
-import { arpSamples, callSamples, captureTotals, diffSamples, sessionSamples, socketSamples, timeWaitSamples, type DemoNetworkSocket } from './networkData';
+import { arpSamples, callSamples, captureTotals, sessionSamples, socketSamples, timeWaitSamples, type DemoNetworkSocket } from './networkData';
 import { Empty, Facts, Metrics, Pager, PanelHead, Title, href, type Fact, type Metric } from './ui';
 import type { RouteParams, UrlParams } from './routeTypes';
 import NetworkEvidenceOverview, { MiniBars, evidenceSections, type Bar, type EvidenceSection } from './NetworkEvidenceOverview';
@@ -157,19 +157,7 @@ function labViews(setTab: TabLink) {
       detail: selected && { title: selected.title || selected.name, sub: 'control-socket-lab / HTTP/2 stream ' + selected.stream,
         fields: [['Unix path', selected.path], ['gRPC status', selected.grpc], ['Exit code', selected.exit],
           ['Recovery state', selected.state], ['Evidence fragments', selected.fragments], ['Target pod', selected.pod]], action: evidence }
-    }),
-    diff: (selected: (typeof diffSamples)[number] | undefined): RecordModel<(typeof diffSamples)[number]> => {
-      const compare = selected || diffSamples[0];
-      return {
-        title: 'Pod Diff', source: 'api-usage-lab / namespace: rrudrok-api', detailTitle: 'Difference Detail',
-        columns: ['Comparison pod', 'retained', 'Peer', 'Total'], cells: row => [row.name, row.baseline, row.compared, row.baseline + row.compared],
-        metrics: [['Baseline pod', 'retained'], ['Comparison pod', compare.name], ['Baseline', compare.baseline], ['Peer', compare.compared]],
-        bars: [['retained', compare.baseline], [compare.name, compare.compared]],
-        detail: selected && { title: 'retained / ' + compare.name, sub: 'rrudrok-api / network_diffs',
-          fields: [['retained', compare.baseline], ['outbound_http_client', 3], ['tls_egress_chain', 8], [compare.name, compare.compared],
-            ...(compare.tlsChainCount ? [['tls_egress_chain', compare.tlsChainCount, 'compared-tls-chain'] as const] : [])], action: evidence }
-      };
-    }
+    })
   };
 }
 
@@ -283,6 +271,5 @@ export default function NetworkEvidence({ params, sockets, legacy, link }: {
     case 'arp': return renderRows(arpSamples, views.arp);
     case 'sessions': return renderRows(sessionSamples, views.sessions);
     case 'unix': return renderRows(callSamples, views.unix);
-    case 'diff': return renderRows(diffSamples, views.diff);
   }
 }

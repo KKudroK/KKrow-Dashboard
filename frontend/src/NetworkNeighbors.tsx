@@ -19,13 +19,22 @@ export function NeighborSummary({ rows, loading = false, hasPreview = false }: {
     const state = shown(row.state);
     counts.set(state, (counts.get(state) || 0) + 1);
   }
-  const states = Array.from(counts);
+  const states = Array.from(counts).sort(([, a], [, b]) => b - a);
+  let offset = 0;
   return <section className="panel neighbor-summary" aria-label="Neighbor state distribution" aria-busy={loading}>
     <div className="neighbor-total"><span>ARP / NDP neighbors{metricHelp('ARP / NDP neighbors')}</span>
       <strong>{loading ? <SkeletonLine/> : rows.length}</strong></div>
     <div className="neighbor-distribution">
-      <div className="neighbor-track" aria-hidden="true">{loading ? hasPreview && <SkeletonLine/> : states.map(([state, count]) => count > 0 &&
-        <i key={state} data-state={state} style={{flexGrow:count}}/>)}</div>
+      <div className="neighbor-track" aria-hidden="true">
+        {loading ? hasPreview && <SkeletonLine/> : rows.length > 0 &&
+          <svg viewBox={`0 0 ${rows.length} 1`} preserveAspectRatio="none" shapeRendering="crispEdges">
+            {states.filter(([, count]) => count > 0).map(([state, count]) => {
+              const start = offset;
+              offset += count;
+              return <rect key={state} data-state={state} x={start} width={count} height="1"/>;
+            })}
+          </svg>}
+      </div>
       <ul>{states.map(([state, count]) => <li key={state}><NeighborState value={state}/>
         <b>{loading ? <SkeletonLine/> : count}</b>{metricHelp(state)}</li>)}</ul>
     </div>

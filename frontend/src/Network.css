@@ -245,6 +245,9 @@
 .network-session-address-summary strong { color: var(--fg); }
 .network-session-address-summary .network-mini-bars > div > div:first-child { flex-wrap: wrap; }
 .network-session-address-summary .network-mini-bars b { white-space: nowrap; }
+.network-evidence-grid :is(.network-mini-bars b, .network-session-address-summary strong, .network-record-count) {
+  font-variant-numeric: tabular-nums;
+}
 .network-table-label { margin-bottom: 4px; font-size: 14px; }
 .network-record-table { min-width: 425px; }
 :is(.network-record-table, .network-linked-table) {
@@ -336,43 +339,6 @@
 .network-queue-summary .metric strong .network-queue-missing,
 .network-queue-summary .metric strong .network-queue-missing > [aria-hidden] { color: inherit; font: inherit; }
 
-.network-screen .metric strong.network-pod-diff-name { font-size: clamp(16px, 2vw, 22px); }
-.network-body:has(> .network-pod-diff-grid) > .metrics .metric span { font-size: 11px; line-height: 1.35; }
-.network-body:has(> .network-pod-diff-grid) > .metrics .metric strong { font-size: clamp(16px, 2vw, 22px); }
-.network-pod-diff-grid { min-height: 566px; }
-.network-pod-diff-list { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-list .network-records { flex: 1; min-width: 0; }
-.network-pod-diff-groups { max-width: 360px; margin-bottom: 20px; }
-.network-pod-diff-groups .live-filter-trigger { max-width: 100%; }
-.network-pod-diff-groups .live-filter-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.network-pod-diff-bars { margin-bottom: 28px; }
-.network-pod-diff-bars span { overflow-wrap: anywhere; }
-.network-pod-diff-bars b { white-space: nowrap; }
-.network-pod-diff-table { min-width: 0; }
-.network-pod-diff-table th { white-space: normal; word-break: keep-all; }
-.network-pod-diff-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
-.network-pod-diff-table :is(th, td):nth-child(n + 2) { text-align: right; }
-.network-pod-diff-note { color: var(--muted); font-size: 12px; margin-top: 18px; }
-.network-pod-diff-result { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-result .network-detail h3 { line-height: 1.35; overflow-wrap: anywhere; }
-.network-pod-diff-observations { display: grid; gap: 22px; margin-top: 14px; }
-.network-pod-diff-observations h4 { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 550; }
-.network-pod-diff-observations .network-pod-diff-note { margin: 0; }
-.network-pod-diff-changes { display: grid; gap: 12px; padding: 0; margin: 0; list-style: none; }
-.network-pod-diff-changes li { min-width: 0; }
-.network-pod-diff-internal { padding-block: 6px; border-bottom: 1px solid var(--subtle); }
-.network-pod-diff-internal:last-child { border-bottom: 0; }
-.network-pod-diff-internal-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.network-pod-diff-internal-row strong { overflow-wrap: anywhere; }
-.network-pod-diff-internal-label { display: inline-block; margin-right: 4px; padding: 2px 6px; border-radius: 4px; background: var(--selection-bg); color: var(--blue); font-size: 11px; }
-.network-pod-diff-internal p { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; margin: 5px 0 0; overflow-wrap: anywhere; }
-.network-pod-diff-internal small { color: var(--muted); }
-.network-pod-diff-changes .facts { margin: 0; }
-.network-pod-diff-changes .facts div { grid-template-columns: minmax(0, 36%) minmax(0, 1fr); min-height: 40px; }
-.network-pod-diff-changes .facts dt { overflow-wrap: anywhere; }
-.network-pod-diff-changes .network-pod-diff-record-link { margin-top: 8px; }
-.network-pod-diff-evidence-footer { flex: none; padding: 0 18px 18px; }
-.network-pod-diff-record-link { width: 100%; }
 
 .network-screen .live-network-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 476px; }
 .live-network-overview :is(.live-network-pods, .live-network-peers) {
@@ -566,7 +532,6 @@ main:has(> .network-screen.live-screen) { width: 100%; margin-block: 0; }
   .network-stable-record-frame .network-detail { overscroll-behavior: contain; }
   .network-screen .network-record-back { display: inline-flex; }
   .network-unknown-options { padding-inline: 14px; }
-  .network-pod-diff-grid { min-height: 0; }
   .network-socket-group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .network-overview-grid, .network-evidence-grid { grid-template-columns: 1fr; min-height: 0; }
   .network-overview-grid .panel { min-height: 235px; }

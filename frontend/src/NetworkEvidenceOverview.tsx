@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Activity, ChevronRight, CircleDot, Database, GitFork, Link2, Network as NetworkIcon } from 'lucide-react';
+import { Activity, ChevronRight, CircleDot, Database, Link2, Network as NetworkIcon } from 'lucide-react';
 import { Facts, PanelHead } from './ui';
 import { SkeletonLine } from './Skeleton';
 
@@ -8,8 +8,7 @@ export const evidenceSections = [
   ['queues', 'TCP Queues', 'TCP Queues', Activity],
   ['arp', 'ARP', 'ARP Neighbors', CircleDot],
   ['sessions', 'HTTP / TLS', 'HTTP & TLS Sessions', NetworkIcon],
-  ['unix', 'Unix / CRI', 'Unix & CRI', Link2],
-  ['diff', 'Pod Diff', 'Pod Diff', GitFork]
+  ['unix', 'Unix / CRI', 'Unix & CRI', Link2]
 ] as const;
 
 export type EvidenceSection = (typeof evidenceSections)[number][0];

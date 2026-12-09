@@ -97,11 +97,11 @@ export function networkFilters(params: UrlParams) {
 
 export function evidenceLink(tab: string, scope: RouteParams = {}, extra: RouteParams = {}) {
   const kind = evidenceSectionsV13[tab as keyof typeof evidenceSectionsV13];
-  return href('network', { ...scope, view: tab === 'diff' ? 'pod-diff' : 'evidence',
-    tab: tab === 'overview' || tab === 'queues' ? tab : tab === 'diff' ? 'pod-diff' : 'evidence', kind, ...extra });
+  return href('network', { ...scope, view: 'evidence',
+    tab: tab === 'overview' || tab === 'queues' ? tab : 'evidence', kind, ...extra });
 }
 export function evidenceTab(p: UrlParams) {
-  if (p.view === 'pod-diff' || p.tab === 'pod-diff') return 'diff';
+  if (p.view === 'pod-diff' || p.tab === 'pod-diff') return 'overview';
   if (p.tab === 'overview' || p.tab === 'queues') return p.tab;
   if (p.kind === 'session') return 'sessions';
   if (p.kind === 'control_socket') return 'unix';
@@ -146,8 +146,7 @@ export function networkReadPlan(params: UrlParams) {
     nodeSockets: classify || references || capturedUnix,
     conntrack: classify || (nodeOnly && conntrackTable && !params.ip && !params.port),
     connectionIndex: peer,
-    resolvePod: tab === 'diff' && !!pid && !params.workload_pod && !pod,
-    pods: classify || (!!pod && !pid) || (tab === 'diff' && !!(pod || pid || params.workload_pod)),
+    pods: classify || (!!pod && !pid),
     nodeOnly,
   };
 }

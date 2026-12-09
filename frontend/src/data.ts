@@ -139,7 +139,7 @@ export const sockets: DemoSocket[] = groups.flatMap(([ip, port, scope, pids]) =>
 
 export type DemoEvidence = {
   id: string;
-  tab: 'arp' | 'sessions' | 'unix' | 'diff' | 'files';
+  tab: 'arp' | 'sessions' | 'unix' | 'files';
   name: string;
   type: string;
   pod: string;
@@ -154,7 +154,6 @@ export const otherEvidence: DemoEvidence[] = [
   { id: 'HTTP-002', tab: 'sessions', name: 'one.one.one.one', type: 'HTTP Host', pod: pods[1].name, pid: 21102, detail: 'Host field recovered from a paymentd request object', source: 'http.Request.Host' },
   { id: 'URL-003', tab: 'sessions', name: 'one.one.one.one/status', type: 'HTTP URL', pod: pods[1].name, pid: 21102, detail: 'Path retained in the HTTP request buffer', source: 'http.Request.URL' },
   { id: 'UNIX-001', tab: 'unix', name: '/run/checkout/worker.sock', type: 'Unix socket', pod: pods[0].name, pid: 18420, detail: 'AF_UNIX / SOCK_STREAM', source: 'unix_sock' },
-  { id: 'DIFF-001', tab: 'diff', name: 'checkout-api ↔ payment-worker', type: 'Pod comparison', pod: pods[0].name, detail: 'The same domain appears in both pods, in TLS SNI and HTTP Host evidence', source: 'TLS-001 / HTTP-002' },
   { id: 'FILE-001', tab: 'files', name: '/usr/local/bin/checkoutd', type: 'ELF executable', pod: pods[0].name, pid: 18420, detail: 'Executable mapping in the checkout-api container', source: 'ELF mapping / captured bytes' },
   { id: 'FILE-002', tab: 'files', name: '/usr/lib/libpricing.so', type: 'Shared library', pod: pods[1].name, pid: 21102, detail: 'Shared library mapping in the payment-worker container', source: 'ELF mapping / captured bytes' }
 ];

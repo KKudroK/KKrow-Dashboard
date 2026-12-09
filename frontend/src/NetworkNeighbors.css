@@ -11,8 +11,9 @@
 .neighbor-total span { color: var(--muted); font-size: 12px; }
 .neighbor-total strong { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .neighbor-distribution { min-width: 0; }
-.neighbor-track { display: flex; gap: 3px; height: 7px; overflow: hidden; border-radius: 4px; background: var(--surface-deep); }
-.neighbor-track i { min-width: 1px; flex-basis: 0; background: var(--state-color, var(--muted)); }
+.neighbor-track { height: 7px; background: var(--surface-deep); }
+.neighbor-track > svg { display: block; width: 100%; height: 100%; }
+.neighbor-track rect { fill: var(--state-color, var(--muted)); }
 .neighbor-distribution ul { display: flex; flex-wrap: wrap; gap: 7px 22px; padding: 0; margin: 10px 0 0; list-style: none; }
 .neighbor-distribution li { display: inline-flex; align-items: center; gap: 7px; }
 .neighbor-distribution b { font-size: 12px; font-variant-numeric: tabular-nums; }

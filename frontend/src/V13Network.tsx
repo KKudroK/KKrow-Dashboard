@@ -96,7 +96,7 @@ function PeerSockets({ params, sockets, addresses, internal, connectionIndex, sc
 }) {
   const rows = sockets.filter(row => matchesPeer(row, params.peerIp, params.peerPort) &&
     (!params.scope || (!separateSocketGroup(row) && socketScope(row, addresses, internal) === params.scope)));
-  const scope = { ...networkFilters(params), workload_pod: params.workload_pod };
+  const scope = networkFilters(params);
   const peer = { ...scope, peerIp: params.peerIp, peerPort: params.peerPort, scope: params.scope };
   const classifications = new Set(rows.map(row => socketScope(row, addresses, internal)));
   if (!classifications.size) classifications.add(socketScope({dst_ip: params.peerIp}, addresses));
@@ -143,13 +143,12 @@ export default function V13Network(props: NetworkProps) {
 }
 
 function NetworkDetails({ params, caseId, nodes, hasRecordedSockets, plan }: NetworkProps & { plan: ReturnType<typeof networkReadPlan> }) {
-  const filters = networkFilters(params);
-  const scope = { ...filters, workload_pod: params.workload_pod };
+  const scope = networkFilters(params);
   const { peer: peerView, nodeOnly: nodeEvidenceInScope } = plan;
   const queueOnly = plan.evidence && evidenceTab(params) === 'queues';
   const { result, firstPage } = useCollectionRead<Socket>(plan.scopedSockets
-    ? apiUrl('sockets', { ...filters, protocol: queueOnly ? 'tcp' : undefined }) : undefined);
-  const processResult = useNetworkRead<{ total: number; items: { comm: string | null; pod_uid: string | null }[] }>(
+    ? apiUrl('sockets', { ...scope, protocol: queueOnly ? 'tcp' : undefined }) : undefined);
+  const processResult = useNetworkRead<{ total: number; items: { comm: string | null }[] }>(
     scope.pid ? apiUrl('processes', {node: scope.node, pid: scope.pid, limit: 1}) : undefined
   );
   const processPage = processResult?.data;
@@ -162,7 +161,7 @@ function NetworkDetails({ params, caseId, nodes, hasRecordedSockets, plan }: Net
   const processName = processPage && processPage.total > 1 ? processPage.total + ' processes' : processPage?.items[0]?.comm;
   const scopeLabel = scope.pid ? [nodeLabel, processName, 'PID ' + scope.pid].filter(Boolean).join(' / ') :
     scope.pod ? [nodeLabel, findPodName(scope.pod) || scope.pod, 'All processes'].join(' / ') : undefined;
-  const refs = useCollection<Row>(plan.references ? apiUrl('socket-references', filters) : undefined);
+  const refs = useCollection<Row>(plan.references ? apiUrl('socket-references', scope) : undefined);
   const readNodeSockets = plan.nodeSockets && (queueOnly || !nodeEvidenceInScope || !plan.scopedSockets);
   const nodeSockets = useCollection<Row>(readNodeSockets ? apiUrl('sockets', {node:scope.node}) : undefined);
   const capturedSockets = readNodeSockets ? nodeSockets : result;
@@ -183,20 +182,17 @@ function NetworkDetails({ params, caseId, nodes, hasRecordedSockets, plan }: Net
   }), [plan.classify, services, capturedSockets, connections, pods, config]);
   const total = result?.items?.length;
   const emptySocketsLabel = emptySocketsMessage(scope, total, processPage?.total);
-  const resolveDiffPod = plan.resolvePod;
-  const failure = result?.error || pods?.error || configResult?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error || (resolveDiffPod && processResult?.error);
+  const failure = result?.error || pods?.error || configResult?.error || dnat?.error || refs?.error || nodeSockets?.error || connections?.error;
   if (failure) return <div className="network-screen"><Title sub={scopeLabel}>Network</Title><p className="v13-error" role="alert">{failure}</p></div>;
   const socketsLoading = plan.scopedSockets && !result;
   const conntrackLoading = plan.conntrack && !connections;
   const referencesLoading = plan.references && !refs;
   const pending = socketsLoading || (plan.nodeSockets && !capturedSockets) || (plan.pods && !pods) ||
-      (plan.classify && (!config || !dnat)) || conntrackLoading || referencesLoading || (resolveDiffPod && !processPage);
+      (plan.classify && (!config || !dnat)) || conntrackLoading || referencesLoading;
   const sockets = result?.items || firstPage || [];
   if (peerView) return <PeerSockets params={params} sockets={sockets} addresses={addresses} internal={internal}
     connectionIndex={connectionIndex} scopeLabel={scopeLabel} pending={pending}/>;
-  const workloadPod = scope.workload_pod || (resolveDiffPod && processPage?.total === 1 ? processPage.items[0]?.pod_uid : undefined);
-  const diffPod = workloadPod || scope.pod;
-  return <V13NetworkEvidence params={workloadPod ? {...params, workload_pod: workloadPod} : params} diffPodName={findPodName(diffPod)}
+  return <V13NetworkEvidence params={params}
     sockets={sockets} unmatched={unmatched} addresses={addresses} internal={internal}
     capturedSockets={capturedSockets?.items || []} connectionRows={connections?.items || []}
     caseId={caseId} nodes={nodes} scopeLabel={scopeLabel} emptySocketsLabel={emptySocketsLabel} pending={pending}
@@ -214,9 +210,8 @@ function emptySocketsMessage(scope: ReturnType<typeof networkFilters>, total?: n
 }
 
 function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: NetworkProps & { unknown: boolean }) {
-  const filters = networkFilters(params);
-  const scope = { ...filters, workload_pod: params.workload_pod };
-  const query = useNetworkRead<Overview>(apiUrl('network-overview', filters));
+  const scope = networkFilters(params);
+  const query = useNetworkRead<Overview>(apiUrl('network-overview', scope));
   const summary = query?.data;
   const selectedScope = unknown ? 'unknown' : scopeOptions.find(([id]) => id === params.scope)?.[0];
   const externalSelected = selectedScope === 'external_candidate';

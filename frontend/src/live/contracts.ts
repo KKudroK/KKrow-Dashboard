@@ -540,37 +540,6 @@ export type FunctionDetail = (CaseRef & { id: string; target_id: string; name: s
 );
 
 export type NetworkKind = 'socket' | 'socket_reference' | 'timewait' | 'conntrack' | 'arp' | 'session' | 'control_socket' | 'pod_relation' | 'chain';
-export interface PodDiffEvidence {
-  id: string;
-  kind: 'socket' | 'session' | 'chain';
-  node_id: string;
-  pod_uid: string;
-}
-export interface PodDiffPod {
-  pod_uid: string;
-  pod_name: string | null;
-  pod_namespace: string | null;
-  node_name: string;
-  state: string;
-  workload_stem: string | null;
-  network_count: number;
-  network_kinds: Record<string, number>;
-}
-export interface PodDiffPair {
-  workload_stem: string;
-  baseline: Pick<PodDiffPod, 'pod_uid' | 'pod_name' | 'pod_namespace' | 'node_name' | 'state'>;
-  target: Pick<PodDiffPod, 'pod_uid' | 'pod_name' | 'pod_namespace' | 'node_name' | 'state'>;
-  baseline_only: number;
-  target_only: number;
-  network_diffs: { side: 'left_only' | 'right_only'; kind: string; summary: string; evidence?: PodDiffEvidence | null }[];
-}
-export interface PodDiffData extends CaseRef {
-  available: boolean;
-  mode: 'unavailable' | 'auto_replicas' | 'explicit';
-  pods: PodDiffPod[];
-  pairs: PodDiffPair[];
-  unmatched_groups?: string[];
-}
 export type NetworkScope = 'loop' | 'cluster' | 'external_candidate' | 'unknown';
 export type NetworkPeerServiceKind = 'kubernetes_api' | 'node_host_service';
 export interface NetworkPeerService {

@@ -82,7 +82,7 @@ function ProcessDetails({ process: p, container, pending = false }: {
     {pending ? <SkeletonFacts labels={facts.map(([label]) => label)}/> : <Facts items={facts}/>}
     <div className="bottom-actions" role="group" aria-label="Process actions">
       {pending ? <span className="btn primary" aria-hidden="true">Open Network</span>
-        : <a className="btn primary" href={href('network', { node: p.node_id, pid: p.host_pid, workload_pod: p.pod_uid })}>Open Network</a>}
+        : <a className="btn primary" href={href('network', { node: p.node_id, pid: p.host_pid })}>Open Network</a>}
       {canViewCfg && (pending ? <span className="btn" aria-hidden="true">View CFG</span>
         : <a className="btn" href={href('cfg', { target_id: p.target_id, process_id: p.id })}>View CFG</a>)}
     </div>
