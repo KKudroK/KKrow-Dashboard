@@ -14,8 +14,8 @@ const layerHelp = [
   '컨테이너에 낯선 프로그램이 추가됐는지 살펴보는 기능입니다.',
   '',
   'Lower: 이미지에 원래 들어 있던 프로그램입니다.',
-  'Upper: 컨테이너 실행 후 추가되거나 변경됐을 가능성이 있는 프로그램입니다.',
-  'All layers: 분류되지 않은 프로그램까지 모두 보여줍니다.',
+  'Upper (▲): 컨테이너 실행 후 추가되거나 변경됐을 가능성이 있는 프로그램입니다.',
+  'All layers: 분류되지 않은 프로그램까지 모두 보여줍니다. Upper에 해당하는 프로세스 카드 오른쪽에는 ▲가 표시됩니다.',
   '',
   'Upper에서 낯선 프로그램을 발견하면 네트워크 연결과 실행 흔적을 함께 확인해 보세요. 이 분류는 조사할 대상을 좁히는 단서입니다.',
 ].join('\n');
@@ -241,10 +241,12 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
               })}
               processes={processes.map(item => {
                 const exited = item.lifecycle === 'exited_slab';
+                const upperLayer = item.exec_layer === 'overlay_upper';
                 const runtime = processRuntime(item);
                 return {
                   id: item.id, title: item.comm, sub: exited ? [runtime, 'Exited'].filter(Boolean).join(' / ') : runtime,
-                  exited, selected: item.id === selectedProcess?.id,
+                  exited, upperLayer, selected: item.id === selectedProcess?.id,
+                  tooltip: [item.comm, upperLayer && 'Upper layer'].filter(Boolean).join(' — '),
                   to: link({ pod: pod?.id, container: container?.id, process_id: item.id })
                 };
               }).sort((a, b) => Number(a.exited) - Number(b.exited))}/>;

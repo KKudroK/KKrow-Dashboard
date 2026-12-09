@@ -265,9 +265,6 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
       <section className="panel network-scope" aria-busy={loading}><div className="network-scope-heading"><h2>Network scope</h2>
         <FilterMenu language="en" name="Node" allLabel="All nodes" options={nodes.map(n => ({id:n.node_id,name:n.node_name || n.node_id}))} selected={scope.node} onChange={node => go('network',{node, scope:selectedScope})}/>
         <span className="network-scope-total">{emptySocketsLabel || <><b>{summary ? summary.total : loadingValue}</b> recorded sockets</>}</span></div>
-        <p className="network-scope-basis"><b>{summary ? classified : loadingValue}</b> records used to classify network scope
-          {' '}({summary ? summary.with_peer : loadingValue} with a peer IP, {summary ? incomplete : loadingValue} without a peer IP,
-          {' '}{summary ? unresolved : loadingValue} unresolved socket references)</p>
         <div className="bar network-bar">{summary ? scopeOptions.map(([id,,color]) =>
           <i key={id} className={color} style={{width:percent(scopeCounts[id] || 0, classified) + '%'}}/>) : showScopeSkeleton && <SkeletonLine/>}</div>
         <div className="network-scopes">

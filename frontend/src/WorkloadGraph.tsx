@@ -43,6 +43,7 @@ function Column({ name, color, icon, items, toList, count = items.length, onSele
         href={item.to} onClick={onSelect} aria-current={item.selected ? 'true' : undefined}>
         {icon}
         <span className="workload-card-label"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
+        {item.upperLayer && <span className="workload-layer-marker" title="Upper layer" aria-label="Upper layer">▲</span>}
       </a>
     )}</div>
   </div>;
@@ -50,7 +51,7 @@ function Column({ name, color, icon, items, toList, count = items.length, onSele
 
 type WorkloadCard = {
   id: string; title: string; sub?: string; tooltip?: string;
-  selected: boolean; to: string; withoutRelations?: boolean; exited?: boolean;
+  selected: boolean; to: string; withoutRelations?: boolean; exited?: boolean; upperLayer?: boolean;
 };
 export type Relation = { from: string; to: string; tone: 'amber' | 'purple' };
 

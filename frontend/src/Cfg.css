@@ -220,15 +220,27 @@ main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; over
 .live-cfg-options .live-filter-trigger span { min-width: 0; max-width: none; }
 .live-cfg-options .live-filter-options { width: 100%; max-width: none; }
 
-@media (max-width: 752px) {
+@media (max-width: 900px), (max-height: 540px) {
+  .app:has(> .workspace > main > .cfg-graph-screen) {
+    height: auto;
+    min-height: var(--layout-dynamic-height);
+    overflow: visible;
+  }
+  main:has(> .cfg-graph-screen) { overflow: visible; }
   .cfg-layout { grid-template-columns: minmax(0, 1fr); }
-  .live-cfg-flow { min-height: 440px; }
-  .cfg-graph-screen .cfg-layout { grid-template-rows: repeat(2, minmax(0, 1fr)); }
-  .cfg-graph-screen .live-cfg-flow { min-height: 0; }
+  .cfg-graph-screen .cfg-layout { grid-template-rows: auto auto; }
+  .live-cfg-flow,
+  .cfg-graph-screen .live-cfg-flow { min-height: clamp(320px, 54dvh, 520px); }
+}
+@media (max-width: 640px) {
+  .cfg-graph-screen > .page-title { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .cfg-graph-screen > .page-title p { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 512px) {
   .cfg-screen .page-title { margin-bottom: 18px; }
   .cfg-layout .panel-head { min-height: 64px; }
   .cfg-block-title { min-height: 28px; padding-block: 5px; }
   .cfg-block code { padding-block: 6px; }
+  .live-cfg-options .live-filter-control { flex-wrap: wrap; gap: 6px; }
+  .live-cfg-options .live-filter-menu { flex: 1 1 100%; width: 100%; }
 }

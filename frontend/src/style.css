@@ -204,9 +204,11 @@ th { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap
 @media(min-width:1280px){ .graph { padding-inline: 25px } .node b { font-size: 16px } }
 @media(max-width:1024px){ :root { --sidebar: 180px } main { padding: 23px 22px 28px } .work-grid { grid-template-columns: minmax(0,2.35fr) minmax(245px,1fr) } .graph { padding-inline: 14px; min-width: 552px } .node { padding-inline: 8px; gap: 6px } .node svg { width: 16px } }
 @media(max-width:896px){ :root { --sidebar: 68px } }
-@media (max-width: 736px) {
+@media (max-width: 900px) {
   .work-grid, .ioc-grid, .equal-grid { grid-template-columns: minmax(0, 1fr) }
   .work-grid, .ioc-grid { min-height: auto }
+}
+@media (max-width: 736px) {
   .graph-scroll, .table-wrap { min-width: 0; overscroll-behavior-inline: contain }
   .work-grid .facts, .detail-body .facts { margin: 16px 0 }
   .detail-body { padding: 16px 20px }
@@ -234,7 +236,8 @@ th { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap
   .ioc-row { font-size: 11px }
 }
 
-@media (min-width: 336px) and (max-width: 512px) and (hover: hover) and (pointer: fine) {
-  .graph { min-width: 480px }
+@media (max-width: 420px) {
+  .facts div { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0 }
+  .facts dd { min-width: 0 }
 }
 
