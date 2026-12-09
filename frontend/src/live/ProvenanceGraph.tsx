@@ -786,21 +786,22 @@ function EvidenceDrawer({
       <div className="pg-drawer-body dashboard-scrollbar" aria-busy={detail.loading}>
         {detail.loading && <>
           <Pending label="Loading activity details"/>
-          {preview && <section className="pg-insp-section">
+          <section className="pg-insp-section">
             <div className="pg-insp-badges">
-              <span className="pg-verb-pill-strong">{preview.verb}</span>
-              <DataDirection verb={preview.verb}/>
-              {preview.runtime_family && <span className="pg-rt-pill">{preview.runtime_family}</span>}
+              <span className="pg-verb-pill-strong">{preview ? <SkeletonText>{preview.verb}</SkeletonText> : <SkeletonLine size="short"/>}</span>
+              {preview && <DataDirection verb={preview.verb}/>}
+              {preview?.runtime_family && <span className="pg-rt-pill">{preview.runtime_family}</span>}
             </div>
             <div className="pg-triple-visual">
-              <div className="pg-triple-end"><small>Subject {entityKindLabel(preview.subject_kind)}</small>
-                <strong>{cleanEntityLabel(preview.subject_label)}</strong></div>
+              <div className="pg-triple-end"><small>Subject {preview && entityKindLabel(preview.subject_kind)}</small>
+                <strong>{preview ? <SkeletonText>{cleanEntityLabel(preview.subject_label)}</SkeletonText> : <SkeletonLine size="wide"/>}</strong></div>
               <ArrowRight size={15} className="pg-triple-sep" aria-hidden="true"/>
-              <div className="pg-triple-end"><small>Object {entityKindLabel(preview.object_kind)}</small>
-                <strong>{cleanEntityLabel(preview.object_label)}</strong></div>
+              <div className="pg-triple-end"><small>Object {preview && entityKindLabel(preview.object_kind)}</small>
+                <strong>{preview ? <SkeletonText>{cleanEntityLabel(preview.object_label)}</SkeletonText> : <SkeletonLine size="wide"/>}</strong></div>
             </div>
-            <div className="pg-basis-line"><code>{preview.basis}</code><span>{preview.node_name}</span></div>
-          </section>}
+            <div className="pg-basis-line"><code>{preview ? <SkeletonText>{preview.basis}</SkeletonText> : <SkeletonLine size="medium"/>}</code>
+              <span>{preview ? <SkeletonText>{preview.node_name}</SkeletonText> : <SkeletonLine size="short"/>}</span></div>
+          </section>
           {(preview?.has_data || preview?.data_preview) && <section className="pg-insp-section">
             <header className="pg-insp-head"><span><Database size={13}/> {preview.has_data ? 'Recovered data' : 'Preview'}</span></header>
             <div className="pg-payload-pre pg-payload-skeleton">

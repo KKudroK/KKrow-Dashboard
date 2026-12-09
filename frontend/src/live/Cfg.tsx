@@ -319,7 +319,10 @@ function CfgGraph({ params }: LiveScreenProps) {
   const requestedFunction = params.function_id && '/functions/' + encodeURIComponent(params.function_id);
   const functionOnly = !!requestedFunction && !params.target_id && !params.process_id;
   const linkedDetail = useApi<FunctionDetail>(functionOnly ? requestedFunction : null, { view });
-  const candidates = targets.data?.items || [];
+  const targetPreview = useApi<Page<Process>>(targets.loading ? '/processes' : null, {
+    has_target: true, view, scope: allFunctions ? 'all' : 'key', limit: 1, offset: (targetPage - 1) * pageSize
+  });
+  const candidates = targets.data?.items ?? targetPreview.data?.items ?? [];
   const defaultTarget = candidates.find(p => view === 'cfg' ? p.cfg_units : p.source_units)
     ?? candidates.find(p => p.unreadable_units || (view === 'cfg' && p.source_units));
   const scopeConflict = !!(params.target_id && process.data && process.data.target_id !== params.target_id);
@@ -330,7 +333,10 @@ function CfgGraph({ params }: LiveScreenProps) {
   const functions = useApi<Page<FunctionListItem> & { unfiltered_total: number; unreadable_total: number }>(target ? '/functions' : null, {
     target_id: target, view, scope: allFunctions ? 'all' : 'key', limit: pageSize, offset: (page - 1) * pageSize
   });
-  const availableItems = functions.data?.items || [];
+  const functionPreview = useApi<Page<FunctionListItem>>(functions.loading && target ? '/functions' : null, {
+    target_id: target, view, scope: allFunctions ? 'all' : 'key', limit: 1, offset: (page - 1) * pageSize
+  });
+  const availableItems = functions.data?.items ?? functionPreview.data?.items ?? [];
   const id = target && !emptyEditor ? params.function_id || availableItems[0]?.id : undefined;
   const functionPath = id && '/functions/' + encodeURIComponent(id);
   const scopedDetail = useApi<FunctionDetail>(functionOnly ? null : functionPath, { view, target_id: target });

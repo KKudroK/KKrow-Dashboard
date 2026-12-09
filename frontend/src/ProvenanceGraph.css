@@ -47,7 +47,7 @@
   z-index: 1;
 }
 
-.pg-screen [data-temporal-state] { --pg-temporal-color: var(--muted); }
+.pg-screen [data-temporal-state] { --pg-temporal-color: rgb(229 233 240 / 70%); }
 .pg-screen [data-temporal-state="residual"] { --pg-temporal-color: var(--accent-danger); }
 .pg-screen [data-temporal-state="retained"] { --pg-temporal-color: var(--accent-comparison); }
 .pg-screen [data-temporal-state="in_progress"] { --pg-temporal-color: var(--accent-success); }
@@ -320,7 +320,7 @@
 }
 
 .pg-temp-danger i { background: var(--danger); }
-.pg-temp-unknown i { background: var(--muted); }
+.pg-temp-unknown i { background: rgb(229 233 240 / 70%); }
 .pg-temp-amber i { background: var(--accent-comparison); }
 .pg-temp-success i { background: var(--success); }
 

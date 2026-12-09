@@ -59,13 +59,13 @@ function reputation(item: Indicator) {
   return { text: statuses[item.status], tone: 'muted' };
 }
 
-function ReportTimes({ item }: { item: Indicator }) {
+function ReportTimes({ item, loading = false }: { item: Indicator; loading?: boolean }) {
   if (!item.looked_up_at && !item.vt_analyzed_at) return null;
   return <dl className="indicator-report-times">
     {item.looked_up_at && <div><dt>Retrieved from VirusTotal</dt>
-      <dd><time dateTime={item.looked_up_at}>{utc(item.looked_up_at)}</time></dd></div>}
+      <dd>{loading ? <SkeletonText>{utc(item.looked_up_at)}</SkeletonText> : <time dateTime={item.looked_up_at}>{utc(item.looked_up_at)}</time>}</dd></div>}
     {item.vt_analyzed_at && <div><dt>Last analysis</dt>
-      <dd><time dateTime={item.vt_analyzed_at}>{utc(item.vt_analyzed_at)}</time></dd></div>}
+      <dd>{loading ? <SkeletonText>{utc(item.vt_analyzed_at)}</SkeletonText> : <time dateTime={item.vt_analyzed_at}>{utc(item.vt_analyzed_at)}</time>}</dd></div>}
   </dl>;
 }
 
@@ -152,13 +152,14 @@ function DetailPage({ item, detail, preview, back }: {
     <div className="indicator-detail-panels" role="region" aria-label="Indicator details" tabIndex={0}>
       <section className="panel indicator-report" aria-label="VirusTotal Results">
         <PanelHead title={<span className="indicators-brand-title"><span className="indicators-vt-logo" aria-hidden="true"/>VirusTotal Results</span>} end={item?.status === 'completed' && <small>Saved report</small>}/>
-        <div className="indicator-report-body" role="region" aria-label="VirusTotal report data" tabIndex={0}>
+        <div className="indicator-report-body" role="region" aria-label="VirusTotal report data" aria-busy={!detail} tabIndex={0}>
+          {!item && <div className="indicator-report-summary"><SkeletonLine size="medium"/></div>}
           {score && <div className="indicator-report-summary">
-            <strong className={'indicator-verdict ' + score.tone}>{score.text}</strong>
+            <strong className={'indicator-verdict ' + score.tone}>{detail ? score.text : <SkeletonText>{score.text}</SkeletonText>}</strong>
           </div>}
-          {item && <ReportTimes item={item}/>}
+          {item && <ReportTimes item={item} loading={!detail}/>}
           {score?.outcomes && <div className="ioc-report-content indicator-engine-results">
-            <OutcomeCounts outcomes={score.outcomes}/>
+            <OutcomeCounts outcomes={score.outcomes} loading={!detail}/>
           </div>}
         </div>
       </section>

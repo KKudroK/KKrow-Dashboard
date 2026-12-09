@@ -411,7 +411,7 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
   gap: 12px;
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--muted);
+  color: rgb(229 233 240 / 70%);
 }
 
 .pg-legend-inline span {
@@ -945,6 +945,23 @@ dialog.pg-classification-dialog {
 .memory-stack-links a:hover { text-decoration: underline; }
 
 .memory-workload { --radius-card: 12px; }
+.memory-workload, .memory-workload .memory-grid {
+  --muted: rgb(229 233 240 / 70%);
+  --fg-secondary: rgb(229 233 240 / 90%);
+  --blue-fg: rgb(229 233 240 / 90%);
+  --blue-soft: rgb(0 26 255 / 20%);
+  --surface-2: #2E3440;
+  --surface-hover: rgb(0 26 255 / 8%);
+  --border: rgb(229 233 240 / 12%);
+  --subtle: rgb(229 233 240 / 12%);
+}
+.memory-workload .memory-proof { background: var(--row-base-fill); }
+.memory-workload .memory-proof:has(> summary:is(:hover, :focus-visible)) { border-color: rgb(0 26 255 / 65%); }
+.memory-workload .memory-proof > summary:hover { background: transparent; }
+.memory-workload .memory-proof[open] { border-color: rgb(0 26 255 / 20%); }
+.memory-workload .memory-proof[open] > summary { background: rgb(0 26 255 / 20%); }
+.memory-workload .help-tip { color: rgb(229 233 240 / 70%); }
+.memory-workload .help-tip:is(:hover, :focus-visible) { color: #E5E9F0; }
 .memory-grid { align-items: stretch; }
 .memory-grid .network-card-source { margin-top: auto; }
 .memory-grid .network-records { min-width: 0; }

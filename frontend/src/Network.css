@@ -1,4 +1,5 @@
 .network-screen .page-title { min-height: 49px; margin-bottom: 20px; }
+.network-screen .gray { --tone: rgb(229 233 240 / 70%); --tone-fill: var(--tone); --muted: var(--tone); }
 .network-screen .btn:where(:not(.live-filter-trigger)) { min-height: 44px; }
 .network-screen .network-statistics-back { width: 38px; min-height: 38px; padding: 0; flex: none; }
 .network-screen .panel-head { min-height: 84px; padding: 18px 22px; }

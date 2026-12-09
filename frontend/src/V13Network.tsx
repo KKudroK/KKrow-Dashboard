@@ -101,7 +101,7 @@ function PeerSockets({ params, sockets, addresses, internal, connectionIndex, sc
   const classifications = new Set(rows.map(row => socketScope(row, addresses, internal)));
   if (!classifications.size) classifications.add(socketScope({dst_ip: params.peerIp}, addresses));
   const tone = scopeOptions.find(([id]) => classifications.has(id))?.[2];
-  const showSkeleton = pending && rows.length > 0 && !params.scope;
+  const showSkeleton = pending && rows.length > 0;
   const columns = ['Sockets','Local IP:port','Owning pod','PID','FD','conntrack','Translated destination'];
   return <div className="network-screen live-screen"><Title sub={scopeLabel} end={<div className="network-actions network-peer-actions">
     <a className="btn" href={href('network', {...scope, scope:params.scope})}>Back to statistics</a>

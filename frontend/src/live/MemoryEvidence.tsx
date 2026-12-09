@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Database } from 'lucide-react';
 import { Empty, PanelHead, Pending } from '../ui';
-import { SkeletonFacts, SkeletonLine, SkeletonTableRows } from '../Skeleton';
+import { SkeletonFacts, SkeletonLine, SkeletonText, useSkeletonRowCount } from '../Skeleton';
 import { PageNav, QueryState, shown, type ApiQuery } from './api';
 import type { CaseRef, MemoryField, MemoryPage } from './contracts';
 
@@ -41,13 +41,15 @@ export function MemoryLocations({ locations, english = false }: { english?: bool
   </details>;
 }
 
-export function FieldProofs({ fields, english = false }: { english?: boolean; fields: MemoryField[] }) {
+export function FieldProofs({ fields, english = false, loading = false }: { english?: boolean; fields: MemoryField[]; loading?: boolean }) {
   if (!fields.length) return <p className="memory-note">{english ? 'No fields recorded.' : '저장된 필드가 없습니다.'}</p>;
   return <section className="memory-section" aria-label={english ? 'Memory fields and bytes' : '메모리 필드와 바이트'}>
     <h3>{english ? 'Fields and raw bytes' : '필드와 원본 바이트'}</h3>
     {fields.map((field, index) => <details className="memory-proof" key={[field.type, field.member, field.address, index].join('/')}>
       <summary>
-        <span><code>{field.type}.{field.member}</code><small>{field.value == null ? observation(field.status, english) : String(field.value)}</small></span>
+        <span><code>{loading ? <SkeletonText>{field.type}.{field.member}</SkeletonText> : <>{field.type}.{field.member}</>}</code>
+          <small>{loading ? <SkeletonText>{field.value == null ? observation(field.status, english) : String(field.value)}</SkeletonText>
+            : field.value == null ? observation(field.status, english) : String(field.value)}</small></span>
         <span className="memory-proof-toggle">{english ? 'Raw bytes' : '원본 바이트'}</span>
       </summary>
       <div className="memory-proof-body">
@@ -70,12 +72,12 @@ export function FieldProofs({ fields, english = false }: { english?: boolean; fi
 
 export type MemoryColumn<T> = { label: string; cell: (row: T) => ReactNode };
 
-export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page, changePage, columns,
+export function MemoryRecords<T>({ title, sub, controls, query, preview, activeCase, page, changePage, columns,
   identify, selectedId, preferred, select, render, detailTitle, detailLabels, empty, english = false, showSource = true, scopeKey, previewTotal }: {
-  title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; activeCase: CaseRef;
+  title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; preview?: MemoryPage<T>; activeCase: CaseRef;
   page: number; changePage: (page: number) => void; columns: MemoryColumn<T>[];
   identify: (row: T) => string; selectedId?: string; preferred?: (row: T) => boolean; select: (row: T) => string;
-  english?: boolean; showSource?: boolean; render: (row: T) => ReactNode; detailTitle: string; empty: string;
+  english?: boolean; showSource?: boolean; render: (row: T, loading?: boolean) => ReactNode; detailTitle: string; empty: string;
   detailLabels: readonly string[]; scopeKey: string; previewTotal?: number;
 }) {
   const data = query.data && sameCase(query.data, activeCase) ? query.data : undefined;
@@ -83,17 +85,26 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
   useLayoutEffect(() => {
     if (data) lastPage.current = { key: scopeKey, data };
   }, [data, scopeKey]);
-  const matchingPage = lastPage.current?.key === scopeKey ? lastPage.current.data : undefined;
-  const knownTotal = matchingPage?.total ?? previewTotal;
+  const matchingPage = lastPage.current?.key === scopeKey && sameCase(lastPage.current.data, activeCase) ? lastPage.current.data : undefined;
+  const knownPage = preview && sameCase(preview, activeCase) ? preview : matchingPage;
+  const knownTotal = knownPage?.status === 'unavailable' ? 0 : knownPage?.total ?? previewTotal;
   const pendingCount = knownTotal === undefined ? undefined : Math.max(0, knownTotal - (page - 1) * memoryPageSize);
   const selected = selectedId === undefined ? (preferred && data?.items.find(preferred)) || data?.items[0]
     : data?.items.find(row => identify(row) === selectedId);
+  const previewItems = knownTotal && knownPage?.status !== 'unavailable' && knownPage?.offset === (page - 1) * memoryPageSize ? knownPage.items : [];
+  const previewRow = selectedId === undefined ? (preferred && previewItems.find(preferred)) || previewItems[0]
+    : previewItems.find(row => identify(row) === selectedId);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const skeletonCount = useSkeletonRowCount(tableRef, query.loading && !!pendingCount, previewItems.length);
   const headings = <thead><tr>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>;
   const pending = query.loading && <>
     <Pending label={english ? 'Loading records' : '기록을 불러오는 중'}/>
-    {pendingCount === 0 ? <Empty>{empty}</Empty> : <div className="network-records dashboard-scrollbar">
-      <div className="table-wrap" role="region" aria-label={title}><table className="network-record-table">
-        {headings}{pendingCount && <SkeletonTableRows columns={columns.length} count={Math.min(pendingCount, 4)}/>}
+    {pendingCount === 0 ? <Empty>{empty}</Empty> : !!pendingCount && <div className="network-records dashboard-scrollbar">
+      <div ref={tableRef} className="table-wrap" role="region" aria-label={title}><table className="network-record-table">
+        {headings}<tbody aria-hidden="true">{Array.from({ length: Math.min(pendingCount, memoryPageSize, skeletonCount) }, (_, index) =>
+          <tr className="skeleton-table-row" key={index}>{columns.map(column => <td key={column.label}>
+            {previewItems[index] ? <SkeletonText>{column.cell(previewItems[index])}</SkeletonText> : <SkeletonLine size="medium"/>}
+          </td>)}</tr>)}</tbody>
       </table></div>
     </div>}
   </>;
@@ -124,6 +135,9 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
     <section className="panel" aria-busy={query.loading}>
       <PanelHead title={detailTitle}/>
       {selected ? <div className="network-detail memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
+        : query.loading && previewRow ? <div className="network-detail memory-detail dashboard-scrollbar" inert aria-label={detailTitle}>
+          <Pending label={english ? 'Loading record details' : '상세 근거를 불러오는 중'}/>{render(previewRow, true)}
+        </div>
         : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="network-detail memory-detail dashboard-scrollbar">
           <div className="memory-detail-title"><SkeletonLine size="medium"/></div>
           {detailLabels.length > 0 && <SkeletonFacts labels={detailLabels}/>}
