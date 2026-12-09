@@ -1666,29 +1666,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                     </button>
                   </div>}
                 </div>
-                <div className="pg-canvas-right">
-                  {headerNodeId ? (
-                    <button
-                      type="button"
-                      className="pg-active-chip"
-                      aria-disabled={updating || undefined}
-                      onClick={() => handleFocusNode(null)}
-                    >
-                      <span>{shortLabel(cleanEntityLabel(focusedNodeLabel || 'Selected node'), 24)}
-                        {displayedTotal !== undefined && ' / Connections: ' + displayedTotal.toLocaleString('en-US')}</span>
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  ) : !isCompactFlow && (
-                    <div className="pg-legend-inline" role="group" aria-label="Card states and evidence types">
-                      {Object.entries(TEMPORAL_META).filter(([state]) => state !== 'unknown' || edges?.some(edge => temporalGroup(edge.temporal_state) === 'unknown'))
-                        .map(([state, meta]) => <span className={'pg-temp-dot pg-temp-' + meta.tone} key={state} title={meta.description}>
-                          <i aria-hidden="true"/>{meta.label}
-                        </span>)}
-                      <EvidenceKind kind="recovered"/>
-                      <EvidenceKind kind="memory"/>
-                    </div>
-                  )}
-                </div>
+
               </header>
 
               {displayedGraph ? (isCompactFlow ? (
