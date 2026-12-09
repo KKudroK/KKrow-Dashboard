@@ -5,6 +5,7 @@
 }
 
 #main .workload-screen .bottom-actions .btn,
+#main.record-row-styles :where(.network-screen) .btn:not(.live-filter-trigger),
 #main.record-row-styles :is(
   .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .pg-verb-chip, .recovered-heading > .btn,
   .network-statistics-back,
@@ -41,6 +42,8 @@
 #main .workload-screen .inspector .bottom-actions .btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
+  .network-screen .btn:not(.live-filter-trigger),
+  .network-screen .network-evidence-home .network-explorer > a,
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker:not([open]) > summary
 ):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
   background: var(--detail-button-fill);
@@ -49,6 +52,8 @@
 #main .workload-screen .inspector .bottom-actions .btn:is(:active, [aria-current]:not([aria-current="false"])):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
+  .network-screen .btn:not(.live-filter-trigger),
+  .network-screen .network-evidence-home .network-explorer > a,
   .recovered :is(.explorer-items > a, .function-tab > [role="tab"], .function-tab-close),
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker > summary
 ):is(:active, [aria-current]:not([aria-current="false"]), [aria-selected="true"]):not(:disabled, [aria-disabled="true"], [inert] *),
@@ -97,7 +102,7 @@
   border-color: var(--editor-edge);
 }
 
-#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions) {
+#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen) {
   & .live-filter-trigger {
     background: #2E3440;
     border-color: rgb(229 233 240 / 12%);
@@ -122,25 +127,18 @@
   }
 }
 
-#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn,
-#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a {
-  background: var(--detail-button-pressed);
-  border-color: rgb(229 233 240 / 42%);
+#main.record-row-styles .network-screen .network-tabs > a:is(:hover, :focus-visible) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 65%);
 }
-#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
-  background: var(--detail-button-pressed);
-  border-color: rgb(0 26 255 / 65%);
+#main.record-row-styles .network-screen .network-tabs > a:is(:active, .active, [aria-current]:not([aria-current="false"])) {
+  background: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--detail-button-fill);
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 20%);
 }
-#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
-  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-pressed);
-  border-color: rgb(229 233 240 / 42%);
-}
-#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn:is([aria-current]:not([aria-current="false"]), :active),
-#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a:is([aria-current]:not([aria-current="false"]), :active) {
-  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-pressed);
-  border-color: rgb(0 26 255 / 65%);
-}
+
 #main.record-row-styles .network-evidence-home .network-explorer > a > svg:last-child { color: inherit; }
+#main.record-row-styles .network-evidence-home .network-explorer > a::before { display: none; }
+#main.record-row-styles .network-screen .btn:not(.live-filter-trigger)::before { display: none; }
 
 #main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip { position: relative; }
 #main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip:not(.is-on):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {

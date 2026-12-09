@@ -255,7 +255,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
   return <div className="network-screen live-screen">
     <Title sub={scopeLabel} end={<div className="network-actions">
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
-      {selectedScope && <a className="btn" href={href('network',scope)}>Clear scope filter</a>}
+      {selectedScope && <a className="btn detail-action" href={href('network',scope)}>Clear scope filter</a>}
       <a className="btn detail-action" href={evidenceLink('overview', scope)}>Evidence</a>
     </div>}>Network</Title>
     <div className="network-body">

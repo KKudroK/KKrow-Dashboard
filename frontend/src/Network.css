@@ -18,6 +18,10 @@
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+.network-search-field input:focus {
+  border-color: rgb(0 26 255 / 65%);
+  outline: none;
+}
 .network-search-pages { display: flex; flex: none; justify-content: center; align-items: center; gap: 8px; padding: 4px 12px; font-variant-numeric: tabular-nums }
 .network-screen .network-search-pages .btn { width: 32px; min-height: 32px; padding: 0 }
 .network-context { display: flex; justify-content: flex-end; margin-bottom: 8px; }
@@ -249,7 +253,8 @@
 }
 :is(.network-record-table, .network-linked-table) th {
   border: 0;
-  padding: 8px 12px;
+  padding: 10px 12px 12px;
+  font-size: 13px;
   color: var(--fg);
   box-shadow: inset 0 -1px var(--border);
 }
@@ -335,7 +340,6 @@
 .network-body:has(> .network-pod-diff-grid) > .metrics .metric strong { font-size: clamp(16px, 2vw, 22px); }
 .network-pod-diff-grid { min-height: 566px; }
 .network-pod-diff-list { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-list .panel-head h2 { font-size: 17px; }
 .network-pod-diff-list .network-records { flex: 1; min-width: 0; }
 .network-pod-diff-groups { max-width: 360px; margin-bottom: 20px; }
 .network-pod-diff-groups .live-filter-trigger { max-width: 100%; }
@@ -349,8 +353,7 @@
 .network-pod-diff-table :is(th, td):nth-child(n + 2) { text-align: right; }
 .network-pod-diff-note { color: var(--muted); font-size: 12px; margin-top: 18px; }
 .network-pod-diff-result { display: flex; flex-direction: column; min-width: 0; }
-.network-pod-diff-result .panel-head h2 { font-size: 17px; }
-.network-pod-diff-result .network-detail h3 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+.network-pod-diff-result .network-detail h3 { line-height: 1.35; overflow-wrap: anywhere; }
 .network-pod-diff-observations { display: grid; gap: 22px; margin-top: 14px; }
 .network-pod-diff-observations h4 { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 550; }
 .network-pod-diff-observations .network-pod-diff-note { margin: 0; }

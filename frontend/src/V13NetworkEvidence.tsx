@@ -404,7 +404,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const filters = <>
     <FilterMenu language="en" name="Node" allLabel="All nodes" selected={scope.node} options={nodes.map(n => ({id:n.node_id, name:n.node_name || n.node_id}))}
       onChange={node => { location.hash = edit({...clearEvidenceScope, node}); }}/>
-    {params.scope && <a className="btn" href={edit({scope:null, queue_socket:null,
+    {params.scope && <a className="btn detail-action" href={edit({scope:null, queue_socket:null,
       ...(kind === 'external' ? {kind:'all-sockets'} : {})})}>Clear scope filter</a>}
     {params.socket_group && <a className={socketGroupLabel ? 'btn network-active-socket-filter' : 'btn'}
       href={edit({socket_group:null, queue_socket:null})}
@@ -468,7 +468,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
             sub={searching ? resultSummary : hasAddressFilter && !waiting && !error && !needsNodeScope
               ? <span role="status">{total} matching {total === 1 ? 'record' : 'records'}</span>
               : peer ? 'Peer address / ' + endpoint(peer, params.peerPort) : tab === 'arp' || isCtx ? 'Node-level kernel records' : caseId}
-            end={<div className="live-actions">{filters}{sockTable && !searching && !isRef && !needsNodeScope && <a className="btn" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>Raw records</a>}</div>}/>
+            end={<div className="live-actions">{filters}{sockTable && !searching && !isRef && !needsNodeScope && <a className="btn detail-action" href={href(isCtx?'conntrack':'sockets',{...queryScope,ip:peer || params.ip,port:params.peerPort || params.port})}>Raw records</a>}</div>}/>
             <div className="network-records">
               {!!options.length && <nav className={'network-categories' + (searching ? ' network-search-types' : '')}
                 aria-label={searching ? 'Search record types' : sockTable ? 'Socket types' : 'Record types'}>{options.map(([id, name]) =>
@@ -486,7 +486,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
               </div> : error ? <p className="v13-error" role="alert">{error}</p> : !waiting && !rows.length ? <Empty>
                 {hasAddressFilter ? 'No records match this address or port.' : emptyQueue ? 'No TCP queue records.' :
                   (sockTable && !isRef && !isCtx && emptySocketsLabel) || 'No records match these filters.'}
-              </Empty> :
+              </Empty> : waiting && isCalls && !showTableSkeleton ? <Pending label="Loading records"/> :
                 <div ref={tableWrap} className={scrollRecords ? 'table-wrap network-scroll-list' : 'table-wrap'}
                   role="region" aria-label="Recorded network evidence" tabIndex={waiting ? undefined : 0}>
                   {waiting && <Pending label="Loading records"/>}
