@@ -106,8 +106,25 @@
 .indicator-engine-results { border-top: 1px solid var(--subtle); padding-top: 10px; }
 .indicator-observation-panel > .panel-head { flex-wrap: wrap; gap: 6px 16px; }
 .live-ioc-details .ioc-finding-list { gap: 0; padding-block: 0 8px; }
+.indicator-source-head,
 .live-ioc-details .ioc-finding-list > :is(a, .live-finding-card) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 16px;
+}
+.indicator-source-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 12px;
+  background: var(--panel-sheen) var(--panel);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 650;
+}
+.live-ioc-details .ioc-finding-list > :is(a, .live-finding-card) {
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -137,6 +154,7 @@
   .ioc-finding-list { max-height: none; overflow: visible; }
 }
 @media (max-width: 480px) {
+  .indicator-source-head { display: none; }
   .ioc-details .page-title .btn { min-width: auto; }
   .ioc-value-summary > div { flex-wrap: wrap; }
   .ioc-value-summary, .ioc-details .panel-head, .ioc-report-content,

@@ -457,6 +457,7 @@ export interface Process {
   host_pid: number;
   comm: string;
   lifecycle: string;
+  exec_layer?: string | null;
   parent_process?: { comm: string; pid: number } | null;
   pod_uid: string | null;
   pod_name: string | null;
@@ -684,6 +685,7 @@ export interface IndicatorDetail extends CaseRef, Indicator {
     node_id: string;
     node_name: string | null;
     pod_uid: string | null;
+    pod_name?: string | null;
     host_pid: number | null;
     file_path: string | null;
   }[];

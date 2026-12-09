@@ -78,7 +78,7 @@ function FindingSkeleton({ count, preview }: { count: number; preview?: Indicato
         : <div className="live-finding-card indicator-source-skeleton" aria-hidden="true" key={index}>
           <span className="indicator-source-context"><SkeletonLine size="short"/><SkeletonLine size="medium"/></span>
           <span className="indicator-source-object mono">
-            <span><SkeletonLine size="wide"/></span><small><SkeletonLine size="short"/></small>
+            <span><SkeletonLine size="wide"/></span>
           </span>
           <span/>
         </div>;
@@ -106,8 +106,7 @@ function MoreFindings({ id, offset, total }: { id: string; offset: number; total
 
 function FindingRow({ record, loading = false }: { record: IndicatorDetail['evidence'][number]; loading?: boolean }) {
   const label = sourceLabels[record.source_table] ?? record.source_table;
-  const sourceId = shown(record.source_record_id ?? record.id);
-  const object = record.file_path || record.pod_uid;
+  const pod = shown(record.pod_name?.trim() || record.pod_uid);
   const meta = [record.node_name || record.node_id, record.host_pid == null ? null : 'PID ' + record.host_pid]
     .filter(Boolean).join(' / ');
   const to = record.network_evidence_id ? href('network', {
@@ -121,8 +120,7 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
       <small>{loading ? <SkeletonText>{shown(meta)}</SkeletonText> : shown(meta)}</small>
     </span>
     <span className="indicator-source-object mono">
-      {object && <span title={object}>{loading ? <SkeletonText>{object}</SkeletonText> : object}</span>}
-      <small title={sourceId}>{loading ? <SkeletonText>{sourceId}</SkeletonText> : sourceId}</small>
+      <span title={record.pod_uid || undefined}>{loading ? <SkeletonText>{pod}</SkeletonText> : pod}</span>
     </span>
     {to && <ArrowRight size={16} aria-hidden="true"/>}
   </>;
@@ -168,6 +166,9 @@ function DetailPage({ item, detail, preview, back }: {
           {item.workload_count ? ' / ' + workloadCount(item.workload_count) : null}</small>}/>
         <div className="ioc-finding-list" role="region" aria-label={sourceHeading}
           aria-busy={!detail && (!item || item.evidence_count > 0)} tabIndex={0}>
+          <div className="indicator-source-head" aria-label="Observation source columns">
+            <span>Evidence source / Node</span><span>Pod</span><span aria-hidden="true"/>
+          </div>
           {detail ? <FindingBatch key={detail.id} item={detail}/>
             : item && (item.evidence_count > 0 ? <FindingSkeleton count={item.evidence_count} preview={preview}/>
               : <Empty>No observation sources were recorded.</Empty>)}

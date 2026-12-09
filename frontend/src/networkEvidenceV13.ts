@@ -6,7 +6,7 @@ export type Field = readonly [label: string, key: string];
 export type Table = { title: string; detail: string; id: string; columns: readonly Field[]; fields: readonly Field[] };
 export const tables = {
   sockets: { title: 'Socket Records', detail: 'Socket Detail', id: 'sock_addr',
-    columns: [['Local address', 'local'], ['Peer address', 'peer'], ['Protocol', 'protocol'], ['State', 'state']],
+    columns: [['Local address', 'local'], ['Peer address', 'peer'], ['Pod', 'ownerPod'], ['Process', 'ownerProcess'], ['Protocol', 'protocol'], ['State', 'state']],
     fields: [['Protocol', 'protocol'], ['Local address', 'local'], ['Peer address', 'peer'], ['State', 'state'], ['Network namespace', 'netns_inum'], ['Owning process / FD', 'owner']] },
   queues: { title: 'TCP Queues', detail: 'Queue Detail', id: 'sock_addr',
     columns: [['Sockets', 'sock_addr'], ['Owning process / FD', 'owner'], ['Unread receive data', 'unread'], ['Unsent', 'unsent'], ['Unacknowledged', 'unacked']],
@@ -48,6 +48,14 @@ export function queueBytes(row: Row, key: QueueField) {
   return delta < 0x80000000 ? delta : 0;
 }
 export const bytes = (value?: number) => value == null ? 'N/A' : value.toLocaleString('en-US') + ' B';
+export function socketOwnerFacts(row: Row): Field[][] {
+  const owners = Array.isArray(row.owners) ? row.owners : [];
+  return owners.map(owner => [
+    ['Pod', shown(owner.pod_name?.trim())],
+    ['Process', shown(owner.comm) + ' / PID ' + shown(owner.host_pid)],
+    ['FD', shown(owner.fd)],
+  ]);
+}
 export function socketOwnerLabels(row: Row): string[] {
   const owners = Array.isArray(row.owners) ? row.owners : [];
   return owners.map(owner => [shown(owner.comm), 'PID ' + shown(owner.host_pid), 'FD ' + shown(owner.fd)].join(' / '));

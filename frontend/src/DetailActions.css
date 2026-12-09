@@ -4,9 +4,12 @@
   --detail-button-pressed: linear-gradient(106deg, rgb(46 52 64 / 95%) 8%, rgb(59 66 82 / 75%) 86%);
 }
 
-#main .workload-screen .bottom-actions .btn.primary,
+#main .workload-screen .bottom-actions .btn,
 #main.record-row-styles :is(
-  .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .recovered-heading > .btn,
+  .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .pg-verb-chip, .recovered-heading > .btn,
+  .network-statistics-back,
+  .network-evidence-home .network-explorer > a,
+  :is(.network-categories, .network-external-types) .btn,
   .live-cfg-picker:not([open]) > summary,
   :where(.network-detail, .network-detail-actions, .neighbor-detail, .cfg-detail-content,
     .ioc-details, .indicators-context-reputation, .network-pod-diff-result,
@@ -24,7 +27,8 @@
     background: var(--detail-button-hover);
     border-color: rgb(229 233 240 / 32%);
   }
-  &:active:not(:disabled, [aria-disabled="true"], [inert] *) {
+  &:active:not(:disabled, [aria-disabled="true"], [inert] *),
+  &[aria-current]:not([aria-current="false"]) {
     background: var(--detail-button-pressed);
     border-color: rgb(229 233 240 / 42%);
   }
@@ -32,4 +36,46 @@
     outline: 2px solid rgb(229 233 240 / 70%);
     outline-offset: 2px;
   }
+}
+
+#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn,
+#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a {
+  background: var(--detail-button-pressed);
+  border-color: rgb(229 233 240 / 42%);
+}
+#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
+  background: var(--detail-button-pressed);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-pressed);
+  border-color: rgb(229 233 240 / 42%);
+}
+#main.record-row-styles .network-screen :is(.network-categories, .network-external-types) .btn:is([aria-current]:not([aria-current="false"]), :active),
+#main.record-row-styles .network-screen .network-evidence-home .network-explorer > a:is([aria-current]:not([aria-current="false"]), :active) {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-pressed);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .network-evidence-home .network-explorer > a > svg:last-child { color: inherit; }
+
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip { position: relative; }
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip:not(.is-on):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
+  background: var(--detail-button-fill);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .provenance-screen .pg-verb-rail > button.pg-verb-chip.is-on {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-fill);
+  border-color: rgb(229 233 240 / 12%);
+}
+#main.record-row-styles .provenance-screen .pg-kpi {
+  background: var(--detail-button-fill);
+  box-shadow: inset 0 0 0 1px rgb(229 233 240 / 18%);
+}
+#main.record-row-styles .provenance-screen .pg-kpi:not([aria-pressed="true"]):is(:hover, :focus-visible):not(:disabled, [inert] *) {
+  background: var(--detail-button-fill);
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .provenance-screen .pg-kpi[aria-pressed="true"] {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-fill);
+  box-shadow: inset 0 0 0 1px rgb(229 233 240 / 12%);
 }

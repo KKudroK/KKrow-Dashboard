@@ -99,7 +99,7 @@ function Statistics({ params, rows, link, evidenceHref, legacy }: SocketViewProp
   return <>
     <Title end={<div className="network-actions">
       {(params.scope || params.pod || params.pid) && <a className="btn" href={networkLink()}>Show all</a>}
-      <a className="btn" href={evidenceHref}>Evidence</a>
+      <a className="btn detail-action" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <ScopeSummary rows={rows} active={params.scope} scopeLink={scopeLink}/>
     <div className="equal-grid network-overview-grid">
@@ -143,7 +143,7 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
   return <>
     <Title end={<div className="network-actions network-peer-actions">
       <a className="btn" href={link({ view: undefined, peer: undefined })}>Back to statistics</a>
-      <a className="btn" href={evidenceHref}>Evidence</a>
+      <a className="btn detail-action" href={evidenceHref}>Evidence</a>
     </div>}>Network</Title>
     <section className="panel network-peer-summary">
       <div>

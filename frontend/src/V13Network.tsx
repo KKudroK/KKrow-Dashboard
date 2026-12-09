@@ -105,7 +105,7 @@ function PeerSockets({ params, sockets, addresses, internal, connectionIndex, sc
   const columns = ['Sockets','Local IP:port','Owning pod','PID','FD','conntrack','Translated destination'];
   return <div className="network-screen live-screen"><Title sub={scopeLabel} end={<div className="network-actions network-peer-actions">
     <a className="btn" href={href('network', {...scope, scope:params.scope})}>Back to statistics</a>
-    <a className="btn" href={evidenceLink('sockets', peer, {kind:'all-sockets'})}>Evidence</a>
+    <a className="btn detail-action" href={evidenceLink('sockets', peer, {kind:'all-sockets'})}>Evidence</a>
     <a className="btn" href={evidenceLink('queues', peer)}>TCP Queues</a>
   </div>}>Network</Title><div className="network-body">
     <section className="panel network-peer-summary"><div><small>Peer address</small>
@@ -256,7 +256,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
     <Title sub={scopeLabel} end={<div className="network-actions">
       {(scope.node || scope.pid || scope.pod) && <a className="btn" href={href('network')}>Show all</a>}
       {selectedScope && <a className="btn" href={href('network',scope)}>Clear scope filter</a>}
-      <a className="btn" href={evidenceLink('overview', scope)}>Evidence</a>
+      <a className="btn detail-action" href={evidenceLink('overview', scope)}>Evidence</a>
     </div>}>Network</Title>
     <div className="network-body">
       {loading && <Pending label="Loading Network"/>}

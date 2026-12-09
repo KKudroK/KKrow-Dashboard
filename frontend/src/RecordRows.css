@@ -36,8 +36,7 @@
   --row-corner: var(--row-radius);
 }
 
-#main.record-row-styles .network-scope :is(.network-scopes > *, .network-socket-group-list > *)::before,
-#main.record-row-styles .provenance-screen :is(.pg-action-pill, .pg-mobile-card)::before {
+#main.record-row-styles .network-scope :is(.network-scopes > *, .network-socket-group-list > *)::before {
   display: none;
 }
 
@@ -116,7 +115,7 @@
   .indicators-select, .indicators-finding, .ioc-finding-list > a,
   .ioc-finding-list > .live-finding-card, .network-overview-row, .network-explorer > a,
   .explorer-items > a, .ci-finding-card, .ci-process-group button,
-  .pg-action-pill, .pg-mobile-card,
+  .pg-action-pill, .pg-mobile-card, .pg-entity-card,
   .network-scopes > *, .network-socket-group-list > *, .network-active-socket-filter
 )::before,
 #main.record-row-styles tbody > tr > td:first-child::before {
@@ -127,6 +126,11 @@
   border-radius: 2px;
   background: var(--row-bar);
   pointer-events: none;
+}
+
+#main.record-row-styles :is(thead th, .network-list-heading, .indicators-column-head, .indicator-source-head, .ioc-head, .list-head) {
+  border-bottom: 0;
+  box-shadow: inset 0 -2px rgb(229 233 240 / 20%);
 }
 
 /* Paint one continuous gradient across the row instead of repeating it per cell. */
@@ -156,4 +160,17 @@
 }
 #main.record-row-styles .network-record-table .network-selected td:first-child > a {
   color: inherit;
+}
+
+#main.record-row-styles .provenance-screen .pg-entity-card.is-connected,
+#main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card):is(:hover, :focus-visible, :focus-within) {
+  background: var(--row-base-fill);
+  border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .provenance-screen :is(.pg-entity-card.is-focused, .pg-action-pill.is-selected, .pg-mobile-card.is-selected) {
+  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--row-base-fill);
+  border-color: rgb(229 233 240 / 12%);
+}
+#main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card)::before {
+  inset: 6px auto 6px 0;
 }

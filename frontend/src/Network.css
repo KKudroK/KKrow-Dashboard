@@ -305,7 +305,8 @@
 }
 .network-record-table td a::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }
 .network-record-table td a:focus-visible::after { outline: 2px solid var(--blue); outline-offset: -2px; }
-.network-tcp-table th:nth-child(3) { width: 34%; }
+.network-tcp-table th:nth-child(3) { width: 27%; }
+.network-tcp-table th:nth-child(4) { width: 23%; }
 .network-evidence-grid .network-record-table.network-tcp-table :is(th, td):last-child { inline-size: min(108px, 20%); }
 .network-unix-table th:nth-child(1) { width: 34%; }
 .network-unix-table th:nth-child(2) { width: 24%; }

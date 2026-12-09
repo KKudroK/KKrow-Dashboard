@@ -41,6 +41,7 @@ pub struct SharedCatalogData {
     node_name_by_id: HashMap<String, String>,
     node_id_by_name: HashMap<String, String>,
     processes: Vec<ProcessView>,
+    process_exec_layers: HashMap<(String, String), String>,
     process_by_id: HashMap<String, usize>,
     pods: Vec<PodView>,
     functions: Vec<CatalogFunction>,
@@ -51,6 +52,17 @@ pub struct SharedCatalogData {
     activities: Vec<ActivityView>,
     pub(crate) provenance_index: crate::provenance::GraphIndex,
     activity_ev_index: HashMap<i64, (usize, BTreeSet<String>)>,
+}
+
+fn process_exec_layers(connection: &rusqlite::Connection) -> anyhow::Result<HashMap<(String, String), String>> {
+    if !connection.prepare("SELECT * FROM processes LIMIT 0")?.column_names().contains(&"exec_layer") {
+        return Ok(HashMap::new());
+    }
+    let mut statement = connection.prepare(
+        "SELECT node_id, process_key, exec_layer FROM processes WHERE exec_layer IS NOT NULL",
+    )?;
+    let rows = statement.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 impl SharedCatalogData {
@@ -73,6 +85,7 @@ impl SharedCatalogData {
         let processes = reader
             .processes(&all(), None, None, None, None, false, false)?
             .items;
+        let process_exec_layers = process_exec_layers(reader.connection())?;
         let mut process_by_id = HashMap::with_capacity(processes.len());
         for (idx, p) in processes.iter().enumerate() {
             let nid = if node_name_by_id.contains_key(&p.node_id) {
@@ -166,6 +179,7 @@ impl SharedCatalogData {
             node_name_by_id,
             node_id_by_name,
             processes,
+            process_exec_layers,
             process_by_id,
             pods,
             functions,
@@ -298,6 +312,7 @@ impl<'a> Catalog<'a> {
             })),
             "comm": p.comm,
             "exe_path": p.exe_path,
+            "exec_layer": self.shared.process_exec_layers.get(&(p.node_id.clone(), p.process_key.clone())),
             "lifecycle": p.lifecycle,
             "target_id": scoped_target,
             "raw_target_id": p.target_id,
@@ -1091,6 +1106,24 @@ pub fn function(c: &Catalog, f: &Filters, id: Option<&str>) -> ApiResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn executable_layers_keep_node_identity_and_accept_older_results() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE processes (node_id TEXT, process_key TEXT);").unwrap();
+        assert!(process_exec_layers(&connection).unwrap().is_empty());
+        connection.execute_batch(
+            "ALTER TABLE processes ADD COLUMN exec_layer TEXT;
+             INSERT INTO processes VALUES ('node-a', '1:10', 'overlay_lower');
+             INSERT INTO processes VALUES ('node-b', '1:10', 'overlay_upper');
+             INSERT INTO processes VALUES ('node-a', '2:20', NULL);",
+        ).unwrap();
+        let layers = process_exec_layers(&connection).unwrap();
+        assert_eq!(layers.len(), 2);
+        assert_eq!(layers[&("node-a".into(), "1:10".into())], "overlay_lower");
+        assert_eq!(layers[&("node-b".into(), "1:10".into())], "overlay_upper");
+        assert!(!layers.contains_key(&("node-a".into(), "2:20".into())));
+    }
 
     #[test]
     fn function_pagination_renders_only_the_requested_rows() {
