@@ -189,6 +189,14 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
 .live-workload-graph .workload-card-label { flex: 1; min-width: 0 }
 .live-workload-graph .workload-card-label :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .live-workload-graph .workload-card-label small { color: var(--muted); margin-top: 3px }
+.live-workload-graph .workload-layer-marker {
+  flex: none;
+  margin-inline-end: 2px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg);
+}
+.live-workload-graph .node.process-exited .workload-layer-marker { color: var(--muted); opacity: .75 }
 .workload-screen .workload-identity { display: grid; gap: 3px }
 .workload-screen .workload-identity small { color: var(--muted); font-size: 11px }
 .workload-steps, .workload-step-context { display: none }
@@ -199,7 +207,7 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   .live-screen .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
 
-@media (max-width: 736px) {
+@media (max-width: 900px), (max-height: 540px) {
   .app:has(> .workspace > main > .workload-screen.live-screen) {
     height: auto;
     min-height: var(--layout-dynamic-height);
@@ -210,6 +218,11 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
   }
+  .workload-screen.live-screen .graph-panel { block-size: clamp(370px, 64dvh, 580px) }
+  .workload-screen.live-screen .inspector { block-size: clamp(300px, 42dvh, 420px) }
+}
+
+@media (max-width: 736px) {
   .workload-screen.live-screen .graph-panel { block-size: clamp(370px, 68dvh, 580px) }
   .workload-screen.live-screen .inspector { block-size: clamp(300px, 39dvh, 390px) }
   .workload-screen.live-screen .graph-scroll { display: flex; flex-direction: column }

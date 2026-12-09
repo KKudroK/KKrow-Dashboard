@@ -136,10 +136,10 @@
   .recovered-editor { grid-template-columns: calc(192px + var(--explorer-extra-width, 0px)) minmax(0, 1fr) }
   .function-tab { flex-basis: 150px }
 }
-@media (max-width: 560px) {
+@media (max-width: 760px) {
   .recovered-heading { flex-wrap: wrap }
   .recovered-heading .btn { min-width: 0 }
-  .recovered-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 33px; height: max(490px, calc(var(--layout-dynamic-height) - 260px)) }
+  .recovered-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 33px; height: max(490px, calc(var(--layout-dynamic-height) - 240px)) }
   .function-explorer { border-right: 0; border-bottom: 1px solid var(--editor-edge); padding-bottom: 5px }
   .explorer-root { margin-top: 6px }
   .explorer-items { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; margin-top: 10px }

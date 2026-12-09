@@ -518,6 +518,25 @@ main:has(> .network-screen.live-screen) { width: 100%; margin-block: 0; }
   .network-session-address-summary .network-mini-bars { margin-bottom: 9px; }
 }
 
+@media (max-height: 580px) {
+  .app:has(> .workspace > main > .network-screen.live-screen):not(:has(.network-session-layout)) {
+    height: auto;
+    min-height: var(--layout-dynamic-height);
+    overflow: visible;
+  }
+  .network-body:has(> .live-network-overview) { overflow: visible; }
+}
+
+@media (max-width: 960px) {
+  .network-scopes,
+  .network-socket-group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .network-overview-grid,
+  .network-evidence-home.network-evidence-grid,
+  .network-screen .live-network-overview { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .network-body:has(> .live-network-overview),
+  .network-body:has(> .network-evidence-home) { overflow: auto; }
+}
+
 @media (max-width: 880px) {
   .network-screen .network-tabs a { padding-inline: 10px; }
   .network-peer-columns { grid-template-columns: minmax(0, 1.6fr) minmax(0, .8fr) 64px; }
@@ -554,6 +573,15 @@ main:has(> .network-screen.live-screen) { width: 100%; margin-block: 0; }
   .network-card-source { min-height: 57px; }
   .network-screen .live-network-overview { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 }
+@media (max-width: 560px) {
+  .network-screen .network-peer-summary { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; }
+  .network-screen .network-peer-summary:has(.network-peer-name) { padding-top: 18px; }
+  .network-peer-summary .network-scope-total { margin: 4px 0 0; }
+  .network-peer-name { margin-inline: 0; }
+  .network-linked .table-wrap { margin-inline: 12px; }
+  .network-mini-bars { grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
+}
+
 @media (max-width: 480px) {
   .network-evidence-summary { --summary-height: 148px; }
   .network-scope { padding-inline: 13px; }

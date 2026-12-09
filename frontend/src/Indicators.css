@@ -300,12 +300,18 @@
   .indicators-overview-grid .indicators-row-status .dot { position: absolute; right: calc(100% + 6px); }
 }
 
+@media (max-width: 900px) {
+  .indicators-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+}
 @media (max-width: 840px) {
   .indicators-row { grid-template-columns: minmax(51px, .64fr) minmax(0, 2.4fr) minmax(71px, 1.3fr) minmax(50px, .65fr) 16px; padding-inline: 8px; }
   .indicators-queue-row { grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr) minmax(64px, 1fr) 16px; }
 }
+@media (max-width: 736px), (max-height: 540px) {
+  :root:has(.v13-app.v13-indicators) { overflow: auto; }
+  .v13-app.v13-indicators { height: auto; min-height: var(--layout-dynamic-height); overflow: visible; }
+}
 @media (max-width: 736px) {
-  .indicators-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .indicators-local-empty { align-content: center; padding: 24px; }
   .indicators-local-empty svg { margin-inline-end: 0; }
   .indicators-observations .btn, .indicators-context-reputation .btn { margin-top: 24px; }

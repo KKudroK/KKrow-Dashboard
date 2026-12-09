@@ -161,8 +161,10 @@
 @media (max-height: 640px) {
   .live-ioc-details { gap: 10px; }
 }
-@media (max-width: 736px) {
+@media (max-width: 900px) {
   .ioc-details-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 736px) {
   .ioc-finding-list { max-height: none; overflow: visible; }
 }
 @media (max-width: 480px) {

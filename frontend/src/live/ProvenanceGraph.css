@@ -858,6 +858,19 @@ dialog.pg-classification-dialog {
 }
 
 /* <= 720px (Mobile): Bottom-Sheet Inspector + Single-Row Scrollable Verb Rail */
+@media (max-width: 720px), (max-height: 580px) {
+  .app:has(> .workspace > main > .provenance-screen) {
+    height: auto;
+    min-height: var(--layout-dynamic-height);
+    overflow: visible;
+  }
+  .provenance-screen .pg-workspace { flex: none; grid-template-rows: auto; }
+  .provenance-screen .pg-canvas-panel > :is(.pg-flow-scroll, .pg-mobile-list) {
+    min-height: clamp(300px, 56dvh, 580px);
+    max-height: 75dvh;
+  }
+}
+
 @media (max-width: 720px) {
   .pg-screen { gap: 12px; }
   .pg-toolbar { padding: 12px 14px; }
@@ -1112,4 +1125,13 @@ dialog.pg-classification-dialog {
 @media (max-width: 720px) {
   .pg-toolbar .live-filter-options { max-width: min(240px, calc(var(--layout-width) * .52)); }
   .pg-toolbar .live-filter-left:last-child .live-filter-options { left: auto; right: 0; }
+}
+
+@media (max-width: 480px) {
+  .pg-triple-visual { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pg-triple-sep { transform: rotate(90deg); justify-self: start; }
+}
+
+@media (max-width: 360px) {
+  .panel.pg-kpi-strip { grid-template-columns: minmax(0, 1fr); }
 }
