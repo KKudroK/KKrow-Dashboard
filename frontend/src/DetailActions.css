@@ -59,7 +59,7 @@
   .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
   :is(.network-screen, .indicators-screen, .ioc-details) .btn:not(.live-filter-trigger),
   .network-screen .network-evidence-home .network-explorer > a,
-  .recovered :is(.explorer-items > a, .function-tab-close),
+  .recovered .explorer-items > a,
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker > summary
 ):is(:active, [aria-current]:not([aria-current="false"]), [aria-selected="true"]):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles .cfg-screen .live-cfg-picker[open] > summary {
@@ -67,15 +67,31 @@
   border-color: rgb(0 26 255 / 20%);
 }
 
-#main.record-row-styles .recovered :is(.explorer-items > a, .function-tab > [role="tab"], .function-tab-close) {
+#main.record-row-styles .recovered .explorer-items > a {
   border-radius: 0;
 }
-#main.record-row-styles .recovered :is(.function-tab > [role="tab"], .function-tab-close) {
-  border: 1px solid transparent;
-}
-#main.record-row-styles .recovered :is(.explorer-items > a, .function-tab > [role="tab"], .function-tab-close):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
+#main.record-row-styles .recovered .explorer-items > a:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
   background: transparent;
   border-color: rgb(0 26 255 / 65%);
+}
+#main.record-row-styles .recovered .function-tab > [role="tab"] {
+  border: 0;
+  border-radius: 0;
+}
+#main.record-row-styles .recovered .function-tab > [role="tab"]:is(:hover, :focus-visible) {
+  background: transparent;
+  outline: none;
+}
+#main.record-row-styles .recovered .function-tab-close {
+  border-radius: 4px;
+}
+#main.record-row-styles .recovered .function-tab-close:hover {
+  background: rgb(229 233 240 / 12%);
+  color: #E5E9F0;
+}
+#main.record-row-styles .recovered .function-tab-close:focus-visible {
+  outline: 1px solid rgb(0 26 255 / 75%);
+  outline-offset: -1px;
 }
 #main.record-row-styles .recovered .explorer-items > a::before { display: none; }
 #main.record-row-styles :is(.recovered, .cfg-screen .live-cfg-options) .cfg-function-scope {
@@ -102,10 +118,13 @@
   background: rgb(0 26 255 / 20%);
   color: #E5E9F0;
 }
-/* DetailActions.css 105~108번 줄: 탭 전체(.function-tab)에 배경색 적용 */
 #main.record-row-styles .recovered .function-tab:has(a[aria-selected="true"]) {
   background: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--detail-button-fill);
-  border-color: rgb(0 26 255 / 20%); /* 필요 시 border: 1px solid rgb(0 26 255 / 20%) 등 테두리 조정 */
+  border-color: rgb(0 26 255 / 20%);
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 20%);
+}
+#main.record-row-styles .recovered .function-tab:has(> [role="tab"]:is(:hover, :focus-visible)) {
+  box-shadow: inset 0 0 0 1px rgb(0 26 255 / 65%);
 }
 
 #main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen, .provenance-screen, .indicators-screen, .ioc-details) {
