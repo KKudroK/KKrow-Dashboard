@@ -14,9 +14,8 @@
   :is(.network-categories, .network-external-types) .btn,
   .live-cfg-picker:not([open]) > summary,
   :where(.network-detail, .network-detail-actions, .neighbor-detail, .cfg-detail-content,
-    .ioc-details, .indicators-context-reputation, .network-pod-diff-result,
-    .pg-drawer-body, .ci-record, .memory-detail, .v13-detail) .btn,
-  .network-pod-diff-record-link, .network-pod-diff-internal-row .btn
+    .ioc-details, .indicators-context-reputation,
+    .pg-drawer-body, .ci-record, .memory-detail, .v13-detail) .btn
 ) {
   background: var(--detail-button-fill);
   color: #E5E9F0;
@@ -152,6 +151,9 @@
   }
 }
 
+#main.record-row-styles .network-screen .network-tabs > a[href*="view=evidence"] {
+  border-radius: 4px 4px 0 0;
+}
 #main.record-row-styles .network-screen .network-tabs > a:is(:hover, :focus-visible) {
   background: transparent;
   box-shadow: inset 0 0 0 1px rgb(0 26 255 / 65%);
@@ -159,6 +161,8 @@
 #main.record-row-styles .network-screen .network-tabs > a:is(:active, .active, [aria-current]:not([aria-current="false"])) {
   background: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--detail-button-fill);
   box-shadow: inset 0 0 0 1px rgb(0 26 255 / 20%);
+
+  &[href*="view=evidence"] { background-clip: padding-box; }
 }
 
 #main.record-row-styles .network-evidence-home .network-explorer > a > svg:last-child { color: inherit; }

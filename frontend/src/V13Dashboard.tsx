@@ -201,9 +201,10 @@ function Detail({ section, row, english, pending = false }: {
 
 export default function V13Dashboard() {
   const { page: route, params: routeParams } = useRoute();
-  const page = route === 'evidence' ? 'workload' : route;
+  const openWorkload = route === 'evidence' || route === 'pod-diff';
+  const page = openWorkload ? 'workload' : route;
   const preventDrag = usePreventDrag(page === 'indicators');
-  const params = route === 'evidence' ? {} : routeParams;
+  const params = openWorkload ? {} : routeParams;
   const workload = page === 'workload' || (page === 'pods' && params.view !== 'records');
   const memoryEvidence = workload && ['resources', 'execution', 'stacks'].includes(params.evidence || '');
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };

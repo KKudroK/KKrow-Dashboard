@@ -160,8 +160,3 @@ export const callSamples = ([
 ] satisfies (Pick<CallSample, 'id' | 'name'> & Partial<CallSample>)[]).map((call): CallSample => ({
   state: 'complete', path: '/scenario/control.sock', stream: 1, grpc: 0, fragments: 2, ...call
 }));
-
-export const diffSamples = [
-  { id: 'LAB-DIFF-1', name: 'natural', baseline: 11, compared: 0 },
-  { id: 'LAB-DIFF-2', name: 'copied', baseline: 11, compared: 1, tlsChainCount: 1 }
-];

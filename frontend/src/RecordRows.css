@@ -5,6 +5,7 @@
   --row-base-fill: linear-gradient(106deg, rgb(59 66 82 / 60%) 8%, rgb(46 52 64 / 60%) 86%);
   --row-hover-fill: linear-gradient(106deg, rgb(0 26 255 / 16%) 8%, rgb(0 26 255 / 6%) 86%), var(--row-base-fill);
   --row-selected-fill: linear-gradient(106deg, rgb(0 26 255 / 34%) 8%, rgb(0 26 255 / 18%) 86%), var(--row-base-fill);
+  --row-action-fill: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--row-base-fill);
 }
 
 #main.record-row-styles :is(
@@ -162,9 +163,13 @@
   --row-outline: var(--row-edge);
   --row-corner: 12px;
 }
-#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:active, .network-selected, :has([aria-current]:not([aria-current="false"]))),
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a[href]:active) {
+  --row-fill: var(--row-action-fill);
+  --row-corner: 12px;
+}
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(.network-selected, :has([aria-current]:not([aria-current="false"]))),
 #main.record-row-styles :is(.indicators-screen, .ioc-details) :is(.indicators-list > a.indicators-select, .indicators-records > a.indicators-finding, .ioc-finding-list > a):is(:active, [aria-current]:not([aria-current="false"])) {
-  --row-fill: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--row-base-fill);
+  --row-fill: var(--row-action-fill);
   --row-edge: rgb(0 26 255 / 20%);
   --row-outline: var(--row-edge);
   --row-corner: 12px;
@@ -175,6 +180,11 @@
 #main.record-row-styles table {
   border-collapse: separate;
   border-spacing: 0 4px;
+}
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table {
+  border-spacing: 0;
+
+  & > tbody > tr > td > a::after { border-radius: var(--row-corner); }
 }
 #main.record-row-styles tbody > tr {
   border: 0;
