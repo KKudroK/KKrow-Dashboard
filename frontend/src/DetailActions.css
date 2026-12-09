@@ -5,7 +5,7 @@
 }
 
 #main .workload-screen .bottom-actions .btn,
-#main.record-row-styles :where(.network-screen) .btn:not(.live-filter-trigger),
+#main.record-row-styles :where(.network-screen, .indicators-screen, .ioc-details) .btn:not(.live-filter-trigger),
 #main.record-row-styles :is(
   .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .pg-verb-chip, .recovered-heading > .btn,
   .network-statistics-back,
@@ -44,7 +44,7 @@
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
   .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
-  .network-screen .btn:not(.live-filter-trigger),
+  :is(.network-screen, .indicators-screen, .ioc-details) .btn:not(.live-filter-trigger),
   .network-screen .network-evidence-home .network-explorer > a,
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker:not([open]) > summary
 ):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
@@ -55,7 +55,7 @@
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
   .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
-  .network-screen .btn:not(.live-filter-trigger),
+  :is(.network-screen, .indicators-screen, .ioc-details) .btn:not(.live-filter-trigger),
   .network-screen .network-evidence-home .network-explorer > a,
   .recovered :is(.explorer-items > a, .function-tab > [role="tab"], .function-tab-close),
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker > summary
@@ -105,7 +105,7 @@
   border-color: var(--editor-edge);
 }
 
-#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen, .provenance-screen) {
+#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen, .provenance-screen, .indicators-screen, .ioc-details) {
   & .live-filter-trigger {
     background: #2E3440;
     border-color: rgb(229 233 240 / 12%);

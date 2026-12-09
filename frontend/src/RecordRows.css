@@ -154,13 +154,15 @@
   box-shadow: inset 0 -2px rgb(229 233 240 / 20%);
 }
 
-#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:hover, :focus-within) {
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:hover, :focus-within),
+#main.record-row-styles :is(.indicators-screen, .ioc-details) :is(.indicators-list > a.indicators-select, .indicators-records > a.indicators-finding, .ioc-finding-list > a):is(:hover, :focus-visible) {
   --row-fill: transparent;
   --row-edge: rgb(0 26 255 / 65%);
   --row-outline: var(--row-edge);
   --row-corner: 12px;
 }
-#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:active, .network-selected, :has([aria-current]:not([aria-current="false"]))) {
+#main.record-row-styles .network-screen .network-evidence-grid .network-record-table > tbody > tr:has(a):is(:active, .network-selected, :has([aria-current]:not([aria-current="false"]))),
+#main.record-row-styles :is(.indicators-screen, .ioc-details) :is(.indicators-list > a.indicators-select, .indicators-records > a.indicators-finding, .ioc-finding-list > a):is(:active, [aria-current]:not([aria-current="false"])) {
   --row-fill: linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)), var(--row-base-fill);
   --row-edge: rgb(0 26 255 / 20%);
   --row-outline: var(--row-edge);
