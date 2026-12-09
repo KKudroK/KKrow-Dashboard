@@ -147,23 +147,28 @@ function SourceRecords({ row, tab }: { row: Row; tab: string }) {
   const matched = (records?: Row[]) => records?.filter(matchesSocket);
   const data = matched(buffers?.items);
   const decoded = matched(calls?.items);
+  const loading = !buffers || (tab === 'unix' && !calls);
+  const showCalls = tab === 'unix' && Boolean(calls?.error || decoded?.length || (!calls && callPreview?.some(matchesSocket)));
+  const showBuffers = Boolean(buffers?.error || data?.length || (!buffers && bufferPreview?.some(matchesSocket)));
+  if (!loading && !showCalls && !showBuffers) return null;
   return <div className="network-linked-data">
-    {tab === 'unix' && <><h4>Calls recovered from this socket</h4>
+    {showCalls && <><h4>Calls recovered from this socket</h4>
       {calls?.error ? <p role="alert">{calls.error}</p> : !decoded ?
-        <LoadingRows label="Loading linked calls" hasRecords={callPreview?.some(matchesSocket) ?? false}/> : !decoded.length ? <small>No linked calls were recorded.</small> :
+        <LoadingRows label="Loading linked calls" hasRecords={callPreview?.some(matchesSocket) ?? false}/> :
         decoded.map(call => <details key={String(call.session_id)}><summary>{shown(call.method || call.session_id)}</summary>
           <Facts items={tables.calls.fields.map(([label, key]) => [label, field(call, key)])}/>
           {typeof call.preview_text === 'string' && call.preview_text && <pre className="live-field">{call.preview_text}</pre>}
         </details>)}</>}
-    <h4>{tab === 'queues' ? 'Recovered queue buffers' : 'Recovered Unix socket buffers'}</h4>
+    {showBuffers && <><h4>{tab === 'queues' ? 'Recovered queue buffers' : 'Recovered Unix socket buffers'}</h4>
     {buffers?.error ? <p role="alert">{buffers.error}</p> : !data ?
-      <LoadingRows label="Loading socket buffers" hasRecords={bufferPreview?.some(matchesSocket) ?? false}/> : !data.length ? <small>No buffers recorded.</small> :
+      <LoadingRows label="Loading socket buffers" hasRecords={bufferPreview?.some(matchesSocket) ?? false}/> :
       data.map(buffer => <details key={String(buffer.buffer_id)}><summary>{shown(buffer.direction)} / {shown(buffer.byte_length)} B</summary>
         <Facts items={[['Recovery source', shown(buffer.buffer_kind)], ['Observation state', shown(buffer.temporal_state)],
           ['Socket address', shown(buffer.sock_addr)], ['Owning process', shown(buffer.comm)], ['PID', shown(buffer.host_pid)],
           ['FD', shown(buffer.fd)], ['TCP sequence', shown(buffer.tcp_seq)]]}/>
         {typeof buffer.preview_text === 'string' && buffer.preview_text && <pre className="live-field">{buffer.preview_text}</pre>}
-      </details>)}
+      </details>)}</>}
+    {loading && !showCalls && !showBuffers && <Pending label="Loading linked socket records"/>}
   </div>;
 }
 
