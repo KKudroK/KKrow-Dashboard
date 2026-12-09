@@ -107,11 +107,11 @@
 .recovered-source code, .cfg-screen .cfg-snippet pre { font-family: var(--font-family); tab-size: 4 }
 .recovered-source code { white-space: pre; padding-right: 16px; color: #c9cfd6 }
 .syntax-comment { color: rgb(229 233 240 / 80%) }
-.syntax-keyword { color: rgb(127 36 217 / 80%) }
-.syntax-function { color: rgb(0 26 255 / 80%) }
+.syntax-keyword { color: color-mix(in srgb, rgb(127 36 217 / 90%) 70%, rgb(229 233 240 / 90%) 30%) }
+.syntax-function { color: color-mix(in srgb, rgb(0 26 255 / 70%) 50%, rgb(229 233 240 / 70%) 50%) }
 .syntax-label { color: rgb(229 233 240 / 80%) }
-.syntax-number { color: rgb(255 146 2 / 80%) }
-.syntax-string { color: rgb(44 245 29 / 80%) }
+.syntax-number { color: rgb(255 146 2 / 70%) }
+.syntax-string { color: rgb(44 245 29 / 70%) }
 .cfg-function-scope { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-deep); }
 .cfg-function-scope a { flex: 1; padding: 5px 4px; text-align: center; font-size: 12px; border-radius: 3px; color: #aeb8c5; }
 .cfg-function-scope a[aria-current] { background: var(--selection-bg); color: var(--fg); font-weight: 700; }

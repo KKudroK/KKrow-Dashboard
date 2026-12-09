@@ -47,29 +47,24 @@
   z-index: 1;
 }
 
-.pg-screen [data-temporal-state] { --pg-temporal-color: rgb(229 233 240 / 70%); }
-.pg-screen [data-temporal-state="residual"] { --pg-temporal-color: var(--accent-danger); }
-.pg-screen [data-temporal-state="retained"] { --pg-temporal-color: var(--accent-comparison); }
-.pg-screen [data-temporal-state="in_progress"] { --pg-temporal-color: var(--accent-success); }
-
 .pg-curve {
   fill: none;
-  stroke: var(--pg-temporal-color);
+  stroke: #E5E9F0;
   stroke-width: 1.45;
-  opacity: 0.56;
+  opacity: 0.2;
   transition: stroke 0.14s ease, opacity 0.14s ease, stroke-width 0.14s ease;
 }
 
-.pg-curve[data-temporal-state="residual"] { stroke-dasharray: 4 4; }
-
 .pg-curve.is-active {
-  opacity: 1;
+  stroke: #001AFF;
+  opacity: 0.4;
   stroke-width: 2.3;
 }
 
-.pg-curve.is-dimmed { opacity: 0.12; }
+.pg-curve.is-dimmed { opacity: 0.06; }
 
-.pg-marker { fill: var(--pg-temporal-color); }
+.pg-marker-default { fill: #E5E9F0; }
+.pg-marker-active { fill: #001AFF; }
 
 .pg-tri-grid {
   position: relative;

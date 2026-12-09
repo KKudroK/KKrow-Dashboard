@@ -323,7 +323,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const error = paged?.error || sessions?.error || arp?.error || filteredConntrack?.error;
   const selected = (requested ? rows.find(r => rowKey(r, table) === requested) : undefined)
     ?? (!requested || hasAddressFilter ? rows[0] : undefined);
-  const waiting = (loading || (!isCalls && pending)) && !error && !needsNodeScope;
+  const waiting = (loading || (!isCalls && tab !== 'sessions' && pending)) && !error && !needsNodeScope;
   const previewAddress = hasAddressFilter ? networkAddressMatch(addressFilter) : undefined;
   const previewBatch = !waiting ? emptyRows : (
     collection ? callPreview?.items ?? pagedRows : sessionPreview?.filter(row => matchesSessionGroup(row, group)) ?? arpPreview ??
@@ -333,7 +333,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const previewRows = !waiting ? emptyRows : (!socketFilter || params.socket_group) && rows.length ? rows
     : scrollRecords || collection ? previewBatch : previewBatch.slice((pageParam - 1) * size, pageParam * size);
   const knownNeighborTotal = tab === 'arp' && !hasAddressFilter ? neighbors?.data?.total ?? 0 : 0;
-  const awaitingRows = tab !== 'unix' && ((loading && !(tab === 'arp' && neighbors?.data?.total === 0)) ||
+  const awaitingRows = tab !== 'unix' && tab !== 'sessions' && ((loading && !(tab === 'arp' && neighbors?.data?.total === 0)) ||
     (isCtx && !needsFilteredConntrack && conntrackLoading) || (isRef && referencesLoading) ||
     (!collection && !isCtx && !isRef && (sockTable || tab === 'queues') && socketsLoading && hasRecordedSockets));
   const knownRows = Math.max(previewRows.length, knownNeighborTotal, callCountOnPage);
@@ -491,7 +491,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
               </div> : error ? <p className="v13-error" role="alert">{error}</p> : !waiting && !rows.length ? <Empty>
                 {hasAddressFilter ? 'No records match this address or port.' : emptyQueue ? 'No TCP queue records.' :
                   (sockTable && !isRef && !isCtx && emptySocketsLabel) || 'No records match these filters.'}
-              </Empty> : waiting && isCalls && !showTableSkeleton ? <Pending label="Loading records"/> :
+              </Empty> : waiting && (isCalls || tab === 'sessions') && !showTableSkeleton ? <Pending label="Loading records"/> :
                 <div ref={tableWrap} className={scrollRecords ? 'table-wrap network-scroll-list' : 'table-wrap'}
                   role="region" aria-label="Recorded network evidence" tabIndex={waiting ? undefined : 0}>
                   {waiting && <Pending label="Loading records"/>}

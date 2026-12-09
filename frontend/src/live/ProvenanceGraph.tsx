@@ -268,7 +268,6 @@ interface CurveGeom {
   source: string;
   target: string;
   d: string;
-  temporalState: keyof typeof TEMPORAL_META;
   isRight: boolean;
 }
 
@@ -291,7 +290,7 @@ function ActivityRow({ edge, mobile = false, loading = false }: {
   const temporal = TEMPORAL_META[temporalGroup(edge.temporal_state)];
   const evidence = `Evidence (${edge.evidence_count.toLocaleString('en-US')})`;
   return <div className="pg-action-row">
-    <span className={`pg-temp-dot pg-temp-${temporal.tone}`} title={temporal.description}>
+    <span className={`pg-temp-dot pg-temp-${temporal.tone}`} title={temporal.label + ': ' + temporal.description}>
       <i aria-hidden="true" />
     </span>
     <span className="pg-verb-name" title={mobile ? undefined : verbTitle(edge.verb)}>
@@ -575,15 +574,14 @@ function DirectedFlowCanvas({
         const mid = edgePos.get(String(e.activity_id));
         if (!s || !o || !mid) continue;
 
-        const temporalState = temporalGroup(e.temporal_state);
         const dx1 = (mid.left - s.right) * 0.5;
         const dLeft = `M ${s.right} ${s.midY} C ${s.right + dx1} ${s.midY}, ${mid.left - dx1} ${mid.midY}, ${mid.left} ${mid.midY}`;
         const dx2 = (o.left - mid.right) * 0.5;
         const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left} ${o.midY}`;
 
         next.push(
-          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, temporalState, isRight: false },
-          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, temporalState, isRight: true },
+          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, isRight: false },
+          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, isRight: true },
         );
       }
       setGeoms(next);
@@ -622,7 +620,8 @@ function DirectedFlowCanvas({
   const layers: CurveGeom[][] = [[], [], []];
   for (const curve of geoms) {
     const emphasized = curve.edgeId === selectedId || curve.edgeId === hoveredEdge;
-    const connected = curve.source === hoveredNode || curve.target === hoveredNode;
+    const connected = curve.source === hoveredNode || curve.target === hoveredNode ||
+      (focusedNodeId != null && (selectedSide === 'subject' ? curve.source === focusedNodeId : curve.target === focusedNodeId));
     layers[emphasized ? 2 : connected ? 1 : 0].push(curve);
   }
 
@@ -636,7 +635,7 @@ function DirectedFlowCanvas({
         aria-hidden="true"
       >
         <defs>
-          {Object.keys(TEMPORAL_META).map(state => <marker
+          {['default', 'active'].map(state => <marker
             key={state}
             id={arrowId + '-' + state}
             viewBox="0 0 10 9"
@@ -647,7 +646,7 @@ function DirectedFlowCanvas({
             markerUnits="userSpaceOnUse"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker" data-temporal-state={state}/>
+            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className={'pg-marker-' + state}/>
           </marker>)}
         </defs>
         {layers.flatMap((curves, layer) => curves.map(c => (
@@ -659,8 +658,7 @@ function DirectedFlowCanvas({
                 (layer > 0 ? ' is-active' : '') +
                 (activeEdge && layer === 0 ? ' is-dimmed' : '')
               }
-              data-temporal-state={c.temporalState}
-              markerEnd={c.isRight ? `url(#${arrowId}-${c.temporalState})` : undefined}
+              markerEnd={c.isRight ? `url(#${arrowId}-${layer > 0 ? 'active' : 'default'})` : undefined}
             />
         )))}
       </svg>
@@ -1681,10 +1679,10 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : !isCompactFlow && (
-                    <div className="pg-legend-inline" role="group" aria-label="Connection states and evidence types">
+                    <div className="pg-legend-inline" role="group" aria-label="Card states and evidence types">
                       {Object.entries(TEMPORAL_META).filter(([state]) => state !== 'unknown' || edges?.some(edge => temporalGroup(edge.temporal_state) === 'unknown'))
-                        .map(([state, meta]) => <span key={state} title={meta.description}>
-                          <i className="pg-legend-line" data-temporal-state={state} aria-hidden="true"/>{meta.label}
+                        .map(([state, meta]) => <span className={'pg-temp-dot pg-temp-' + meta.tone} key={state} title={meta.description}>
+                          <i aria-hidden="true"/>{meta.label}
                         </span>)}
                       <EvidenceKind kind="recovered"/>
                       <EvidenceKind kind="memory"/>

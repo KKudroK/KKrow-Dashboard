@@ -112,7 +112,7 @@
 .network-peer-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 96px; }
 .network-unresolved-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 15px; }
 .network-unresolved-columns > svg { color: var(--muted); }
-.network-list-heading { min-height: 40px; color: var(--muted); font-size: 12px; }
+.network-list-heading { min-height: 40px; color: var(--fg); font-size: 13px; font-weight: 500; }
 .network-list-heading span:last-child { text-align: right; padding-right: 18px; }
 .network-overview-row { min-height: 60px; border: 1px solid transparent; border-bottom-color: var(--subtle); position: relative; font-size: 14px; }
 .network-overview-row:not([aria-current]):hover { border-color: var(--selection-border); border-radius: 6px; background: var(--selection-hover-bg); }
