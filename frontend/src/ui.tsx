@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, SearchX } from 'lucide-react';
+import { flushSync } from 'react-dom';
 import type { RouteParams, UrlParams } from './routeTypes';
 
 export type Metric = readonly [label: string, value: ReactNode, color?: string];
@@ -26,6 +27,21 @@ export function href(page: string, params: RouteParams = {}) {
   return '#/' + page + (query ? '?' + query : '');
 }
 export function go(page: string, params?: RouteParams) { window.location.hash = href(page, params); }
+
+export function selectTableRow(event: React.MouseEvent<HTMLTableElement>, route = '#/') {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const link = event.target instanceof Element
+    ? event.target.closest<HTMLAnchorElement>('tbody > tr > td:first-child > a[href]')
+    : null;
+  if (!link?.getAttribute('href')?.startsWith(route)) return;
+
+  event.preventDefault();
+  if (link.hash === window.location.hash) return;
+  // Keep pressed and selected rows on the same paint.
+  const oldURL = window.location.href;
+  window.history.pushState(null, '', link.hash);
+  flushSync(() => window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href })));
+}
 export function PanelHead({ title, sub, end }: { title: ReactNode; sub?: ReactNode; end?: ReactNode }) {
   return <header className="panel-head"><div><h2>{title}</h2>{sub && <small>{sub}</small>}</div>{end}</header>;
 }

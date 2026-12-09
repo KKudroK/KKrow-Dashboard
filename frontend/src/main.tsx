@@ -57,7 +57,7 @@ function DashboardShell({ current, children }: { current: string; children: Reac
 
 function Dashboard() {
   const { page, params } = useRoute();
-  if (page === 'provenance' || page === 'activities') return <V13Dashboard/>;
+  if (page === 'provenance' || page === 'activities' || page === 'pod-diff') return <V13Dashboard/>;
   const screen = screens.find(screen => screen.id === page) || screens[0];
   return <DashboardShell current={screen.id}>
     <DemoView page={page} params={params} screen={screen}/>

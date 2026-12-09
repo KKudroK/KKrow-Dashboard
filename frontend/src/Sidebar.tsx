@@ -1,4 +1,4 @@
-import { GitFork } from 'lucide-react';
+import { Crosshair, GitFork } from 'lucide-react';
 import { href } from './ui';
 import workloadIcon from './assets/shell/workload.png';
 import cfgIcon from './assets/shell/cfg.png';
@@ -10,6 +10,7 @@ const screens = [
   { id: 'cfg', name: 'CFG', icon: cfgIcon },
   { id: 'network', name: 'Network', icon: networkIcon },
   { id: 'provenance', name: 'Provenance Graph', icon: null },
+  { id: 'pod-diff', name: 'Pod Diff', icon: null },
   { id: 'indicators', name: 'Indicators', icon: indicatorsIcon },
 ];
 export default function Sidebar({ current, language = 'ko' }: {
@@ -29,7 +30,8 @@ export default function Sidebar({ current, language = 'ko' }: {
         aria-label={name}
         title={name}
       >
-        {icon ? <img src={icon} alt="" width="20" height="20"/> : <GitFork size={18} aria-hidden="true"/>}
+        {icon ? <img src={icon} alt="" width="20" height="20"/> : id === 'pod-diff'
+          ? <Crosshair size={18} aria-hidden="true"/> : <GitFork size={18} aria-hidden="true"/>}
         <span>{name}</span>
       </a>)}
     </nav>
