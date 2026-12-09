@@ -6,8 +6,19 @@ import { pageSize, usePage, useApi, QueryState, shortContainerId, shown, type Li
 import type { Container, Page, Process, RouteParams, UrlParams, Workload as WorkloadRow } from './contracts';
 import NodeFilter from './NodeFilter';
 import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 
 type ContainerChoice = Omit<Container, 'container_id'> & { container_id: string | null };
+
+const layerHelp = [
+  '컨테이너에 낯선 프로그램이 추가됐는지 살펴보는 기능입니다.',
+  '',
+  'Lower: 이미지에 원래 들어 있던 프로그램입니다.',
+  'Upper: 컨테이너 실행 후 추가되거나 변경됐을 가능성이 있는 프로그램입니다.',
+  'All layers: 분류되지 않은 프로그램까지 모두 보여줍니다.',
+  '',
+  'Upper에서 낯선 프로그램을 발견하면 네트워크 연결과 실행 흔적을 함께 확인해 보세요. 이 분류는 조사할 대상을 좁히는 단서입니다.',
+].join('\n');
 
 function workloadsInLayer(items: readonly WorkloadRow[], layer?: string, selection: UrlParams = {}) {
   if (!layer) return items;
@@ -188,13 +199,16 @@ export default function Workload({ params, activeCase }: LiveScreenProps) {
           end={<div className="live-actions">
             <NodeFilter language="en" nodes={activeCase.nodes} selected={node}
               onChange={value => go('workload', { node: value, exec_layer: layer })}/>
-            <FilterMenu language="en" name="Layer" allLabel="All layers" selected={layer}
-              options={[{ id: 'overlay_lower', name: 'Lower' }, { id: 'overlay_upper', name: 'Upper' }]}
-              onChange={value => go('workload', {
-                ...params, node, pod: pod?.id ?? podId, container: container?.id ?? containerId,
-                process_id: selectedProcess?.id ?? processId, process: selectedProcess ? undefined : params.process,
-                exec_layer: value || undefined
-              })}/>
+            <div className="live-filter-control">
+              <span>Layer<HelpTip text={layerHelp} lang="ko" align="right"/></span>
+              <FilterMenu language="en" name="Layer" hideLabel allLabel="All layers" selected={layer}
+                options={[{ id: 'overlay_lower', name: 'Lower' }, { id: 'overlay_upper', name: 'Upper' }]}
+                onChange={value => go('workload', {
+                  ...params, node, pod: pod?.id ?? podId, container: container?.id ?? containerId,
+                  process_id: selectedProcess?.id ?? processId, process: selectedProcess ? undefined : params.process,
+                  exec_layer: value || undefined
+                })}/>
+            </div>
           </div>}/>
         <QueryState query={workloads} language="en" fallback={showWorkloadSkeleton ?
           <WorkloadGraphSkeleton counts={{ pods: pendingPodCount, containers: previewContainers.length, processes: previewProcesses?.length ?? 0 }}
