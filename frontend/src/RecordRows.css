@@ -212,3 +212,18 @@
 #main.record-row-styles .provenance-screen :is(.pg-entity-card, .pg-action-pill, .pg-mobile-card)::before {
   inset: 6px auto 6px 0;
 }
+
+
+/* Indicators: 기존 12px 라운드를 적용하고 행 너비에 맞춤 */
+#main.record-row-styles .live-indicators .indicators-list
+  > a.indicators-select:not([aria-current]):not(:active):is(:hover, :focus-visible) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+
+  /* 기존 테두리 두께 */
+  border-width: 1px;
+
+  /* 기존 Indicators hover 라운드 */
+  --row-corner: 12px;
+}
