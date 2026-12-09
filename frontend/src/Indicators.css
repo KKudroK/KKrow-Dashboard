@@ -38,6 +38,14 @@
   min-height: 623px;
 }
 .indicators-screen .panel-head { min-height: 66px; padding: 10px 19px; }
+.indicators-brand-title { display: inline-flex; align-items: center; gap: 9px; }
+.indicators-vt-logo {
+  flex: none;
+  width: 22px;
+  height: 20px;
+  background: #E5E9F0;
+  mask: url('./assets/virustotal.svg') center / contain no-repeat;
+}
 .indicators-list { padding: 8px 18px 16px; }
 .indicators-overview-grid .indicators-list { padding-inline: 19px; }
 .indicators-overview-grid .indicators-select { min-height: 68px; border-bottom-color: transparent; }

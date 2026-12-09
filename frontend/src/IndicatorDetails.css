@@ -75,6 +75,20 @@
 .live-ioc-details .page-title { flex: none; margin-bottom: 0; }
 .live-ioc-details .page-title > div { min-width: 0; }
 .live-ioc-details .page-title h1 { overflow-wrap: anywhere; }
+.indicator-detail-heading { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 100%; }
+.indicator-detail-heading > .mono { min-width: 0; }
+.indicator-type-badge {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid rgb(229 233 240 / 18%);
+  border-radius: 6px;
+  background: #2E3440;
+  color: rgb(229 233 240 / 80%);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: .02em;
+}
 .indicator-detail-panels { display: flex; flex-direction: column; flex: 1 1 0; gap: inherit; min-height: 0; }
 .indicator-detail-panels > .panel { min-height: 0; }
 .indicator-detail-panels > .panel > .panel-head { flex: none; }

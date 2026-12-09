@@ -144,13 +144,14 @@ function DetailPage({ item, detail, preview, back }: {
 }) {
   const score = item && reputation(item);
   return <div className="ioc-details live-ioc-details">
-    <Title sub={item && kindLabel(item.kind)} end={<a className="btn" href={back}>Back to list</a>}>
-      {item ? <span className="mono">{item.value}</span> : 'Indicator Details'}
+    <Title end={<a className="btn" href={back}>Back to list</a>}>
+      {item ? <span className="indicator-detail-heading"><span className="mono">{item.value}</span>
+        <span className="indicator-type-badge">{kindLabel(item.kind)}</span></span> : 'Indicator Details'}
     </Title>
     {!item && <Pending label="Loading indicator details"/>}
     <div className="indicator-detail-panels" role="region" aria-label="Indicator details" tabIndex={0}>
       <section className="panel indicator-report" aria-label="VirusTotal Results">
-        <PanelHead title="VirusTotal Results" end={item?.status === 'completed' && <small>Saved report</small>}/>
+        <PanelHead title={<span className="indicators-brand-title"><span className="indicators-vt-logo" aria-hidden="true"/>VirusTotal Results</span>} end={item?.status === 'completed' && <small>Saved report</small>}/>
         <div className="indicator-report-body" role="region" aria-label="VirusTotal report data" tabIndex={0}>
           {score && <div className="indicator-report-summary">
             <strong className={'indicator-verdict ' + score.tone}>{score.text}</strong>
@@ -268,7 +269,7 @@ export default function Indicators({ params }: { params: UrlParams }) {
   return <div className="indicators-screen indicators-dashboard live-indicators live-screen">
     <Title>Indicators</Title>
     <section className="panel indicators-results">
-      <PanelHead title="VirusTotal Detections" sub={knownList ?
+      <PanelHead title={<span className="indicators-brand-title"><span className="indicators-vt-logo" aria-hidden="true"/>VirusTotal Detections</span>} sub={knownList ?
         knownList.total.toLocaleString('en-US') + (knownList.total === 1 ? ' detection' : ' detections') +
         (knownList.total ? ' from saved reports' : '') : undefined}
         end={<FilterMenu language="en" allLabel="All" name="Type" options={kindOptions} selected={kind} onChange={kind => updateFilter({ kind })}/>}/>
