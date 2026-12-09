@@ -124,13 +124,13 @@ function PeerSockets({ params, sockets, addresses, internal, connectionIndex, sc
             const connections = socketConnections(row, connectionIndex);
             const destinations = [...new Set(connections.map(translatedDestination))];
             return <tr key={key}><td><a href={evidenceLink('sockets',peer,{kind:'all-sockets',row:key})}>{String(row.sock_addr)}</a></td>
-              <td>{endpoint(row.src_ip,row.src_port)}</td><td>{[...new Set(pods)].join(', ') || '—'}</td>
-              <td>{[...new Set(row.owners.map(o=>o.host_pid))].join(', ') || '—'}</td><td>{row.owners.map(o=>o.fd).join(', ') || '—'}</td>
+              <td>{endpoint(row.src_ip,row.src_port)}</td><td>{[...new Set(pods)].join(', ') || 'N/A'}</td>
+              <td>{[...new Set(row.owners.map(o=>o.host_pid))].join(', ') || 'N/A'}</td><td>{row.owners.map(o=>o.fd).join(', ') || 'N/A'}</td>
               <td>{connections.length ? <ul className="network-socket-owners">{connections.map(connection => {
                 const id = rowKey(connection, tables.conntrack);
                 return <li key={id}><a href={evidenceLink('sockets', {node:row.node_id}, {kind:'conntrack', row:id})}>{String(connection.ct_addr)}</a></li>;
-              })}</ul> : '—'}</td>
-              <td>{destinations.length > 1 ? 'Multiple candidates' : destinations[0] || '—'}</td></tr>;
+              })}</ul> : 'N/A'}</td>
+              <td>{destinations.length > 1 ? 'Multiple candidates' : destinations[0] || 'N/A'}</td></tr>;
           })}</tbody>}</table></div> : !pending && <Empty>No sockets recorded for this peer.</Empty>}
     </section>
   </div></div>;
@@ -280,7 +280,7 @@ function NetworkStatistics({ params, nodes, hasRecordedSockets, unknown }: Netwo
               const title = <a className="network-scope-title" aria-current={current} href={scopeHref(id)}>{name}</a>;
               const socketCount = isUnknown ? incomplete : count;
               const secondaryLabel = isUnknown ? 'FD references' : 'conntrack';
-              const secondaryCount = isUnknown ? unresolved : externalCount ?? '—';
+              const secondaryCount = isUnknown ? unresolved : externalCount ?? 'N/A';
               return <div key={id} className={(isUnknown ? 'network-scope-unknown ' : 'network-scope-multi ') + color}>
                 {isUnknown ? <span className="network-scope-label">{title}<HelpTip lang="ko" text={unknownScopeHelp}/></span> : title}
                 <small className="network-scope-stats">

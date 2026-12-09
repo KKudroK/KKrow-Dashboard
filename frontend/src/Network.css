@@ -211,6 +211,7 @@
 .network-detail .facts dt, .network-detail .facts dd { font-size: 12px; }
 .network-detail .facts dd { font-family: var(--font-family); }
 .network-detail-actions { display: grid; gap: 10px; margin-top: auto; }
+.network-detail-actions:not(:empty) { padding-top: 16px; flex-shrink: 0; }
 .network-screen .network-session-back { display: none; }
 .network-screen .network-record-back { display: none; }
 .network-state-bars { margin: 29px 0 21px; }
@@ -325,6 +326,8 @@
 .network-queue-summary .metric strong { font-size: clamp(18px, calc(var(--layout-width) * .024), 32px); }
 .network-screen .network-stable-record-frame .panel-head { min-height: 60px; padding: 12px 18px; }
 .network-queue-missing { color: var(--muted); font-size: 12px; font-weight: 500; }
+.network-queue-summary .metric strong .network-queue-missing,
+.network-queue-summary .metric strong .network-queue-missing > [aria-hidden] { color: inherit; font: inherit; }
 
 .network-screen .metric strong.network-pod-diff-name { font-size: clamp(16px, 2vw, 22px); }
 .network-body:has(> .network-pod-diff-grid) > .metrics .metric span { font-size: 11px; line-height: 1.35; }

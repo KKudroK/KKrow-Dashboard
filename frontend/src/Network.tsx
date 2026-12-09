@@ -162,10 +162,10 @@ function PeerSockets({ params, rows, link, evidenceHref }: SocketViewProps) {
             kind: row.scope === 'external' ? 'external' : undefined })}>{row.number ? '#' + row.number : row.id}</a></td>
           <td>{row.local}</td>
           <td className="network-linked-pod">{row.pod}</td>
-          <td>{row.pid ?? '—'}</td>
-          <td>{row.fd ?? '—'}</td>
-          <td>{row.conntrack?.replace(/^CT /, '') ?? '—'}</td>
-          <td className={row.nat ? 'blue' : undefined}>{row.nat ?? '—'}</td>
+          <td>{row.pid ?? 'N/A'}</td>
+          <td>{row.fd ?? 'N/A'}</td>
+          <td>{row.conntrack?.replace(/^CT /, '') ?? 'N/A'}</td>
+          <td className={row.nat ? 'blue' : undefined}>{row.nat ?? 'N/A'}</td>
         </tr>)}</tbody>
       </table></div>
       {!records.length && <Empty>No linked sockets match these filters.</Empty>}

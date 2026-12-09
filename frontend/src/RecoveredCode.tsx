@@ -83,7 +83,7 @@ function useOpenedFunctions(targetId: string | null | undefined, selected?: Reco
   return { tabs: selected && !tabs.some(item => item.id === selected.id) ? [...tabs, selected] : tabs, close };
 }
 
-export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source, assembly = false, controls, state, total }: {
+export function RecoveredEditor({ processName, targetId, entries, selectedId, selected, codeLink, graphLink, source: rawSource, assembly = false, controls, state, total }: {
   processName: string;
   targetId?: string | null;
   entries: readonly RecoveredFunction[];
@@ -97,6 +97,7 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
   state?: React.ReactNode;
   total: number;
 }) {
+  const source = React.useMemo(() => assembly ? rawSource : rawSource?.filter(line => !/^\s*\/\/\s*source\s*:/i.test(line)), [rawSource, assembly]);
   const { tabs, close } = useOpenedFunctions(targetId, selected);
   const current = selected ?? tabs.find(tab => tab.id === selectedId);
   const editor = React.useRef<HTMLDivElement>(null);
@@ -161,7 +162,7 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
           {body ?? state ?? <Empty>Select a function in the explorer.</Empty>}
         </div>
       </div>
-      <footer className="source-status">{source && <><span>{current?.address || '—'}</span><span>/</span><span>{source.length} {source.length === 1 ? 'line' : 'lines'}</span></>}</footer>
+      <footer className="source-status">{source && <><span>{current?.address || 'N/A'}</span><span>/</span><span>{source.length} {source.length === 1 ? 'line' : 'lines'}</span></>}</footer>
     </section>
   </div>;
 }

@@ -53,13 +53,13 @@ export default function NetworkEvidenceOverview({ source, stateSource, nodes, tc
       <PanelHead title="TCP State Distribution" sub={stateSource}/>
       <div className="network-detail" tabIndex={0}>
         <h3>TCP states</h3><p className="mono network-tcp-state-count">
-          {tcpLoading ? <SkeletonLine/> : tcpCount ?? '—'} sockets
+          {tcpLoading ? <SkeletonLine/> : tcpCount ?? 'N/A'} sockets
         </p>
         <div className="network-state-bars">
           {showStates ? <MiniBars items={states} max={Math.max(1, tcpCount ?? 0)} loading={tcpLoading}/>
             : !tcpLoading && <p className="muted">No TCP state counts are available.</p>}
         </div>
-        <Facts items={[[ 'Capture nodes', nodes || '—' ]]}/>
+        <Facts items={[[ 'Capture nodes', nodes || 'N/A' ]]}/>
         <div className="network-detail-actions">
           <a className="btn" href={indicatorsLink}>View indicators for this dump</a>
           <a className="btn primary detail-action" href={sectionLink('sockets')}>Open socket records</a>

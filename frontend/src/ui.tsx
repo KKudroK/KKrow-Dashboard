@@ -39,7 +39,7 @@ export function Metrics({ items, labelExtra }: { items: readonly Metric[]; label
     <div className="metric" key={label}><span>{label}{labelExtra?.(label)}</span><strong className={color}>{value}</strong></div>)}</div>;
 }
 export function Facts({ items }: { items: readonly Fact[] }) {
-  return <dl className="facts">{items.map(([label, value, key = label]) => <div key={key}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  return <dl className="facts">{items.map(([label, value, key = label]) => <div key={key}><dt>{label}</dt><dd>{value == null || value === '' ? 'N/A' : value}</dd></div>)}</dl>;
 }
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty"><SearchX size={23}/><p>{children}</p></div>;

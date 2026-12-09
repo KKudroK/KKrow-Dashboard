@@ -30,7 +30,7 @@
 .ci-code-row.active .ci-line-number { color: var(--blue); }
 .ci-code-row code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .ci-syntax-comment { color: #8296a5; }
-.ci-syntax-keyword { color: var(--purple); }
+.ci-syntax-keyword { color: rgb(127 36 217 / 85%); }
 .ci-syntax-string { color: var(--green); }
 .ci-gap { padding: 11px 0 11px 54px; color: #8ca2b4; font-size: 11px; border-block: 1px dashed #354657; margin-block: 5px; }
 .ci-document-foot { padding: 10px 17px; border-top: 1px solid #34404c; background: var(--panel); color: #b1c2cf; font-size: 10px; line-height: 1.5; }

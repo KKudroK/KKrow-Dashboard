@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { Empty, Facts, PanelHead, Pending, Title, go, href } from '../ui';
 import { CodeLine, RecoveredEditor } from '../RecoveredCode';
 import { SkeletonFacts, SkeletonLine } from '../Skeleton';
@@ -169,7 +169,7 @@ function Graph({ cfg, selected, select }: { cfg: ControlFlow; selected?: string;
         <span className="cfg-block-title mono">B{index}<span>{block.start}</span></span>
         <code>{block.assembly?.length ? block.assembly.map(({ mnemonic, operands }, row) => <span key={row}>
           <span title={mnemonic}>{mnemonic}{operands && ' '}</span><span title={operands}>{operands}</span>
-        </span>) : '—'}</code>
+        </span>) : 'N/A'}</code>
       </button>)}
     </div>
   </div>;
@@ -245,7 +245,7 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
       <h3 className="mono">B{blocks.indexOf(block)} <span>{block.start}</span></h3>
       <small className="mono cfg-range">{[block.start, block.end].filter(Boolean).join(' – ')}</small>
       <Facts items={[
-        [blockFactLabels[0], calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : '—'],
+        [blockFactLabels[0], calls.length ? calls.map(call => shown(call.target_name || call.target)).join(', ') : 'N/A'],
         [blockFactLabels[1], edges.length ? edges.map((edge, index) => {
           const next = blocks.findIndex(item => item.start === edge.target);
           const side = branchLabel(edge.kind);
@@ -253,9 +253,9 @@ function BlockDetails({ cfg, source, start, processId, blockLink, waiting, hasPr
           return <React.Fragment key={index}>{index > 0 && ', '}{side && side + ' '}{status
             ? <span className="amber">{status}{edge.target && ' (' + edge.target + ')'}</span>
             : edge.target && <a href={blockLink(edge.target)}>B{next}</a>}</React.Fragment>;
-        }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : '—'],
+        }) : block.terminator === 'trap' ? 'Trap instruction' : block.terminator === 'return' ? 'Function return' : 'N/A'],
         ...(block.goroutine_ids?.length ? [['Goroutines', 'goid ' + block.goroutine_ids.join(', ')] as const] : []),
-        [blockFactLabels[2], cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : '—']
+        [blockFactLabels[2], cfg?.record_id ? <span className="cfg-record-id" title={cfg.record_id}>{cfg.record_id}</span> : 'N/A']
       ]}/>
       <div className="cfg-snippet">
         <h4>Recovered pseudocode</h4>
@@ -302,6 +302,14 @@ function CfgGraph({ params }: LiveScreenProps) {
   const view = params.view === 'pseudocode' ? 'pseudocode' : 'cfg';
   const allFunctions = params.functions === 'all';
   const pickerRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const picker = pickerRef.current;
+      if (picker?.open && event.target instanceof Node && !picker.contains(event.target)) picker.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, []);
   const emptyEditor = view === 'pseudocode' && params.empty === '1' && !params.function_id;
   const targets = useApi<Page<Process>>('/processes', {
     has_target: true, view, scope: allFunctions ? 'all' : 'key',

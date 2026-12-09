@@ -8,6 +8,8 @@ import LiveScreen from './live/LiveScreen';
 import { shortContainerId, useApi } from './live/api';
 import type { CaseSummary } from './live/contracts';
 import './V13Dashboard.css';
+import './RecordRows.css';
+import './DetailActions.css';
 
 type Row = Record<string, unknown>;
 type Page = { items: Row[]; total: number; offset: number; limit: number; has_more: boolean };
@@ -138,7 +140,7 @@ async function load<T>(url: string, signal?: AbortSignal): Promise<Envelope<T>> 
 }
 
 function cell(value: unknown, english = false): string {
-  if (value == null || value === '') return '—';
+  if (value == null || value === '') return 'N/A';
   if (typeof value === 'boolean') return english ? (value ? 'Yes' : 'No') : (value ? '예' : '아니요');
   if (Array.isArray(value)) return english ? String(value.length) : `${value.length}개`;
   if (typeof value === 'object') return english ? 'View details' : '상세 보기';
@@ -203,6 +205,7 @@ export default function V13Dashboard() {
   const preventDrag = usePreventDrag(page === 'indicators');
   const params = route === 'evidence' ? {} : routeParams;
   const workload = page === 'workload' || (page === 'pods' && params.view !== 'records');
+  const memoryEvidence = workload && ['resources', 'execution', 'stacks'].includes(params.evidence || '');
   const aliases: Record<string, string> = { workload: 'pods', provenance: 'activities', cfg: 'code', network: 'sockets' };
   const collection = aliases[page] || page;
   const section = sections.find(item => item.id === collection) || sections[0];
@@ -214,7 +217,7 @@ export default function V13Dashboard() {
   const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
-  const english = section.id === 'code' || networkRecords || page === 'indicators' || section.id === 'activities'
+  const english = memoryEvidence || section.id === 'code' || networkRecords || page === 'indicators' || section.id === 'activities'
     || (workload && !params.evidence) || (!live && workloadRecords);
   const language = english ? 'en' : 'ko';
   useEffect(() => {
@@ -305,7 +308,7 @@ export default function V13Dashboard() {
     sockets: [4, 0, 1], conntrack: [4, 0, 1],
     indicators: [5, 1, 2, 6], activities: [6, 2, 1],
   };
-  const visibleMetrics: Metric[] = metricOrder[section.id].map(index => [metrics[index][0], metrics[index][1] ?? '—']);
+  const visibleMetrics: Metric[] = metricOrder[section.id].map(index => [metrics[index][0], metrics[index][1] ?? 'N/A']);
   const detailHeading = section.id === 'pods' ? 'Pod Details' : section.id === 'processes' ? 'Process Details'
     : section.id === 'code' ? 'Function Details' : section.id === 'indicators' ? '선택한 지표' : networkRecords ? section.title + ' details' : `${section.title} 상세`;
   // An automatically previewed first row must not change an unfiltered list's scope.
@@ -331,7 +334,7 @@ export default function V13Dashboard() {
       <header className="topbar"><span>Dashboard</span>
         <CaseInfo caseId={caseId} summary={summary} english={english} failed={!!summaryError}/>
       </header>
-      <main id="main" tabIndex={-1}>
+      <main id="main" className={workload && !memoryEvidence ? undefined : 'record-row-styles'} tabIndex={-1}>
         {live ? <LiveScreen page={workload ? 'workload' : page} params={params} language={language}/> : <div className="network-screen live-screen">
         <Title end={tabs}>{section.title}</Title>
         <div className="network-body">

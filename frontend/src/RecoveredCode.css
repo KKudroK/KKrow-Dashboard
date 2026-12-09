@@ -104,12 +104,12 @@
 .source-number { width: 66px; padding-right: 12px; flex: none; color: #a9b5be; text-align: right; user-select: none }
 .recovered-source code, .cfg-screen .cfg-snippet pre { font-family: var(--font-family); tab-size: 4 }
 .recovered-source code { white-space: pre; padding-right: 16px; color: #c9cfd6 }
-.syntax-comment { color: #828a95 }
-.syntax-keyword { color: var(--purple) }
-.syntax-function { color: var(--blue) }
-.syntax-label { color: #acb8c4 }
-.syntax-number { color: var(--amber) }
-.syntax-string { color: var(--green) }
+.syntax-comment { color: rgb(229 233 240 / 80%) }
+.syntax-keyword { color: rgb(127 36 217 / 80%) }
+.syntax-function { color: rgb(0 26 255 / 80%) }
+.syntax-label { color: rgb(229 233 240 / 80%) }
+.syntax-number { color: rgb(255 146 2 / 80%) }
+.syntax-string { color: rgb(44 245 29 / 80%) }
 .cfg-function-scope { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-deep); }
 .cfg-function-scope a { flex: 1; padding: 5px 4px; text-align: center; font-size: 12px; border-radius: 3px; color: #aeb8c5; }
 .cfg-function-scope a[aria-current] { background: var(--selection-bg); color: var(--fg); font-weight: 700; }

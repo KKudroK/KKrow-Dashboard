@@ -112,8 +112,8 @@ export default function IndicatorDetails({ item, params, status, pending, checke
 }) {
   const detail = details[item.id];
   const tone = pending ? 'blue' : indicatorTone(item);
-  const lookupFields: Fact[] = [['Last VirusTotal analysis', !pending && detail.outcomes ? indicatorReportTime : '—'],
-    ['Report retrieved', pending ? '—' : formatLookupTime(checkedAt)]];
+  const lookupFields: Fact[] = [['Last VirusTotal analysis', !pending && detail.outcomes ? indicatorReportTime : 'N/A'],
+    ['Report retrieved', pending ? 'N/A' : formatLookupTime(checkedAt)]];
   const evidenceHref = indicatorContextHref(item, params);
   const records = indicatorFindings(item);
   const workloadCount = new Set(records.map(record => record.pod)).size;

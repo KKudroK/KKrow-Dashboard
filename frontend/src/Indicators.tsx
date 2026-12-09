@@ -72,7 +72,7 @@ function SelectedIndicator({ item, params, queue }: IndicatorSelection & { queue
   const profile = indicatorProfile(item);
   const pending = queue.pending.includes(item.id);
   const outcomes = pending ? undefined : profile.outcomes;
-  const lookup = item.eligible && !pending ? formatLookupTime(queue.checked[item.id]) : '—';
+  const lookup = item.eligible && !pending ? formatLookupTime(queue.checked[item.id]) : 'N/A';
 
   return <div className="indicators-preview">
     <div className="indicators-preview-title">
@@ -85,7 +85,7 @@ function SelectedIndicator({ item, params, queue }: IndicatorSelection & { queue
       {outcomes && <EngineBar outcomes={outcomes}/>}
       {!outcomes && <small className="mono">{pending ? 'Lookup queue' : item.eligible ? 'HTTP 404' : 'Lookup scope / domain'}</small>}
     </div>
-    <Facts items={[[ 'Last VirusTotal analysis', outcomes ? indicatorReportTime : '—' ], [ 'Report retrieved', lookup ]]}/>
+    <Facts items={[[ 'Last VirusTotal analysis', outcomes ? indicatorReportTime : 'N/A' ], [ 'Report retrieved', lookup ]]}/>
     <IndicatorFindings item={item} params={params}/>
   </div>;
 }
@@ -100,7 +100,7 @@ function Overview({ params, queue, item, list }: DemoLookupProps & { item?: Demo
     <Title end={heading}>Indicators</Title>
     <Metrics items={[
       ['Unique indicators', indicators.length], ['Eligible for lookup', eligible.length], ['Completed lookups', ready + ' / ' + eligible.length],
-      ['Flagged indicators', !ready && queue.pending.length ? '—' : flagged]
+      ['Flagged indicators', !ready && queue.pending.length ? 'N/A' : flagged]
     ]}/>
     <div className="indicators-grid indicators-overview-grid">
       <section className="panel">
@@ -141,7 +141,7 @@ function LookupQueue({ params, queue }: DemoLookupProps) {
   const noReport = ready.filter(item => !indicatorProfile(item).outcomes).length;
   const latest = eligible.map(item => queue.checked[item.id]).filter(Boolean).sort().at(-1);
   const lastLookup = latest ? latest.slice(5, 10).replace('-', '.') + ' ' + latest.slice(11, 19) + ' UTC'
-    : ready.length ? '11.24 ' + lookupExamples[ready.length - 1] + ' UTC' : '—';
+    : ready.length ? '11.24 ' + lookupExamples[ready.length - 1] + ' UTC' : 'N/A';
   return <div className="indicators-screen indicators-dashboard">
     <Title end={<a className="btn" href={href('indicators', { ...params, view: undefined })}>Back to Indicators</a>}>Lookup Activity</Title>
     <Metrics items={[[ 'Eligible for lookup', eligible.length ], [ 'Report received', ready.length - noReport ], [ 'No report', noReport ], [ 'Queued', remaining ]]}/>
@@ -156,7 +156,7 @@ function LookupQueue({ params, queue }: DemoLookupProps) {
             const time = queue.checked[item.id]?.slice(11, 19) ?? lookupExamples[index];
             return <a className="indicators-row indicators-select indicators-queue-row" key={item.id}
               href={href('indicators', { ...params, id: item.id, view: 'detail' })}>
-              <small className="mono">{pending ? '—' : time}</small>
+              <small className="mono">{pending ? 'N/A' : time}</small>
               <span><b className="mono">{item.value}</b><small>{item.type}</small></span>
               <span>{pending ? status : indicatorProfile(item).outcomes ? 'Report received' : 'No report'}</span>
               <ArrowRight size={16} aria-hidden="true"/>

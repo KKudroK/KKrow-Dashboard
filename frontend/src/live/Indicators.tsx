@@ -118,7 +118,7 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
   const content = <>
     <span className="indicator-source-context">
       <strong>{loading ? <SkeletonText>{label}</SkeletonText> : label}</strong>
-      <small>{loading ? <SkeletonText>{meta}</SkeletonText> : meta}</small>
+      <small>{loading ? <SkeletonText>{shown(meta)}</SkeletonText> : shown(meta)}</small>
     </span>
     <span className="indicator-source-object mono">
       {object && <span title={object}>{loading ? <SkeletonText>{object}</SkeletonText> : object}</span>}

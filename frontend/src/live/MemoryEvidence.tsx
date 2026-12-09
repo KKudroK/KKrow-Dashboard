@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Database } from 'lucide-react';
 import { Empty, PanelHead, Pending } from '../ui';
 import { SkeletonFacts, SkeletonLine, SkeletonTableRows } from '../Skeleton';
-import { PageNav, QueryState, type ApiQuery } from './api';
+import { PageNav, QueryState, shown, type ApiQuery } from './api';
 import type { CaseRef, MemoryField, MemoryPage } from './contracts';
 
 export const memoryPageSize = 8;
 
 export function address(value?: string | null) {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   return /^[\da-f]+$/i.test(value) ? '0x' + value : value;
 }
 
@@ -52,7 +52,7 @@ export function FieldProofs({ fields, english = false }: { english?: boolean; fi
       </summary>
       <div className="memory-proof-body">
         <dl>
-          <div><dt>{english ? 'Input' : '입력'}</dt><dd>{field.input_id}</dd></div>
+          <div><dt>{english ? 'Input' : '입력'}</dt><dd>{shown(field.input_id)}</dd></div>
           <div><dt>{english ? 'Read status' : '읽기 상태'}</dt><dd>{observation(field.status, english)}</dd></div>
           {field.bit_width != null && <div><dt>{english ? 'Field size' : '필드 크기'}</dt><dd>{field.bit_width}{english ? ' bits' : '비트'}</dd></div>}
           {field.address && <div><dt>{english ? 'Field address' : '필드 주소'}</dt><dd>{address(field.address)}</dd></div>}
@@ -71,11 +71,11 @@ export function FieldProofs({ fields, english = false }: { english?: boolean; fi
 export type MemoryColumn<T> = { label: string; cell: (row: T) => ReactNode };
 
 export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page, changePage, columns,
-  identify, selectedId, preferred, select, render, detailTitle, detailLabels, empty, english = false, scopeKey, previewTotal }: {
+  identify, selectedId, preferred, select, render, detailTitle, detailLabels, empty, english = false, showSource = true, scopeKey, previewTotal }: {
   title: string; sub?: string; controls?: ReactNode; query: ApiQuery<MemoryPage<T>>; activeCase: CaseRef;
   page: number; changePage: (page: number) => void; columns: MemoryColumn<T>[];
   identify: (row: T) => string; selectedId?: string; preferred?: (row: T) => boolean; select: (row: T) => string;
-  english?: boolean; render: (row: T) => ReactNode; detailTitle: string; empty: string;
+  english?: boolean; showSource?: boolean; render: (row: T) => ReactNode; detailTitle: string; empty: string;
   detailLabels: readonly string[]; scopeKey: string; previewTotal?: number;
 }) {
   const data = query.data && sameCase(query.data, activeCase) ? query.data : undefined;
@@ -119,12 +119,12 @@ export function MemoryRecords<T>({ title, sub, controls, query, activeCase, page
           {result.total > result.limit && <PageNav dragSelector=".table-wrap, .panel-head" data={result} page={page} go={changePage}/>}
         </>;
       }}</QueryState>
-      <footer className="network-card-source"><Database size={15} aria-hidden="true"/>{activeCase.case_id} / analysis.db</footer>
+      {showSource && <footer className="network-card-source"><Database size={15} aria-hidden="true"/>{activeCase.case_id} / analysis.db</footer>}
     </section>
     <section className="panel" aria-busy={query.loading}>
       <PanelHead title={detailTitle}/>
-      {selected ? <div className="memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
-        : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="memory-detail dashboard-scrollbar">
+      {selected ? <div className="network-detail memory-detail dashboard-scrollbar" role="region" aria-label={detailTitle} tabIndex={0} key={identify(selected)}>{render(selected)}</div>
+        : query.loading && pendingCount !== 0 ? !selectedId && !!pendingCount && <div className="network-detail memory-detail dashboard-scrollbar">
           <div className="memory-detail-title"><SkeletonLine size="medium"/></div>
           {detailLabels.length > 0 && <SkeletonFacts labels={detailLabels}/>}
         </div> : <Empty>{selectedId !== undefined && data ? (english ? 'The selected record is outside this scope.' : '이 범위에 선택한 기록이 없습니다.') : (english ? 'No record details available.' : '표시할 상세 기록이 없습니다.')}</Empty>}

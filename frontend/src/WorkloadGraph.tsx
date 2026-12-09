@@ -73,7 +73,7 @@ export function PodDetails({ name, uid, node, nodeName, namespace, multipleNodes
   return <div className="detail-body" role="region" aria-label="Selected Pod details" tabIndex={0}>
     <h3>{name}</h3>
     {multipleNodes && <p className="muted">This Pod was observed running on multiple nodes. This view shows relationships from the selected node.</p>}
-    <Facts items={[[ multipleNodes ? 'Observation Node' : 'Node', nodeName || node || 'Unknown' ], [ 'Namespace', namespace || 'Unknown' ], [ 'Pod UID', uid ]]}/>
+    <Facts items={[[ multipleNodes ? 'Observation Node' : 'Node', nodeName || node || 'N/A' ], [ 'Namespace', namespace || 'N/A' ], [ 'Pod UID', uid ]]}/>
     <div className="bottom-actions">
       <a className="btn primary" href={href('network', { node, pod: uid })}>Open Network</a>
     </div>

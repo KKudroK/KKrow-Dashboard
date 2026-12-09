@@ -37,7 +37,7 @@ function recordValue(row: Row, key: string) {
 }
 
 function evidenceCell(row: Row, key: string) {
-  if (key === 'sessionPod') return String(row.pod_name || row.pod_uid || 'Unknown pod');
+  if (key === 'sessionPod') return shown(row.pod_name || row.pod_uid);
   if (key === 'byteSize') return bytes(typeof row.byte_length === 'number' ? row.byte_length : undefined);
   if (key !== 'queueSocket') return field(row, key);
   const fds = [...new Set((Array.isArray(row.owners) ? row.owners : [])
@@ -403,8 +403,8 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
   const searchNode = scope.node ? nodes.find(node => node.node_id === scope.node)?.node_name || scope.node : 'All nodes';
   const resultSummary = total == null ? searchNode : `${searchNode} / ${total} ${total === 1 ? 'record' : 'records'}`;
   const loadingMetric = <SkeletonLine/>;
-  const unixLoadingMetric = !isCalls && unix.length ? loadingMetric : '—';
-  const sessionFallback = sessions ? '—' : loadingMetric;
+  const unixLoadingMetric = !isCalls && unix.length ? loadingMetric : 'N/A';
+  const sessionFallback = sessions ? 'N/A' : loadingMetric;
   return <div className="network-screen live-screen">
     <Title sub={tab === 'diff' ? undefined : scopeLabel} start={
       <a className="btn network-statistics-back" href={href('network', {...scope, scope:params.scope})}
@@ -421,8 +421,8 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
         {(socketsLoading || overviewConntrackLoading || neighborsLoading) && <Pending label="Loading network overview"/>}
         <Metrics items={[[ 'TCP sockets', socketsLoading ? <SkeletonLine/> : stats.length ],
           ['TIME_WAIT', socketsLoading ? <SkeletonLine/> : timeWaitCount],
-          ['Conntrack', overviewConntrackLoading ? <SkeletonLine/> : conntrackCount?.data?.total ?? '—'],
-          ['ARP / NDP', neighborsLoading ? <SkeletonLine/> : neighbors?.data?.total ?? '—']]}/>
+          ['Conntrack', overviewConntrackLoading ? <SkeletonLine/> : conntrackCount?.data?.total ?? 'N/A'],
+          ['ARP / NDP', neighborsLoading ? <SkeletonLine/> : neighbors?.data?.total ?? 'N/A']]}/>
         {conntrackCount?.error && <p className="v13-error" role="alert">{conntrackCount.error}</p>}
         {neighbors?.error && <p className="v13-error" role="alert">{neighbors.error}</p>}
         <NetworkEvidenceOverview source={caseId} stateSource="analysis.db" nodes={nodes.filter(n => !scope.node || n.node_id === scope.node).map(n => n.node_name || n.node_id).join(' / ')}

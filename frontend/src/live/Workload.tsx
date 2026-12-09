@@ -41,11 +41,11 @@ function ProcessDetails({ process: p, container, pending = false }: {
   const nameSource = container?.name_from_pod_inventory ? 'From Pod observations' : undefined;
   const parent = p.parent_process;
   const facts: Fact[] = [
-    ['Node', p.node_name],
+    ['Node', shown(p.node_name || p.node_id)],
     ['Runtime', processRuntime(p, true) ?? 'Unconfirmed'],
     ...(parent ? [['Parent process', `${parent.comm} (PID ${parent.pid})`] as const] : []),
     p.pod_name ? ['Pod', <IdentityValue name={p.pod_name} label="UID" value={p.pod_uid}/>] : ['Pod UID', shown(p.pod_uid)],
-    name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', p.container_id || 'Unknown']
+    name ? ['Container', <IdentityValue name={name} label="ID" value={p.container_id} source={nameSource}/>] : ['Container ID', shown(p.container_id)]
   ];
   const canViewCfg = p.target_id && (p.cfg_units ?? 0) > 0;
   return <div ref={details} className="detail-body" role="region" aria-label="Selected process details"

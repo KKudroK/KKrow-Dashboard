@@ -3,9 +3,16 @@
   --workload-orange: var(--accent-comparison);
   --workload-purple: #7f24d9;
   --workload-active-accent: var(--workload-blue);
+  --workload-hover-fill: rgb(0 26 255 / 16%);
 }
-.workload-screen .amber { --workload-active-accent: var(--workload-orange); }
-.workload-screen .purple { --workload-active-accent: var(--workload-purple); }
+.workload-screen .amber {
+  --workload-active-accent: var(--workload-orange);
+  --workload-hover-fill: rgb(255 146 2 / 16%);
+}
+.workload-screen .purple {
+  --workload-active-accent: var(--workload-purple);
+  --workload-hover-fill: rgb(127 36 217 / 16%);
+}
 .workload-screen,
 .workload-screen :is(.node-column, .workload-steps .btn) {
   --workload-active-bg: color-mix(in srgb, var(--surface-low) 80%, var(--workload-active-accent));
@@ -54,14 +61,14 @@
 .workload-screen .node-list { gap: var(--workload-node-gap); }
 .workload-screen .node {
   height: var(--workload-node-height);
-  background: var(--surface-mid);
-  border-color: transparent;
-  border-radius: 9px;
+  background: var(--row-base-fill);
+  border-color: rgb(229 233 240 / 12%);
+  border-radius: 12px;
   box-shadow: none;
 }
 .workload-screen .node b { font-weight: 550; }
 .workload-screen .node:not(.selected):hover {
-  background: var(--selection-hover-bg);
+  background: var(--workload-hover-fill);
   border-color: transparent;
   filter: none;
 }

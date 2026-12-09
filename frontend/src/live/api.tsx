@@ -325,7 +325,7 @@ export function shortContainerId(id: string): string {
 }
 
 export function shown(value: unknown): string {
-  if (value == null || value === '') return '—';
+  if (value == null || value === '') return 'N/A';
   if (typeof value === 'boolean') return value ? '예' : '아니요';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);

@@ -1,3 +1,8 @@
+.indicators-screen, .ioc-details, .indicators-context-reputation {
+  --accent-memory: #7F24D9;
+  --purple: var(--accent-memory);
+}
+
 .indicators-screen {
   --muted: #a9b5be;
   --border: #373f48;
@@ -237,7 +242,7 @@
 .live-indicators .indicator-verdict { font-weight: 650; overflow-wrap: anywhere; }
 :is(.live-indicators, .live-ioc-details) .indicator-verdict.amber { color: var(--accent-comparison); }
 :is(.live-indicators, .live-ioc-details) .indicator-verdict.purple {
-  color: oklch(from var(--accent-memory) 0.77 c h);
+  color: var(--accent-memory);
 }
 .live-indicators .indicators-select small { margin-top: 2px; color: var(--muted); }
 .indicator-pagination {

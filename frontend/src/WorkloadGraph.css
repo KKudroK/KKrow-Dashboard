@@ -21,34 +21,6 @@ main:has(> .workload-screen.live-screen),
 .workspace:has(> main > .workload-screen.live-screen) > .topbar,
 .workload-screen.live-screen > :is(.page-title, .metrics) { flex: none }
 main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
-.memory-workload > .memory-tabs { flex: none }
-
-@media (min-width: 768px) and (min-height: 560px) {
-  .memory-workload > .memory-grid {
-    flex: 1 1 0;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-    align-items: stretch;
-  }
-  .memory-workload > .memory-grid > .panel { min-height: 0 }
-  .memory-workload > .memory-grid > .panel > :is(.panel-head, .network-card-source) { flex: none }
-  .memory-workload > .memory-grid > .panel > :is(.network-records, .memory-detail) {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior-y: contain;
-  }
-  .memory-workload .memory-detail:focus-visible { outline-offset: -3px }
-}
-
-@media (width < 768px), (height < 560px) {
-  .app:has(> .workspace > main > .workload-screen.live-screen.memory-workload) {
-    height: auto;
-    min-height: var(--layout-dynamic-height);
-    overflow: visible;
-  }
-}
-
 .workload-screen.live-screen .work-grid {
   flex: 1;
   min-height: 0;
@@ -208,7 +180,8 @@ main:has(> .workload-screen.live-screen) { width: 100%; margin-block: 0 }
   color: var(--muted);
 }
 .workload-screen .live-workload-graph .node:is(.without-relations, .process-exited):not(.selected, :hover) {
-  background: var(--surface-low);
+  background: linear-gradient(106deg, rgb(46 52 64 / 70%) 8%, rgb(46 52 64 / 35%) 86%);
+  border-color: rgb(229 233 240 / 8%);
 }
 .live-workload-graph .node:is(.without-relations, .process-exited) .workload-node-icon { filter: grayscale(1); opacity: .7 }
 .live-workload-graph .node:is(.without-relations, .process-exited):focus-visible { outline-color: var(--muted) }

@@ -1,0 +1,35 @@
+.record-row-styles, .workload-screen, .sidebar {
+  --detail-button-fill: linear-gradient(106deg, rgb(59 66 82 / 85%) 8%, rgb(46 52 64 / 85%) 86%);
+  --detail-button-hover: linear-gradient(106deg, rgb(229 233 240 / 10%) 8%, rgb(229 233 240 / 4%) 86%), var(--detail-button-fill);
+  --detail-button-pressed: linear-gradient(106deg, rgb(46 52 64 / 95%) 8%, rgb(59 66 82 / 75%) 86%);
+}
+
+#main .workload-screen .bottom-actions .btn.primary,
+#main.record-row-styles :is(
+  .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .recovered-heading > .btn,
+  .live-cfg-picker:not([open]) > summary,
+  :where(.network-detail, .network-detail-actions, .neighbor-detail, .cfg-detail-content,
+    .ioc-details, .indicators-context-reputation, .network-pod-diff-result,
+    .pg-drawer-body, .ci-record, .memory-detail, .v13-detail) .btn,
+  .network-pod-diff-record-link, .network-pod-diff-internal-row .btn
+) {
+  background: var(--detail-button-fill);
+  color: #E5E9F0;
+  border: 1px solid rgb(229 233 240 / 18%);
+  border-radius: 12px;
+  box-shadow: none;
+  filter: none;
+
+  &:hover:not(:disabled, [aria-disabled="true"], [inert] *) {
+    background: var(--detail-button-hover);
+    border-color: rgb(229 233 240 / 32%);
+  }
+  &:active:not(:disabled, [aria-disabled="true"], [inert] *) {
+    background: var(--detail-button-pressed);
+    border-color: rgb(229 233 240 / 42%);
+  }
+  &:focus-visible {
+    outline: 2px solid rgb(229 233 240 / 70%);
+    outline-offset: 2px;
+  }
+}

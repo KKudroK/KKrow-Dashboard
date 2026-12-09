@@ -34,11 +34,11 @@ type RecordModel<Row> = {
   };
 };
 
-const bytes = (value?: number) => value == null ? '—' : value.toLocaleString('en-US') + ' B';
-const shown = (value: ReactNode) => value == null || value === '' ? '—' : value;
+const bytes = (value?: number) => value == null ? 'N/A' : value.toLocaleString('en-US') + ' B';
+const shown = (value: ReactNode) => value == null || value === '' ? 'N/A' : value;
 const socketName = (row: DemoNetworkSocket) => row.number ? 'Socket #' + row.number : row.id;
 function processName(row: Pick<DemoNetworkSocket, 'pid' | 'process'>) {
-  if (!row.pid) return '—';
+  if (!row.pid) return 'N/A';
   const name = row.process || contextFor(row.pid)?.process.name;
   return [name, 'PID ' + row.pid].filter(Boolean).join(' / ');
 }
@@ -60,7 +60,7 @@ function socketCategory(kind: Exclude<SocketCategory, 'tcp'>, selected: DemoNetw
     }
   };
   if (kind === 'conntrack') {
-    const number = (row: DemoNetworkSocket) => row.conntrack?.replace(/^CT /, '') ?? '—';
+    const number = (row: DemoNetworkSocket) => row.conntrack?.replace(/^CT /, '') ?? 'N/A';
     return {
       source: 'memory-net-lab / kernel_conntrack', detailTitle: 'Conntrack Detail',
       columns: ['Original destination', 'Translated destination', 'conntrack'],
@@ -111,7 +111,7 @@ function socketView(tab: 'sockets' | 'queues', kind: SocketCategory, items: Demo
       title: queues && selected.fd ? socketName(selected) + ' / FD ' + selected.fd : socketName(selected),
       sub: queues ? selected.local + ' → ' + selected.peer : [selected.process, selected.pid && 'PID ' + selected.pid].filter(Boolean).join(' / ') || selected.state,
       fields: queues ? [['Owning process', processName(selected)], ['Unread receive data', bytes(selected.rx)], ['Unsent', bytes(selected.tx)],
-        ['Unacknowledged', bytes(selected.unacked)], ['Recovered bytes', selected.fd ? '0 B' : '—'], ['Payload', 'not_captured']]
+        ['Unacknowledged', bytes(selected.unacked)], ['Recovered bytes', selected.fd ? '0 B' : 'N/A'], ['Payload', 'not_captured']]
         : [['Local address', selected.local], ['Peer address', selected.peer], ['File descriptor', selected.fd && 'FD ' + selected.fd],
           ['Socket address', selected.address], ['netns', selected.netns], ['conntrack', selected.conntrack]],
       secondaryAction: legacy ? { title: 'View evidence', href: link({ selected: selected.id, record: selected.id }) } : undefined,

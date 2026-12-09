@@ -22,15 +22,7 @@ main:has(> .cfg-screen) {
   max-width: 100%;
   min-height: 44px;
   margin-top: 2.5px;
-  border-radius: 7px;
-  border-color: transparent;
-  background: var(--selection-bg);
-  box-shadow: none;
   line-height: 18px;
-}
-.cfg-screen .cfg-code-link.primary:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--selection-bg);
 }
 .cfg-screen .cfg-code-link :is(img, svg) { flex: none; width: 17px; height: 17px; }
 .cfg-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 795fr) minmax(0, 361fr); gap: 16px; }
@@ -60,8 +52,8 @@ main:has(> .cfg-screen) {
 .cfg-canvas { height: 100%; min-width: 570px; min-height: 597px; position: relative; overflow: hidden; }
 .cfg-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cfg-edges > path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.cfg-edge-blue { stroke: var(--blue); }
-.cfg-edge-purple { stroke: var(--purple); }
+.cfg-edge-blue { stroke: rgb(255 146 2 / 90%); }
+.cfg-edge-purple { stroke: rgb(127 36 217 / 90%); }
 .cfg-edge-neutral { stroke: #98a3ab; }
 .cfg-branch-label {
   position: absolute;
@@ -212,7 +204,7 @@ main:has(> .cfg-graph-screen) { width: 100%; height: auto; margin-block: 0; over
 .cfg-record-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-screen.live-screen .cfg-snippet pre { display: block; max-height: 176px; overflow: auto; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-cfg-picker { margin-left: auto; flex: none; }
-.live-cfg-picker summary { min-height: 36px; cursor: pointer; list-style: none; }
+.live-cfg-picker summary { min-height: 36px; cursor: pointer; list-style: none; border-radius: 12px; }
 .live-cfg-picker summary::-webkit-details-marker { display: none; }
 .live-cfg-picker[open] summary { border-color: var(--blue); }
 .cfg-flow-panel:has(.live-cfg-picker) .panel-head { position: relative; z-index: 1; }
