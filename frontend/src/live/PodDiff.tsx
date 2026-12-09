@@ -1,14 +1,15 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { apiUrl, evidenceLink, splitEndpoint } from '../networkEvidenceV13';
-import { Empty, Facts, Metrics, Pager, PanelHead, Pending, Title, go, href, selectTableRow, type Fact } from '../ui';
+import { Empty, Facts, Pager, PanelHead, Pending, Title, go, href, selectTableRow, type Fact } from '../ui';
 import { LoadingRows } from '../Skeleton';
 import { categoryLabel, detail, diffCategories, differenceTitle, fields, matchingDifferences, relatedPairs,
-  replicaPairs, sideLabel, sides, text, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
+  replicaPairs, replicaSelection, sideLabel, sides, text, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
 import { QueryState, useAnalysisApi, usePage } from './api';
 import FilterMenu from './FilterMenu';
 import type { RouteParams, UrlParams } from './contracts';
 import '../Network.css';
+import './ProvenanceGraph.css';
 import './PodDiff.css';
 
 const pageSize = 10;
@@ -24,12 +25,32 @@ function podLink(pod: PodRef, changes: RouteParams = {}) {
   return href('workload', { node: pod.node, pod: pod.id, ...changes });
 }
 
-function ComparisonHeadline({ pair }: { pair: ReplicaPair }) {
-  return <span className="pod-diff-headline">
-    <span className="pod-diff-headline-pod">Baseline Pod <strong><a href={podLink(pair.baseline)}>{pair.baseline.name}</a></strong></span>
-    <ArrowRight size={14} aria-hidden="true"/>
-    <span className="pod-diff-headline-pod">Comparison Pod <strong><a href={podLink(pair.candidate)}>{pair.candidate.name}</a></strong></span>
-  </span>;
+function ComparisonCards({ pair }: { pair: ReplicaPair }) {
+  return <section className="metrics pod-diff-pod-cards" aria-label="Compared Pods">
+    {([
+      ['Baseline Pod', pair.baseline, 'blue'],
+      ['Comparison Pod', pair.candidate, 'amber'],
+    ] as const).map(([role, pod, tone]) => <a className="metric pod-diff-pod-card" key={role} href={podLink(pod)}>
+      <span className="pod-diff-card-meta">
+        <span><i className={`dot ${tone}`} aria-hidden="true"/>{role}</span>
+        <small>{pod.node}</small>
+      </span>
+      <strong>{pod.name}</strong>
+    </a>)}
+  </section>;
+}
+
+function ComparisonSummary({ pairs, records }: { pairs: number; records: readonly PodDiffRecord[] }) {
+  return <dl className="panel pg-kpi-strip pod-diff-stats" aria-label="Comparison summary">
+    {([
+      ['Replica pairs', pairs, 'blue'],
+      ['Differences', records.length, 'amber'],
+      ['Categories', new Set(records.map(row => row.diff_category)).size, 'purple'],
+    ] as const).map(([label, count, tone]) => <div key={label} className="pg-kpi">
+      <dt className="pg-kpi-label"><i className={`dot ${tone}`} aria-hidden="true"/>{label}</dt>
+      <dd><strong>{count.toLocaleString('en-US')}</strong></dd>
+    </div>)}
+  </dl>;
 }
 
 function valueText(value: unknown): string | undefined {
@@ -95,21 +116,32 @@ function DifferenceDetail({ pair, row }: { pair: ReplicaPair; row: PodDiffRecord
   </div>;
 }
 
-function PairSelector({ pair, pairs, onChange }: {
+function ComparisonSelectors({ pair, pairs, workloads, onWorkloadChange, onPairChange }: {
   pair: ReplicaPair;
   pairs: readonly ReplicaPair[];
-  onChange: (value: string) => void;
+  workloads: readonly string[];
+  onWorkloadChange: (value: string) => void;
+  onPairChange: (value: string) => void;
 }) {
-  const options = pairs.map(item => ({
-    id: item.id, name: `${item.baseline.name} → ${item.candidate.name} / ${item.workload}`,
-  }));
-  if (options.length < 2) return null;
-  return <FilterMenu name="Replica pair" language="en" options={options} selected={pair.id} onChange={onChange} includeAll={false}/>;
+  if (workloads.length < 2 && pairs.length < 2) return null;
+  const sameBaseline = pairs.every(item => item.baseline.id === pair.baseline.id);
+  const podLabel = (pod: PodRef, role: 'baseline' | 'candidate') => {
+    const others = pairs.map(item => item[role]).filter(item => item.id !== pod.id && item.name === pod.name);
+    return others.length ? `${pod.name} / ${pod.node}${others.some(item => item.node === pod.node) ? ` / ${pod.uid.slice(0, 8)}` : ''}` : pod.name;
+  };
+  return <div className="pod-diff-selectors" role="group" aria-label="Select comparison">
+    {workloads.length > 1 && <FilterMenu name="Workload" language="en" includeAll={false}
+      options={workloads.map(id => ({ id, name: id }))} selected={pair.workload} onChange={onWorkloadChange}/>}
+    {pairs.length > 1 && <FilterMenu name={sameBaseline ? 'Comparison Pod' : 'Replica pair'} language="en" includeAll={false}
+      options={pairs.map(item => ({
+        id: item.id, name: sameBaseline ? podLabel(item.candidate, 'candidate')
+          : `${podLabel(item.baseline, 'baseline')} → ${podLabel(item.candidate, 'candidate')}`,
+      }))} selected={pair.id} onChange={onPairChange}/>}
+  </div>;
 }
 
-function DiffRecords({ pair, pairs, params }: {
+function DiffRecords({ pair, params }: {
   pair: ReplicaPair;
-  pairs: readonly ReplicaPair[];
   params: UrlParams;
 }) {
   const category = diffCategories.find(item => item.id === params.category)?.id;
@@ -134,8 +166,7 @@ function DiffRecords({ pair, pairs, params }: {
 
   return <div className={'network-evidence-grid pod-diff-grid' + (mobileDetail ? ' pod-diff-show-detail' : '')}>
     <section className="panel pod-diff-list">
-      <PanelHead title="Differences" sub={pair.workload}
-        end={<PairSelector pair={pair} pairs={pairs} onChange={value => change({ pair: value, ...resetRow })}/>}/>
+      <PanelHead title="Differences" sub={pair.workload}/>
       <nav className="tabs pod-diff-tabs pod-diff-category-tabs" aria-label="Difference categories">
         {[allCategories, ...diffCategories].map(item => {
           const active = (category ?? '') === item.id;
@@ -162,11 +193,16 @@ function DiffRecords({ pair, pairs, params }: {
       {visible.length ? <div className="network-records">
         <div className="table-wrap dashboard-scrollbar" role="region" aria-label="Difference records" tabIndex={0}>
           <table className="network-record-table pod-diff-table" onClick={selectTableRow}>
-            <thead><tr><th scope="col">Difference</th><th scope="col">Category</th><th scope="col">Side</th></tr></thead>
-            <tbody>{visible.map(row => <tr key={row.diff_id} className={row === selected ? 'network-selected' : undefined}>
-              <td><a href={link({ diff: row.diff_id, detail: '1' })} aria-current={row === selected ? 'true' : undefined}>{differenceTitle(row)}</a></td>
-              <td>{categoryLabel(row.diff_category)}</td><td>{sideLabel(row) || '—'}</td>
-            </tr>)}</tbody>
+            <thead><tr><th scope="col">Category</th><th scope="col">Difference</th><th scope="col">Side</th></tr></thead>
+            <tbody>{visible.map(row => {
+              const label = categoryLabel(row.diff_category);
+              const title = differenceTitle(row);
+              return <tr key={row.diff_id} className={row === selected ? 'network-selected' : undefined}>
+                <td><a href={link({ diff: row.diff_id, detail: '1' })} aria-label={`${label}: ${title}`}
+                  aria-current={row === selected ? 'true' : undefined}>{label}</a></td>
+                <td>{title}</td><td>{sideLabel(row) || '—'}</td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       </div> : <Empty>No differences match these filters.</Empty>}
@@ -190,16 +226,18 @@ function DiffRecords({ pair, pairs, params }: {
 export default function PodDiff({ params }: { params: UrlParams }) {
   const { query, pairs } = useReplicaPairs();
   const scoped = relatedPairs(pairs, params.pod, params.node);
-  const pair = scoped.find(item => item.id === params.pair) || scoped[0];
-  const recorded = scoped.flatMap(item => item.records);
+  const { workloads, activeWorkload, workloadPairs, pair } = replicaSelection(scoped, params.workload, params.pair);
+  const select = (changes: RouteParams) => go('pod-diff', {
+    node: params.node, pod: params.pod, ...changes,
+  });
   return <div className="network-screen live-screen pod-diff-screen">
-    <Title sub={pair && <ComparisonHeadline pair={pair}/>}>Pod Diff</Title>
+    <Title end={pair && <ComparisonSelectors pair={pair} pairs={workloadPairs} workloads={workloads}
+      onWorkloadChange={workload => select({ workload })}
+      onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff</Title>
     <QueryState language="en" query={query} fallback={<div className="panel"><PanelHead title="Differences"/><LoadingRows label="Loading comparisons" count={4}/></div>}>{() => <>
-      <Metrics items={[
-        ['Replica pairs', scoped.length, 'blue'], ['Recorded differences', recorded.length, 'amber'],
-        ['Categories with differences', new Set(recorded.map(row => row.diff_category)).size, 'purple'],
-      ]}/>
-      {pair ? <DiffRecords pair={pair} pairs={scoped} params={params}/> :
+      {pair && <ComparisonCards pair={pair}/>}
+      <ComparisonSummary pairs={workloadPairs.length} records={pair?.records ?? []}/>
+      {pair ? <DiffRecords key={pair.id} pair={pair} params={params}/> :
         <section className="panel"><PanelHead title="Differences" end={params.pod && <a className="btn" href={href('pod-diff')}>All pairs</a>}/>
           <Empty>{params.pod ? 'No recorded comparison includes this Pod.' : 'No replica comparisons were recorded in this analysis.'}</Empty>
         </section>}

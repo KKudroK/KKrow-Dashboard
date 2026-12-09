@@ -63,6 +63,15 @@ export function relatedPairs(pairs: readonly ReplicaPair[], uid?: string, node?:
   return uid ? pairs.filter(pair => [pair.baseline, pair.candidate].some(pod => pod.uid === uid && (!node || pod.node === node))) : pairs;
 }
 
+export function replicaSelection(pairs: readonly ReplicaPair[], workload?: string, pairId?: string) {
+  const workloads = [...new Set(pairs.map(pair => pair.workload))];
+  const requestedPair = pairs.find(pair => pair.id === pairId);
+  const activeWorkload = workload && workloads.includes(workload) ? workload : requestedPair?.workload ?? workloads[0];
+  const workloadPairs = pairs.filter(pair => pair.workload === activeWorkload);
+  const pair = workloadPairs.find(pair => pair.id === pairId) ?? workloadPairs[0];
+  return { workloads, activeWorkload, workloadPairs, pair };
+}
+
 export function matchingDifferences(rows: readonly PodDiffRecord[], category?: string, side?: string, search = '') {
   const needle = search.trim().toLocaleLowerCase();
   return rows.filter(row => (!category || category === row.diff_category) && (!side || side === detail(row).side) &&
