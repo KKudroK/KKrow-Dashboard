@@ -28,6 +28,7 @@ import { Empty, Pager, Pending, Title, go, href } from '../ui';
 import { SkeletonLine, SkeletonText } from '../Skeleton';
 import { QueryState, shown, useApi, usePage, type LiveScreenProps } from './api';
 import FilterMenu from './FilterMenu';
+import HelpTip from './HelpTip';
 import type {
   ActivityDetailResponse,
   BlobBytesResponse,
@@ -267,7 +268,7 @@ interface CurveGeom {
   source: string;
   target: string;
   d: string;
-  dashed: boolean;
+  temporalState: keyof typeof TEMPORAL_META;
   isRight: boolean;
 }
 
@@ -275,6 +276,13 @@ function DataDirection({ verb }: { verb: string }) {
   if (!['read', 'receive', 'write', 'send'].includes(verb)) return null;
   const direction = verb === 'read' || verb === 'receive' ? 'object → subject' : 'subject → object';
   return <span className="pg-badge pg-badge-neutral">Data flow {direction}</span>;
+}
+
+function EvidenceKind({ kind, loading = false }: { kind: 'recovered' | 'memory'; loading?: boolean }) {
+  const label = kind === 'recovered' ? 'Recovered data' : 'Memory evidence';
+  return <span className="pg-badge pg-evidence-kind" data-evidence-kind={kind}>
+    <i aria-hidden="true"/>{loading ? <SkeletonText>{label}</SkeletonText> : label}
+  </span>;
 }
 
 function ActivityRow({ edge, mobile = false, loading = false }: {
@@ -290,6 +298,8 @@ function ActivityRow({ edge, mobile = false, loading = false }: {
       {loading ? <SkeletonText>{edge.verb}</SkeletonText> : edge.verb}
     </span>
     <DataDirection verb={edge.verb}/>
+    {edge.has_data && <EvidenceKind kind="recovered" loading={loading}/>}
+    {edge.memory_badges.length > 0 && <EvidenceKind kind="memory" loading={loading}/>}
     {mobile && edge.runtime_family && <span className="pg-rt-pill">{edge.runtime_family}</span>}
     {edge.memory_badges.slice(0, mobile ? 1 : 2).map(badge => (
       <span key={badge} className={`pg-badge ${badgeTone(badge)}`}>{loading ? <SkeletonText>{badge}</SkeletonText> : badge}</span>
@@ -512,6 +522,7 @@ function DirectedFlowCanvas({
   const wrapRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const arrowId = useId();
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
   const [geoms, setGeoms] = useState<CurveGeom[]>([]);
@@ -564,15 +575,15 @@ function DirectedFlowCanvas({
         const mid = edgePos.get(String(e.activity_id));
         if (!s || !o || !mid) continue;
 
-        const dashed = e.temporal_state === 'residual';
+        const temporalState = temporalGroup(e.temporal_state);
         const dx1 = (mid.left - s.right) * 0.5;
         const dLeft = `M ${s.right} ${s.midY} C ${s.right + dx1} ${s.midY}, ${mid.left - dx1} ${mid.midY}, ${mid.left} ${mid.midY}`;
         const dx2 = (o.left - mid.right) * 0.5;
         const dRight = `M ${mid.right} ${mid.midY} C ${mid.right + dx2} ${mid.midY}, ${o.left - dx2} ${o.midY}, ${o.left} ${o.midY}`;
 
         next.push(
-          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, dashed, isRight: false },
-          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, dashed, isRight: true },
+          { id: `L-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dLeft, temporalState, isRight: false },
+          { id: `R-${e.activity_id}`, edgeId: e.activity_id, source: e.source, target: e.target, d: dRight, temporalState, isRight: true },
         );
       }
       setGeoms(next);
@@ -625,8 +636,9 @@ function DirectedFlowCanvas({
         aria-hidden="true"
       >
         <defs>
-          <marker
-            id="pg-arrow-default"
+          {Object.keys(TEMPORAL_META).map(state => <marker
+            key={state}
+            id={arrowId + '-' + state}
             viewBox="0 0 10 9"
             refX="7.8"
             refY="4.5"
@@ -635,20 +647,8 @@ function DirectedFlowCanvas({
             markerUnits="userSpaceOnUse"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker-default" />
-          </marker>
-          <marker
-            id="pg-arrow-active"
-            viewBox="0 0 10 9"
-            refX="7.8"
-            refY="4.5"
-            markerWidth="9.5"
-            markerHeight="8.5"
-            markerUnits="userSpaceOnUse"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker-active" />
-          </marker>
+            <path d="M 0 1 L 8 4.5 L 0 8 L 2.2 4.5 z" className="pg-marker" data-temporal-state={state}/>
+          </marker>)}
         </defs>
         {layers.flatMap((curves, layer) => curves.map(c => (
             <path
@@ -657,10 +657,10 @@ function DirectedFlowCanvas({
               className={
                 'pg-curve' +
                 (layer > 0 ? ' is-active' : '') +
-                (activeEdge && layer === 0 ? ' is-dimmed' : '') +
-                (c.dashed ? ' is-dashed' : '')
+                (activeEdge && layer === 0 ? ' is-dimmed' : '')
               }
-              markerEnd={c.isRight ? `url(#${layer > 0 ? 'pg-arrow-active' : 'pg-arrow-default'})` : undefined}
+              data-temporal-state={c.temporalState}
+              markerEnd={c.isRight ? `url(#${arrowId}-${c.temporalState})` : undefined}
             />
         )))}
       </svg>
@@ -1638,6 +1638,20 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
               <header className="pg-canvas-head">
                 <div className="pg-canvas-status">
                   <strong>Subject → Activity → Object</strong>
+                  <HelpTip lang="ko" text={[
+                    { heading: '활동 표시 순서', items: [
+                      '현재 필터에 맞는 활동에 아래 기준을 순서대로 적용합니다. 앞 기준이 같으면 다음 기준으로 비교합니다.',
+                      '1. 실제 데이터를 복구한 활동',
+                      '2. Go Stack, Page Cache 같은 메모리 근거가 있는 활동',
+                      '3. Subject 또는 Object가 Pod와 연결된 활동',
+                      '4. Before capture → Retained in memory → In progress → Timing unknown',
+                      '5. 기록된 시간이 빠른 활동. 시간이 없는 활동은 같은 조건에서 뒤에 표시합니다.',
+                      '6. 앞 조건이 모두 같으면 활동 ID 순서',
+                    ] },
+                    { heading: '페이지 구분', items: [
+                      `정렬된 활동을 페이지당 최대 ${PAGE_LIMIT}개씩 표시합니다. Pod나 사건별로 묶어 나눈 페이지는 아닙니다.`,
+                    ] },
+                  ]}/>
                   {displayedTotal !== undefined && <span className="panel-meta-pill">
                     {edges ? edges.length : pendingCount ?? 0} / {displayedTotal.toLocaleString('en-US')} activities
                   </span>}
@@ -1666,10 +1680,13 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                       <X size={12} aria-hidden="true" />
                     </button>
                   ) : !isCompactFlow && (
-                    <div className="pg-legend-inline" aria-hidden="true">
-                      <span><i className="pg-legend-dash" />Before capture</span>
-                      <span><i className="dot amber" />Retained in memory</span>
-                      <span><i className="dot success" />In progress</span>
+                    <div className="pg-legend-inline" role="group" aria-label="Connection states and evidence types">
+                      {Object.entries(TEMPORAL_META).filter(([state]) => state !== 'unknown' || edges?.some(edge => temporalGroup(edge.temporal_state) === 'unknown'))
+                        .map(([state, meta]) => <span key={state} title={meta.description}>
+                          <i className="pg-legend-line" data-temporal-state={state} aria-hidden="true"/>{meta.label}
+                        </span>)}
+                      <EvidenceKind kind="recovered"/>
+                      <EvidenceKind kind="memory"/>
                     </div>
                   )}
                 </div>

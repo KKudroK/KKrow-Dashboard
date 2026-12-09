@@ -9,6 +9,7 @@
 #main.record-row-styles :is(
   .btn.detail-action, .cfg-process-link, .cfg-code-link, .pg-cfg-link, .pg-verb-chip, .recovered-heading > .btn,
   .network-statistics-back,
+  .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
   .network-evidence-home .network-explorer > a,
   :is(.network-categories, .network-external-types) .btn,
   .live-cfg-picker:not([open]) > summary,
@@ -42,6 +43,7 @@
 #main .workload-screen .inspector .bottom-actions .btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
+  .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
   .network-screen .btn:not(.live-filter-trigger),
   .network-screen .network-evidence-home .network-explorer > a,
   .recovered .recovered-heading > .btn, .cfg-screen .live-cfg-picker:not([open]) > summary
@@ -52,6 +54,7 @@
 #main .workload-screen .inspector .bottom-actions .btn:is(:active, [aria-current]:not([aria-current="false"])):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
+  .provenance-screen :is(.pg-classification-trigger, .pg-page-controls .btn),
   .network-screen .btn:not(.live-filter-trigger),
   .network-screen .network-evidence-home .network-explorer > a,
   .recovered :is(.explorer-items > a, .function-tab > [role="tab"], .function-tab-close),
@@ -102,7 +105,7 @@
   border-color: var(--editor-edge);
 }
 
-#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen) {
+#main :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options, .workload-screen .graph-panel > .panel-head .live-actions, .network-screen, .provenance-screen) {
   & .live-filter-trigger {
     background: #2E3440;
     border-color: rgb(229 233 240 / 12%);

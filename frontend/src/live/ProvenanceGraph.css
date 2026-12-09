@@ -391,6 +391,7 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
   white-space: nowrap;
 }
 .pg-page-controls .btn { width: 32px; min-height: 32px; padding: 0; }
+.pg-page-controls .btn > svg { width: 16px; height: 16px; }
 
 .pg-flow-skeleton { pointer-events: none; }
 .pg-flow-skeleton .pg-action-row > .skeleton-line { width: min(5rem, 34%); height: 1em; }
@@ -406,6 +407,7 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
 .pg-legend-inline {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   font-size: 11.5px;
   font-weight: 500;
@@ -418,12 +420,13 @@ main:has(> .provenance-screen) { width: 100%; margin: 0 auto; }
   gap: 5px;
 }
 
-.pg-legend-dash {
+.pg-legend-line {
   display: inline-block;
   width: 14px;
   height: 0;
-  border-top: 2px dashed var(--danger);
+  border-top: 2px solid var(--pg-temporal-color);
 }
+.pg-legend-line[data-temporal-state="residual"] { border-top-style: dashed; }
 
 /* Evidence Inspector Drawer (Sticky side panel on >1080px, Slide-over Sheet on <=1080px) */
 .pg-drawer {
