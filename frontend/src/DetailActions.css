@@ -156,7 +156,12 @@
 }
 #main.record-row-styles .provenance-screen .pg-kpi {
   background: var(--detail-button-fill);
-  box-shadow: inset 0 0 0 1px rgb(229 233 240 / 18%);
+  box-shadow: none;
+}
+#main.record-row-styles .provenance-screen .pg-kpi + .pg-kpi { border-inline-start: 1px solid rgb(229 233 240 / 18%); }
+@media (max-width: 768px) {
+  #main.record-row-styles .provenance-screen .pg-kpi:nth-child(odd) { border-inline-start: 0; }
+  #main.record-row-styles .provenance-screen .pg-kpi:nth-child(n + 3) { border-block-start: 1px solid rgb(229 233 240 / 18%); }
 }
 #main.record-row-styles .provenance-screen .pg-kpi:not([aria-pressed="true"]):is(:hover, :focus-visible):not(:disabled, [inert] *) {
   background: var(--detail-button-fill);
