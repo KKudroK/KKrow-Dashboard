@@ -57,14 +57,17 @@
 
 .pg-curve.is-active {
   stroke: #001AFF;
-  opacity: 0.4;
+  opacity: 0.25;
   stroke-width: 2.3;
 }
 
 .pg-curve.is-dimmed { opacity: 0.06; }
 
 .pg-marker-default { fill: #E5E9F0; }
-.pg-marker-active { fill: #001AFF; }
+.pg-marker-active {
+  fill: #001AFF;
+  fill-opacity: 0.35;
+}
 
 .pg-tri-grid {
   position: relative;
