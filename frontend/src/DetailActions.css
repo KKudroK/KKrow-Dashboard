@@ -40,6 +40,8 @@
   }
 }
 
+#main.record-row-styles .cfg-screen .live-cfg-picker summary.btn { border-radius: 6px; }
+
 #main .workload-screen .inspector .bottom-actions .btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *),
 #main.record-row-styles :is(
   .cfg-screen .cfg-process-link, .cfg-screen .cfg-code-link,
