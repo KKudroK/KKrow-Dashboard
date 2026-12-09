@@ -39,6 +39,7 @@
   border-radius: 16px;
 }
 .workload-screen .panel-head { min-height: 82px; padding-block: 14px; }
+.workload-screen .graph-panel > .panel-head > .live-actions { column-gap: 20px; }
 .workload-screen .graph-panel .panel-head small { font-family: var(--font-family); }
 .workload-screen .graph-scroll {
   background: var(--graph-sheen);

@@ -58,7 +58,9 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   background: var(--editor-chrome);
-  scrollbar-width: thin;
+}
+@media (forced-colors: none) {
+  .recovered .dashboard-scrollbar::-webkit-scrollbar { height: 9px; }
 }
 .function-tab {
   display: flex;
@@ -120,8 +122,14 @@
 .function-tabs a:focus-visible, .recovered-source:focus-visible { outline-offset: -3px }
 .recovered-live .function-explorer { display: flex; flex-direction: column; min-height: 0; }
 .live-code-controls { padding: 12px 10px 0; }
-.live-code-controls .live-filter { display: grid; grid-template-columns: minmax(0, 1fr); }
-.live-code-controls .live-filter select { width: 100%; min-width: 0; max-width: none; }
+.live-code-controls .live-filter-control { display: block; min-width: 0; }
+.live-code-controls .live-filter-trigger { width: 100%; min-width: 0; }
+.live-code-controls .live-filter-trigger > span { flex: 1; min-width: 0; max-width: none; text-align: left; }
+#main.record-row-styles :is(.recovered .live-code-controls, .cfg-screen .live-cfg-options) .live-filter-options {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
 .recovered-live .explorer-items { margin-top: 12px; overflow: auto; }
 .recovered-live :is(.explorer-items, .function-tabs) a { overflow: hidden; }
 @media (max-width: 880px) {

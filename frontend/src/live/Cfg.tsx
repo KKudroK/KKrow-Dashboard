@@ -399,19 +399,6 @@ function CfgGraph({ params }: LiveScreenProps) {
     <QueryState language="en" query={detail}>{unit => unit.target_id !== target
       ? <Empty>This function could not be matched to the selected target.</Empty>
       : !unit.available && <Empty>No recovered data was saved for this view.</Empty>}</QueryState></>;
-  const targetFilter = <QueryState language="en" query={targets}>{data => <div>
-    <div className="live-filter">
-      <select aria-label="Analysis target" value={target || ''} onChange={event => go('cfg', { target_id: event.target.value, view, functions: params.functions, target_page: targetPage })}>
-        {!target && <option value="">Select a target</option>}
-        {target && !data.items.some(p => p.target_id === target) && <option value={target}>{activeProcess?.comm || target}</option>}
-        {data.items.flatMap(p => p.target_id ? [<option key={p.id} value={p.target_id}>
-          {p.comm} / PID {p.pid} / {p.node_name}
-        </option>] : [])}
-      </select>
-    </div>
-    {data.total > data.limit && <PageNav dragSelector=".live-filter" page={targetPage} data={data}
-      go={next => go('cfg', { ...params, target_id: target, target_page: next })}/>}
-  </div>}</QueryState>;
   const functionPager = (dragSelector: string, scopeSelector?: string) => <QueryState language="en" query={functions}>{data =>
     data.total > data.limit ? <PageNav dragSelector={dragSelector} scopeSelector={scopeSelector} page={page} data={data}
       go={next => go('cfg', {
@@ -422,7 +409,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     if (p.target_id && !options.some(option => option.id === p.target_id)) {
       options.push({
         id: p.target_id, name: p.comm + ' / PID ' + p.pid + ' / ' + p.node_name,
-        muted: !p.cfg_units && !p.unreadable_units
+        muted: view !== 'pseudocode' && !p.cfg_units && !p.unreadable_units
       });
     }
     return options;
@@ -431,7 +418,7 @@ function CfgGraph({ params }: LiveScreenProps) {
     const option = {
       id: target,
       name: activeProcess ? activeProcess.comm + ' / PID ' + activeProcess.pid + ' / ' + activeProcess.node_name : target,
-      muted: !!activeProcess && !activeProcess.cfg_units && !activeProcess.unreadable_units
+      muted: view !== 'pseudocode' && !!activeProcess && !activeProcess.cfg_units && !activeProcess.unreadable_units
     };
     if (option.muted) targetOptions.push(option);
     else targetOptions.unshift(option);
@@ -448,6 +435,7 @@ function CfgGraph({ params }: LiveScreenProps) {
   };
   const cfgTargetFilter = <QueryState language="en" query={targets}>{data => <div>
     <FilterMenu language="en" name="Analysis target" options={targetOptions} selected={target || undefined} allLabel="Select a target" includeAll={false}
+      hideLabel={view === 'pseudocode'} align={view === 'pseudocode' ? 'left' : 'right'}
       onChange={value => {
         closePicker();
         go('cfg', { target_id: value, view, functions: params.functions, target_page: targetPage });
@@ -488,7 +476,7 @@ function CfgGraph({ params }: LiveScreenProps) {
       total={functions.data?.total ?? entries.length} source={source} assembly={assembly}
       state={emptyEditor && !targets.error && !process.error && !functions.error ? undefined
         : pendingFunction ? <SourceSkeleton/> : waiting ? <Pending label="Loading function source"/> : sourceStatus}
-      controls={<div className="live-code-controls">{targetFilter}{scopeSwitch}{readNotice}
+      controls={<div className="live-code-controls">{cfgTargetFilter}{scopeSwitch}{readNotice}
         {functionPager('.explorer-items, .explorer-summary', '.function-explorer')}
       </div>}
       codeLink={selectFunction} graphLink={link({ function_id: id, view: null, empty: null })}/>;

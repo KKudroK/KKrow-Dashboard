@@ -135,14 +135,14 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         <div className="explorer-summary"><span>Explorer</span><span>{total}</span></div>
         <div className="explorer-root">{path.slice(0, shortName ? -1 : undefined).join('　/　')}</div>
         {controls}
-        <div className="explorer-items">{entries.map(item =>
+        <div className="explorer-items dashboard-scrollbar">{entries.map(item =>
           <a key={item.id} href={codeLink(item.id)} title={item.name} aria-current={item.id === selectedId ? 'page' : undefined}>
             <FunctionLabel name={item.name}/>
           </a>
         )}</div>
       </nav>
       <div className="recovered-document" ref={editor}>
-        {!!tabs.length && <div className="function-tabs" role="tablist" aria-label="Open functions">
+        {!!tabs.length && <div className="function-tabs dashboard-scrollbar" role="tablist" aria-label="Open functions">
           {tabs.map((item, index) => <div className="function-tab" role="presentation" key={item.id}>
             <a id={'tab-' + item.id} role="tab" aria-controls="recovered-source" title={item.name}
               aria-selected={item.id === selectedId} tabIndex={item.id === current?.id || (!current && index === 0) ? 0 : -1}
@@ -158,7 +158,7 @@ export function RecoveredEditor({ processName, targetId, entries, selectedId, se
         <div className="source-path">{path.join('　/　')}</div>
         <div key={selectedId} id="recovered-source" role="tabpanel"
           aria-labelledby={current && 'tab-' + current.id}
-          className="recovered-source" tabIndex={0}>
+          className="recovered-source dashboard-scrollbar" tabIndex={0}>
           {body ?? state ?? <Empty>Select a function in the explorer.</Empty>}
         </div>
       </div>

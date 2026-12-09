@@ -46,13 +46,16 @@
   border-color: rgb(229 233 240 / 12%);
   border-radius: 12px;
 }
-#main.record-row-styles .cfg-block:is(:hover, :focus-visible) {
-  background: var(--row-hover-fill);
-  border-color: rgb(0 26 255 / 42%);
+#main.record-row-styles .cfg-block:not([aria-pressed="true"]):is(:hover, :focus-visible) {
+  background: var(--row-base-fill);
+  border-color: rgb(0 26 255 / 65%);
 }
 #main.record-row-styles .cfg-block[aria-pressed="true"] {
-  background: var(--row-selected-fill);
-  border-color: rgb(0 26 255 / 65%);
+  background:
+    linear-gradient(rgb(0 26 255 / 90%), rgb(0 26 255 / 90%)) left / 3px 100% no-repeat,
+    linear-gradient(rgb(0 26 255 / 20%), rgb(0 26 255 / 20%)),
+    var(--row-base-fill);
+  border-color: rgb(0 26 255 / 20%);
 }
 #main.record-row-styles .cfg-block-title { border-bottom-color: rgb(229 233 240 / 12%); }
 
