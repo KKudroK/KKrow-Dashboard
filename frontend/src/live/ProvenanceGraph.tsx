@@ -1583,6 +1583,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
             <button
               type="button"
               className={`pg-verb-chip${!params.verb ? ' is-on' : ''}`}
+              aria-pressed={!params.verb}
               disabled={!summary}
               onClick={() => updateRoute({ verb: null })}
             >
@@ -1596,6 +1597,7 @@ export default function ProvenanceGraphScreen({ params, activeCase }: Pick<LiveS
                   type="button"
                   title={verbTitle(v)}
                   className={`pg-verb-chip${active ? ' is-on' : ''}`}
+                  aria-pressed={active}
                   onClick={() => updateRoute({ verb: active ? null : v })}
                 >
                   {v} <b>{(summary.verbs[v] ?? 0).toLocaleString('en-US')}</b>
