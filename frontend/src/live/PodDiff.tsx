@@ -151,7 +151,7 @@ function DiffRecords({ pair, params }: {
   const routePage = usePage(params);
   const selectionPage = Math.floor(all.findIndex(row => String(row.diff_id) === params.diff) / pageSize) + 1;
   const page = Math.min(pages, params.page ? routePage : selectionPage || 1);
-  const visible = all.slice((page - 1) * pageSize, page * pageSize);
+  const visible = all;
   const explicitSelection = visible.find(row => String(row.diff_id) === params.diff);
   const selected = explicitSelection || visible[0];
   const mobileDetail = !!explicitSelection && params.detail === '1';
@@ -206,15 +206,6 @@ function DiffRecords({ pair, params }: {
           </table>
         </div>
       </div> : <Empty>No differences match these filters.</Empty>}
-      {pages > 1 && <nav className="network-search-pages pod-diff-pages" aria-label="Difference pages">
-        <button className="btn" type="button" aria-label="Previous page" disabled={page === 1}
-          onClick={() => change({ page: page - 1, diff: null, detail: null })}><ChevronLeft size={16}/></button>
-        <span>{page} / {pages}</span>
-        <button className="btn" type="button" aria-label="Next page" disabled={page === pages}
-          onClick={() => change({ page: page + 1, diff: null, detail: null })}><ChevronRight size={16}/></button>
-      </nav>}
-      <Pager page={page} size={pageSize} total={all.length} onChange={p => change({ page: p, diff: null, detail: null })}
-        dragSelector=".table-wrap, .panel-head"/>
     </section>
     <section className="panel pod-diff-inspector" ref={detailPanel} tabIndex={-1} aria-label="Difference details">
       <PanelHead title="Difference Details" end={<a className="btn pod-diff-back" href={link({ detail: null })}><ArrowLeft/>Back</a>}/>

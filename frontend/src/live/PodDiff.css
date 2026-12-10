@@ -75,3 +75,137 @@
   .pod-diff-stats .pg-kpi { gap: 4px; padding-inline: 6px; font-size: 11px; }
   .pod-diff-stats .pg-kpi-label { gap: 4px; }
 }
+
+/* --- Pod Diff summary strip: fixed & responsive (don't collapse/clip on zoom) --- */
+.pod-diff-screen .panel.pod-diff-stats {
+  flex: none;                                        /* never get squeezed away in the flex column */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));  /* wrap instead of vanishing when narrow */
+}
+.pod-diff-stats .pg-kpi {
+  min-height: 44px;
+  padding: 5px 14px;
+  gap: 4px 12px;
+  flex-wrap: wrap;                                   /* label/value stack rather than clip */
+  align-content: center;
+}
+.pod-diff-stats .pg-kpi-label { white-space: nowrap; }
+.pod-diff-stats dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pod-diff-stats dd strong { font-size: clamp(0.95rem, 0.8rem + 0.5vw, 1.25rem); }
+
+/* --- Category tabs: individual pills, matched to Provenance Graph verb chips (.pg-verb-chip) --- */
+.pod-diff-tabs.pod-diff-category-tabs {
+  display: flex;
+  align-self: start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  margin: 12px 14px 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.pod-diff-category-tabs a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg-secondary, var(--muted));
+  background: var(--surface-2, var(--panel));
+  border: 1px solid var(--border);
+  box-shadow: none;
+  white-space: nowrap;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.pod-diff-category-tabs a small {
+  margin-inline-start: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+}
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  box-shadow: none;
+}
+.pod-diff-category-tabs a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.pod-diff-category-tabs a:active {
+  background: var(--selection-hover-bg, var(--surface-hover));
+  border-color: var(--selection-border);
+  transform: translateY(0.5px);
+}
+.pod-diff-category-tabs a.active {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));
+  border-color: transparent;
+}
+.pod-diff-category-tabs a.active:hover { color: var(--blue-fg, var(--blue)); background: var(--blue-soft, var(--selection-bg)); }
+.pod-diff-category-tabs a.active small { opacity: .9; }
+
+/* --- Differences list: vertical scrollbar instead of page arrows, responsive --- */
+.pod-diff-list .network-records { flex: 1; min-height: 0; }
+.pod-diff-list .table-wrap {
+  max-height: min(58vh, max(240px, calc(var(--layout-height, 860px) - 430px)));
+  overflow-y: auto;
+}
+.pod-diff-pages { display: none; }
+
+/* --- fix: selected pill keeps its round shape; hover = blue stroke like Provenance --- */
+.pod-diff-category-tabs a.active { border-radius: 999px; }
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  border-color: var(--selection-border);
+}
+.pod-diff-category-tabs a.active:hover { border-color: var(--selection-border); }
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--selection-border);
+  box-shadow: 0 0 0 1px var(--selection-border);
+}
+
+/* --- unify hover/focus stroke to accent blue (match Provenance Graph) --- */
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  border-color: var(--accent-selection);
+}
+.pod-diff-category-tabs a.active:hover { border-color: var(--accent-selection); }
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--accent-selection);
+  box-shadow: 0 0 0 1px var(--accent-selection);
+}
+
+/* === FINAL state model: hover=stroke only, press=fill, selected=fill+stroke === */
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-2, var(--panel));   /* no fill on hover */
+  border-color: var(--accent-selection);         /* stroke only */
+}
+.pod-diff-category-tabs a:active {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));  /* fill on press */
+  border-color: var(--accent-selection);
+}
+.pod-diff-category-tabs a.active,
+.pod-diff-category-tabs a.active:hover {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));  /* fill */
+  border-color: var(--accent-selection);             /* + stroke */
+  border-radius: 999px;
+}
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--accent-selection);
+  box-shadow: none;
+}
