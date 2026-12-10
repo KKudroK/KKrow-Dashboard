@@ -232,3 +232,179 @@
 /* --- Difference Details action button: full-width primary (match Open Network) --- */
 .pod-diff-detail-body .bottom-actions { padding-top: 16px; }
 .pod-diff-detail-body .bottom-actions .btn { flex: 1; }
+
+/* ===== Pod Diff: side-by-side Baseline vs Comparison layout ===== */
+.pod-diff-subhead {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 2px 2px 14px; flex-wrap: wrap;
+}
+.pod-diff-subhead .stem { color: var(--fg-secondary, var(--muted)); font-size: 13px; font-family: var(--font-mono, monospace); }
+.pod-diff-controller-ok {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+  color: var(--success, #3fb950);
+}
+.pod-diff-compare-screen { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.pod-diff-compare {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px;
+  overflow-y: auto; min-height: 0;
+  max-height: min(62vh, max(320px, calc(var(--layout-height, 860px) - 360px)));
+  margin-top: 4px;
+}
+.pod-diff-compare-col {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+  overflow: hidden; align-self: start;
+}
+.pod-diff-compare-col.baseline { border-color: color-mix(in srgb, var(--accent-selection) 55%, var(--border)); }
+.pod-diff-compare-col.candidate { border-color: color-mix(in srgb, var(--accent-comparison) 55%, var(--border)); }
+.pod-diff-compare-head {
+  position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 2px;
+  padding: 14px 16px 12px; background: var(--panel2, var(--panel)); border-bottom: 1px solid var(--border);
+}
+.pod-diff-compare-col.baseline .pod-diff-compare-head .role { color: var(--accent-selection); }
+.pod-diff-compare-col.candidate .pod-diff-compare-head .role { color: var(--accent-comparison); }
+.pod-diff-compare-head .role { font-size: 12.5px; font-weight: 600; }
+.pod-diff-compare-head strong { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.pod-diff-compare-head small { color: var(--muted); font-size: 12px; }
+.pod-diff-compare-subhead {
+  position: sticky; top: 64px; z-index: 1; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 12px;
+  padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--subtle);
+  color: var(--muted); font-size: 11.5px;
+}
+.pod-diff-compare-rows { display: flex; flex-direction: column; }
+.pod-diff-cmp-row {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 12px; align-items: start;
+  width: 100%; min-height: 62px; padding: 11px 16px; text-align: left; cursor: pointer;
+  background: transparent; border: 0; border-bottom: 1px solid var(--subtle);
+  border-left: 2px solid transparent;
+}
+.pod-diff-cmp-row:hover { background: var(--surface-hover, var(--selection-hover-bg)); }
+.pod-diff-cmp-row.is-selected { background: var(--selection-bg); border-left-color: var(--accent-selection); }
+.pod-diff-compare-rows > :last-child { border-bottom-color: transparent; }
+.pod-diff-cmp-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pod-diff-cmp-item .cmp-cat { font-size: 13px; font-weight: 500; color: var(--fg); }
+.pod-diff-cmp-item .cmp-item { font-size: 12px; color: var(--muted); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.pod-diff-cmp-value { display: flex; flex-direction: column; gap: 2px; min-width: 0; align-self: start; padding: 4px 9px; border-radius: 6px; font-size: 12.5px; }
+.pod-diff-cmp-value .cmp-line-main { font-weight: 500; overflow-wrap: anywhere; }
+.pod-diff-cmp-value .cmp-line-sub { font-size: 11px; font-family: var(--font-mono, monospace); opacity: .85; overflow-wrap: anywhere; }
+.pod-diff-cmp-value.is-absent { color: var(--muted); background: transparent; font-style: italic; }
+.pod-diff-cmp-value.tone-low { color: var(--fg-secondary, var(--fg)); background: var(--surface-2, var(--panel2)); }
+.pod-diff-cmp-value.tone-medium { color: var(--accent-comparison); background: color-mix(in srgb, var(--accent-comparison) 15%, transparent); }
+.pod-diff-cmp-value.tone-high { color: var(--danger, #ef4444); background: color-mix(in srgb, var(--danger, #ef4444) 15%, transparent); }
+.pod-diff-detail-drawer { margin-top: 16px; }
+@media (max-width: 860px) {
+  .pod-diff-compare { grid-template-columns: minmax(0,1fr); }
+  .pod-diff-compare-subhead { top: 0; }
+}
+
+/* ===== Pod Diff detailed comparison: native table, no custom backgrounds ===== */
+.pod-diff-compare-wrap { max-height: min(58vh, max(260px, calc(var(--layout-height, 860px) - 440px))); overflow-y: auto; }
+.pod-diff-compare-table th:first-child { width: 34%; }
+.pod-diff-compare-table .cmp-cat { font-weight: 500; }
+.pod-diff-compare-table td small { display: block; margin-top: 3px; color: var(--muted); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.pod-diff-compare-table .cmp-val { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.pod-diff-compare-table .cmp-val-line { display: block; overflow-wrap: anywhere; }
+.pod-diff-compare-table .cmp-val-line:not(:first-child) { color: var(--muted); font-size: 11px; font-family: var(--font-mono, monospace); }
+.pod-diff-compare-table .cmp-absent { color: var(--muted); font-style: italic; }
+.pod-diff-compare-table .dot.danger { background: var(--danger, #ef4444); }
+
+/* ===== Pod Diff: two side cards (match header cards) each with an internal-scroll table ===== */
+.pod-diff-detail-cards { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; align-items: start; }
+.pod-diff-screen .pod-diff-detail-card { align-items: stretch; flex-direction: column; justify-content: flex-start; padding: 0; overflow: hidden; gap: 0; }
+.pod-diff-detail-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; padding: 12px 14px; border-bottom: 1px solid var(--subtle); font-weight: 500; flex-wrap: wrap; }
+.pod-diff-detail-card-head > span { display: inline-flex; align-items: center; gap: 7px; }
+.pod-diff-detail-card.baseline .pod-diff-detail-card-head { color: var(--accent-selection); }
+.pod-diff-detail-card.candidate .pod-diff-detail-card-head { color: var(--accent-comparison); }
+.pod-diff-detail-card-head small { color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.pod-diff-card-scroll { max-height: min(54vh, max(240px, calc(var(--layout-height, 860px) - 430px))); overflow-y: auto; }
+.pod-diff-side-table th:first-child { width: 46%; }
+.pod-diff-side-table .cmp-cat { font-weight: 500; }
+.pod-diff-side-table td small { display: block; margin-top: 3px; color: var(--muted); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.pod-diff-side-table .cmp-val { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.pod-diff-side-table .cmp-val-line { display: block; overflow-wrap: anywhere; }
+.pod-diff-side-table .cmp-val-line:not(:first-child) { color: var(--muted); font-size: 11px; font-family: var(--font-mono, monospace); }
+.pod-diff-side-table .cmp-absent { color: var(--muted); font-style: italic; }
+.pod-diff-side-table .dot.danger { background: var(--danger, #ef4444); }
+@media (max-width: 860px) { .pod-diff-detail-cards { grid-template-columns: minmax(0,1fr); } }
+
+/* remove the blue/orange square dot markers — Pod Diff page only */
+.pod-diff-screen .dot { display: none; }
+
+/* comparison table: match app font + keep table from growing too wide */
+.pod-diff-side-table { width: 100%; table-layout: fixed; min-width: 0; }
+.pod-diff-side-table th, .pod-diff-side-table td { word-break: break-word; overflow-wrap: anywhere; }
+.pod-diff-side-table td small { font-family: inherit; }
+.pod-diff-side-table .cmp-val-line { font-family: inherit; }
+.pod-diff-side-table .cmp-val-line:not(:first-child) { font-family: inherit; font-size: 12px; }
+.pod-diff-card-scroll { overflow-x: hidden; }
+
+/* don't clip horizontally — fit to card width and wrap long values instead */
+.pod-diff-card-scroll { overflow-x: auto; }
+.pod-diff-side-table td, .pod-diff-side-table th { white-space: normal; }
+.pod-diff-side-table .cmp-val, .pod-diff-side-table .cmp-val-line { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+
+/* remove the top/bottom table rules inside the side comparison cards */
+.pod-diff-side-table thead th { border-bottom: 0; }
+.pod-diff-side-table tbody tr:first-child td { border-top: 0; }
+.pod-diff-side-table tbody tr:last-child td { border-bottom: 0; }
+
+/* revert wrongly-removed table lines + remove the full-width rules above/around the cards */
+.pod-diff-side-table thead th { border-bottom: 1px solid var(--subtle); }
+.pod-diff-side-table tbody tr:last-child td { border-bottom: 1px solid var(--subtle); }
+.pod-diff-screen .pod-diff-controls { border-bottom: 0; }
+.pod-diff-detail-card-head { border-bottom: 0; }
+
+/* top comparison pod cards: unify hover/press styles with the pills */
+.pod-diff-pod-card { transition: background-color .14s ease, border-color .14s ease; }
+.pod-diff-pod-card:is(:hover, :focus-visible) { border-color: var(--accent-selection); background: var(--panel); }
+.pod-diff-pod-card:active { border-color: var(--accent-selection); background: var(--selection-bg); }
+
+/* group summary + pod cards + category pills into one big card */
+.pod-diff-top-card {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 16px; margin-bottom: 16px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+}
+.pod-diff-top-card .pod-diff-stats,
+.pod-diff-top-card .pod-diff-pod-cards { margin: 0; }
+.pod-diff-top-card .pod-diff-category-tabs { margin: 0; }
+
+/* comparison cards fill remaining height like the Provenance Graph workspace */
+.pod-diff-screen .pod-diff-compare-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pod-diff-screen .pod-diff-detail-cards { flex: 1; min-height: 0; align-items: stretch; }
+.pod-diff-screen .pod-diff-detail-card { min-height: 0; }
+.pod-diff-screen .pod-diff-card-scroll { flex: 1 1 0; min-height: 0; max-height: none; }
+
+/* unify card stroke + gradient with the dashboard panels (Network scope card) */
+.pod-diff-top-card,
+.pod-diff-screen .pod-diff-detail-card {
+  background: var(--panel-sheen) padding-box, var(--panel-edge) border-box;
+  border: 1px solid transparent;
+}
+
+/* match the Network scope card: lighter flat surface + subtle stroke (no dark gradient edge) */
+.pod-diff-top-card,
+.pod-diff-screen .pod-diff-detail-card {
+  background: var(--surface-mid);
+  border: 1px solid var(--subtle);
+}
+
+/* resting stroke on the comparison pod cards (whitish, as used elsewhere) */
+.pod-diff-pod-card { border: 1px solid rgb(229 233 240 / 18%); }
+/* keep the help icon aligned next to the title */
+.pod-diff-screen .page-title h1 .help-tip { margin-left: 8px; vertical-align: middle; }
+
+/* category help icon aligned at the end of the pill row */
+.pod-diff-category-tabs .help-tip { margin-left: 4px; align-self: center; color: var(--muted); }
+
+/* category pills + right-aligned Provenance-style search */
+.pod-diff-top-card .pod-diff-tabs-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0;
+}
+.pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; }
+.pod-diff-tabs-row .pod-diff-search { flex: 0 0 auto; width: 280px; min-width: 180px; max-width: 46%; }
+
+/* process/network value cells link straight to Workload / Network */
+.pod-diff-side-table a.cmp-val-link { color: inherit; cursor: pointer; }
+.pod-diff-side-table a.cmp-val-link:hover { text-decoration: underline; text-decoration-color: var(--accent-selection); }
+.pod-diff-side-table .cmp-val-go { opacity: .55; align-self: center; margin-left: 2px; }
+.pod-diff-side-table a.cmp-val-link:hover .cmp-val-go { opacity: .9; color: var(--accent-selection); }
