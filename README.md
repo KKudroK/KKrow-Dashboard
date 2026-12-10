@@ -1,64 +1,116 @@
 # KKudroK 조사 대시보드
 
-KKudroK은 KKrow가 Kubernetes 메모리 덤프에서 복원한 결과를 읽는 웹 대시보드입니다. 완료된 analysis.db를 열면 Pod와 프로세스의 관계를 살펴보고, 네트워크 연결이나 함수에 어떤 근거가 남았는지 확인할 수 있습니다.
+KKrow가 Kubernetes 메모리 덤프에서 복원한 분석 결과를 탐색하는 웹 대시보드입니다. 덤프 분석과 VirusTotal 조회는 KKrow에서 수행하며, 대시보드는 저장된 결과를 읽습니다.
 
-## Docker로 실제 분석 결과 열기
+[대시보드 실행](#대시보드-실행) | [IoC 연동](#분석-및-ioc-연동) | [주요 기능](#주요-기능)
 
-KKrow가 만든 **analysis.db**를 대시보드 통합 이미지로 열 수 있습니다. Windows와 macOS에서는 Docker Desktop으로 Linux 컨테이너를 실행하고, Linux에서는 로컬 Docker를 사용합니다. Docker가 PC에 맞는 amd64 또는 arm64 이미지를 선택합니다. [GHCR 대시보드 통합 이미지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)
+![KKudroK 대시보드에서 Pod, 컨테이너, 프로세스의 연결 관계와 프로세스 상세를 확인하는 화면](docs/images/dashboard-overview.jpg)
 
-![Docker가 분석을 실행한 폴더의 ./result를 통합 컨테이너의 /case에 읽기 전용으로 연결하는 구조도](docs/images/gui-container-deployment.png)
+## 주요 기능
 
-### 1. 분석 결과 확인하기
+| 메뉴 | 용도 |
+| --- | --- |
+| **Workload Relation** | 노드 → Pod → 컨테이너 → 프로세스 관계를 탐색하고, Lower / Upper 레이어로 실행 파일을 구분합니다. |
+| **CFG** | 프로세스의 핵심 함수와 전체 함수를 탐색하고, 제어 흐름도와 복원된 의사코드를 확인합니다. |
+| **Network** | 소켓, conntrack, TCP 큐, ARP, HTTP / TLS, Unix / CRI 통신 근거를 확인합니다. |
+| **Provenance Graph** | Subject → Activity → Object 관계를 따라 파일 및 통신 활동과 복원 데이터, 메모리 근거를 확인합니다. |
+| **Pod Diff** | 같은 워크로드의 복제본 Pod 간 프로세스, 파일, 네트워크와 메모리 데이터 차이를 비교합니다. |
+| **Indicators** | 저장된 VirusTotal 악성 / 의심 판정을 우선 확인하고, 관련 Pod와 관측 근거를 추적합니다. |
 
-분석을 이미 끝냈다면 **분석 명령을 실행했던 폴더**에서 **result/analysis.db**가 있는지 확인합니다. 새로 분석할 때는 아래처럼 실행합니다.
+**Process Memory Evidence**에서는 열린 FD와 커널 자원, 스레드 실행 위치, Go 호출 스택을 확인합니다.
+
+## 준비 사항
+
+- 대시보드 실행: Docker와 완료된 **Schema v13 분석 결과 폴더**가 필요합니다. Windows와 macOS는 Docker Desktop의 Linux 컨테이너를 사용합니다.
+- IoC 평판 연동: **KKrow**, VirusTotal 계정의 API 키, 인터넷 연결이 필요합니다.
+- 공개 컨테이너 이미지는 로그인 없이 받을 수 있으며 **amd64 / arm64**를 지원합니다.
+
+이미 분석과 IoC 조회를 마쳤다면 [대시보드 실행](#대시보드-실행) 단계부터 진행합니다.
+
+## 대시보드 실행
+
+분석 결과 폴더의 이름이 result인 경우, **result 폴더가 들어 있는 상위 폴더**에서 실행합니다. 이미지가 없으면 Docker가 자동으로 내려받습니다.
+
+~~~sh
+docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-dashboard:2026.12.10-57a7b1f
+~~~
+
+폴더 이름이나 위치가 다르면 위 명령의 **source=./result**를 실제 결과 폴더 경로로 바꿉니다. 결과 폴더 안에 analysis.db가 있어야 합니다.
+
+[http://127.0.0.1:8765/](http://127.0.0.1:8765/)에 접속합니다. 종료하려면 실행한 터미널에서 **Ctrl+C**를 누릅니다. 컨테이너는 결과 폴더를 **읽기 전용**으로 연결합니다.
+
+## 분석 및 IoC 연동
+
+### 1. 분석 결과 준비
+
+아래 명령은 KKrow 실행 파일이 PATH에 등록된 환경을 기준으로 합니다. Windows에서 실행 파일을 현재 폴더에 두었다면 명령의 **kkrow**를 **.\kkrow.exe**로 바꿉니다.
+
+덤프 입력을 연결한 **case.json**이 있는 폴더에서 입력을 검사합니다. case.json의 입력 경로는 해당 파일의 위치를 기준으로 해석됩니다.
+
+~~~sh
+kkrow analyze --case case.json --check-inputs
+~~~
+
+검사가 성공하면 분석을 실행합니다. 이미 완료된 분석 결과가 있다면 이 과정은 생략합니다.
 
 ~~~sh
 kkrow analyze --case case.json -o result
 ~~~
 
-예를 들어 **C:/cases/RS01**에서 분석을 실행하면 **C:/cases/RS01/result/analysis.db**가 생깁니다. 완료된 Schema v13 결과를 사용하고, 함께 생성된 파일도 result 폴더에 둡니다.
+완료 후 **result/analysis.db**가 생성됩니다. 함께 생성된 파일도 같은 결과 폴더에 유지합니다. 덤프 수집과 case.json 구성은 [KKrow 저장소](https://github.com/KKudroK/rrudrok)를 참고하세요.
 
-### 2. 같은 폴더에서 대시보드 열기
+### 2. VirusTotal API 키 등록
 
-패키지가 비공개라면 처음 한 번 패키지 읽기 권한이 있는 GitHub 계정으로 로그인합니다. GITHUB_USER를 본인 계정 이름으로 바꾸고, 비밀번호를 물으면 read:packages 권한이 있는 클래식 토큰을 입력합니다. [GitHub 패키지 로그인 안내](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+[VirusTotal](https://www.virustotal.com)에 가입하고 로그인한 뒤, [API Key 화면](https://www.virustotal.com/gui/my-apikey)에서 본인의 키를 확인합니다. [공식 API 키 안내](https://docs.virustotal.com/docs/please-give-me-an-api-key)
 
-~~~sh
-docker login ghcr.io -u GITHUB_USER
-~~~
-
-**result 폴더가 들어 있는 위치**에서 아래 한 줄을 실행합니다. Windows PowerShell, macOS 터미널, Linux 터미널에서 같은 명령을 씁니다. 이미지가 PC에 없으면 Docker가 GHCR에서 받습니다.
+다음 명령을 실행하고 입력창에 키를 붙여 넣습니다. 입력한 키는 화면에 표시되지 않습니다.
 
 ~~~sh
-docker run --rm -p 127.0.0.1:8765:8765 --mount "type=bind,source=./result,target=/case,readonly" ghcr.io/kkudrok/kkudrok-dashboard:2026.12.08-7339a7f
+kkrow ioc --key
 ~~~
 
-Docker가 현재 폴더의 **./result**를 읽기 전용으로 연결하면, 컨테이너 안에서는 그 폴더가 **/case**로 보입니다. 대시보드는 **/case/analysis.db**를 바로 읽습니다.
+키를 등록한 사용자 환경에서 다음 단계의 IoC 조회를 실행합니다. 대시보드 컨테이너에는 API 키를 전달하지 않습니다.
 
-브라우저에서 대시보드를 열고 **Workload Relation**에서 분석 결과를 확인합니다. 종료할 때는 Docker 명령을 실행한 터미널에서 Ctrl+C를 누릅니다. [대시보드 열기](http://127.0.0.1:8765/)
+### 3. IoC 평판 조회
 
-프런트엔드와 백엔드 이미지를 Compose로 실행하거나 빌드하는 방법은 별도 문서에 있습니다. [Docker 빌드와 배포](deploy/docker/README.md)
+분석에 사용한 것과 같은 결과 폴더를 지정합니다.
 
-## 실제 DB에서 볼 수 있는 화면
+~~~sh
+kkrow ioc search -o result
+~~~
 
-| 화면 | 확인할 수 있는 내용 |
-| --- | --- |
-| **Workload Relation** | 노드를 고르고 Pod → 컨테이너 → 프로세스를 따라갑니다. 프로세스 상세에서 PID를 확인하고 **Open Network**로 해당 프로세스의 통신 기록을 엽니다. |
-| **Provenance Graph** | 프로세스가 접근한 파일이나 소켓을 그래프에서 따라갑니다. 활동을 선택해 근거를 읽고, 캡처 전에 끝난 흔적과 메모리에 남아 있던 흔적, 캡처 당시 진행 중인 활동을 구분합니다. |
-| **CFG** | 대상 프로세스와 함수를 선택해 기본 블록과 호출 관계를 봅니다. 복원된 의사코드가 있는 함수에서는 **View Pseudocode**를 열 수 있습니다. |
-| **Network** | Pod 또는 상대 IP와 포트에서 연결을 찾습니다. **Evidence**에서 소켓과 conntrack 기록을, **TCP Queues**에서 수신과 송신 큐에 남은 바이트 수를 확인합니다. |
-| **Indicators** | 사건에서 관측된 IP와 도메인 중 저장된 VirusTotal 평판에 악성 또는 의심 판정이 1건 이상인 지표를 표시합니다. 지표를 선택하면 판정 집계와 조회 시각을 확인하고, Observation Sources에서 스크롤해 전체 관측 근거를 볼 수 있습니다. |
+KKrow가 분석 결과의 네트워크 IoC 후보를 대상으로 VirusTotal 평판을 조회하고, 결과를 **analysis.db**에 저장합니다. 대시보드는 저장된 평판을 관측 근거와 연결해 표시합니다.
 
-## 소스에서 실행하기
+- 아직 평판이 저장되지 않은 IoC를 조회하며, **기존에 저장된 평판은 재사용**합니다. 명령을 다시 실행해도 전체 항목을 강제로 재조회하지 않습니다.
+- 기본 요청 간격은 **15초**이므로 후보가 많으면 시간이 걸립니다.
+- API 키 오류나 사용량 제한은 KKrow 실행 결과에서 확인합니다.
 
-Node.js 22.13 이상, pnpm 11.25.0, Git, Rust 1.89 이상, C/C++ 빌드 도구(Windows는 MSVC)가 필요합니다. 백엔드 빌드에는 KKrow 저장소 읽기 권한이 필요합니다. [백엔드 빌드 설정](backend/Cargo.toml)
+**분석 → IoC 조회 → 대시보드 실행** 순서로 진행하면 조회 결과가 포함된 대시보드를 열 수 있습니다.
 
-GUI 저장소의 최상위 폴더에서 의존성을 설치합니다.
+### 4. Indicators에서 확인
+
+**Indicators**에는 관측된 IP와 도메인 중 저장된 VirusTotal 보고서에 **malicious 또는 suspicious 판정이 있는 항목**이 표시됩니다. 악성 판정 수가 많은 순서로 정렬하고, 동률이면 의심 판정 수를 비교합니다.
+
+항목을 선택하면 판정 집계와 조회 시각을 볼 수 있습니다. **Observation Sources**에서 관측 노드와 관련 Pod를 확인하고 연결된 근거로 이동합니다.
+
+목록이 비어 있다면 다음 사항을 확인합니다.
+
+- 같은 결과 폴더에 대해 IoC 조회를 완료했는지 확인합니다.
+- KKrow 실행 결과에 키 오류나 조회 실패가 없는지 확인합니다.
+- 악성 / 의심 판정이 없는 항목은 Indicators 목록에 표시되지 않습니다.
+
+대시보드에서 VirusTotal을 자동으로 재조회하지 않습니다. 추가 IoC 조회를 마친 뒤에는 대시보드를 다시 실행해 갱신된 결과를 확인합니다.
+
+## 소스에서 실행
+
+<details>
+<summary>개발 환경과 실행 명령 펼치기</summary>
+
+Node.js 22.13 이상, pnpm 11.25.0, Rust 1.89 이상, C/C++ 빌드 도구와 KKrow 저장소 읽기 권한이 필요합니다. 저장소 최상위 폴더에서 의존성을 설치합니다.
 
 ~~~sh
 pnpm --dir frontend install --frozen-lockfile
 ~~~
-
-**[결과폴더]**를 analysis.db가 들어 있는 실제 폴더 경로로 바꿔 실행합니다.
 
 **Windows PowerShell**
 
@@ -72,13 +124,6 @@ pnpm --dir frontend install --frozen-lockfile
 bash ./scripts/Start-Dashboard.sh "[결과폴더]"
 ~~~
 
-빌드가 끝나고 서버 주소가 표시되면 브라우저에서 대시보드를 엽니다. [대시보드 열기](http://127.0.0.1:8765/)
+**[결과폴더]**는 analysis.db가 있는 경로입니다. 기본 접속 주소는 [http://127.0.0.1:8765/](http://127.0.0.1:8765/)입니다. 이미지 빌드와 Compose 배포는 [Docker 문서](deploy/docker/README.md)를 참고하세요.
 
-## 저장소 구성
-
-| 경로 | 내용 |
-| --- | --- |
-| [frontend](frontend) | React 대시보드와 프런트엔드 빌드 설정 |
-| [backend/dashboard-api](backend/dashboard-api) | 결과 폴더에서 조사 화면에 필요한 데이터를 읽는 Rust 서버 |
-| [scripts](scripts) | Docker 실행 도구와 소스에서 실행하는 스크립트 |
-| [deploy/docker](deploy/docker) | 컨테이너 이미지 빌드, 프록시와 배포 설정 |
+</details>
