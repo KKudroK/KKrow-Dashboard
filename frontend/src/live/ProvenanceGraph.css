@@ -1135,3 +1135,25 @@ dialog.pg-classification-dialog {
 @media (max-width: 360px) {
   .panel.pg-kpi-strip { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- unify hover/focus stroke to accent blue (shared with Pod Diff) --- */
+.pg-verb-chip:hover { border-color: var(--accent-selection); }
+.pg-search:focus-within { border-color: var(--accent-selection); }
+
+/* === FINAL state model: hover=stroke only, press=fill, selected=fill+stroke === */
+.pg-verb-chip:hover {
+  background: var(--surface-2);          /* no fill on hover */
+  color: var(--fg);
+  border-color: var(--accent-selection); /* stroke only */
+}
+.pg-verb-chip:active {
+  background: var(--blue-soft);          /* fill on press */
+  color: var(--blue-fg);
+  border-color: var(--accent-selection);
+}
+.pg-verb-chip.is-on,
+.pg-verb-chip.is-on:hover {
+  background: var(--blue-soft);          /* fill */
+  color: var(--blue-fg);
+  border-color: var(--accent-selection); /* + stroke */
+}

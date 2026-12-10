@@ -1,7 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { Empty, Facts, Metrics, Pager, PanelHead, Pending, Title, href, type Fact } from './ui';
+import { Empty, Facts, Metrics, Pager, PanelHead, Pending, Title, href, selectTableRow, type Fact } from './ui';
 import { useCollectionRead, useNetworkRead } from './useCollection';
 import { LoadingRows, SkeletonLine, SkeletonText, useSkeletonRowCount } from './Skeleton';
 import NetworkEvidenceOverview, { MiniBars, evidenceSections, type Bar } from './NetworkEvidenceOverview';
@@ -80,24 +79,6 @@ function EvidenceRow({ row, columns, ownerPreview, loading, link, selected }: {
             : value}</td>;
     })}
   </tr>;
-}
-
-function selectEvidenceRow(event: MouseEvent<HTMLTableElement>) {
-  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const link = event.target instanceof Element
-    ? event.target.closest<HTMLAnchorElement>('tbody > tr > td:first-child > a[href^="#/network?"]')
-    : null;
-  if (!link) return;
-
-  event.preventDefault();
-  if (link.hash === window.location.hash) return;
-
-  // Commit the selected row before the browser can paint the released link without its pressed fill.
-  const oldURL = window.location.href;
-  window.history.pushState(null, '', link.hash);
-  flushSync(() => {
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
-  });
 }
 
 type Props = {
@@ -513,7 +494,7 @@ export default function V13NetworkEvidence({ params, sockets, capturedSockets, u
                 <div ref={tableWrap} className={scrollRecords ? 'table-wrap network-scroll-list' : 'table-wrap'}
                   role="region" aria-label="Recorded network evidence" tabIndex={waiting ? undefined : 0}>
                   {waiting && <Pending label="Loading records"/>}
-                  <table className={'network-record-table' + tableLayout} onClick={selectEvidenceRow}>
+                  <table className={'network-record-table' + tableLayout} onClick={event => selectTableRow(event, '#/network?')}>
                     <thead><tr>{columns.map(([label, key]) => <th key={key} scope="col" data-field={key}>{label}</th>)}</tr></thead>
                     <tbody aria-hidden={waiting || undefined}>{tab === 'arp'
                       ? <NeighborRows rows={displayRows} loading={waiting} selected={selected} link={id => edit({page:null, row:id})}/>

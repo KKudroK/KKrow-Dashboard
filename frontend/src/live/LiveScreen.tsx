@@ -5,6 +5,7 @@ import { evidenceTab, networkReadPlan } from '../networkEvidenceV13';
 import { CaseApiCache, QueryState, useApi, usePage } from './api';
 import Cfg from './Cfg';
 import Workload from './Workload';
+import PodDiff from './PodDiff';
 import Indicators from './Indicators';
 import ProvenanceGraph from './ProvenanceGraph';
 import WorkloadMemory from './WorkloadMemory';
@@ -18,6 +19,7 @@ function DestinationPending({ page, params }: { page: string; params: UrlParams 
   const memory = page === 'workload' && !!params.evidence && ['resources', 'execution', 'stacks'].includes(params.evidence);
   const network = page === 'network' ? networkReadPlan(params) : undefined;
   const title = memory ? 'Process Memory Evidence' : page === 'workload' ? 'Workload Relation'
+    : page === 'pod-diff' ? 'Pod Diff'
     : page === 'cfg' ? params.view === 'investigation' ? 'Investigation Clues' : 'CFG'
     : page === 'indicators' ? 'Indicators'
     : network ? network.unknown ? 'Unknown evidence' : network.evidence && evidenceTab(params) === 'overview' ? 'Evidence' : 'Network'
@@ -65,6 +67,7 @@ function Screen({ page, params, activeCase }: { page: string; params: UrlParams;
       <PacketFilters query={filters} params={params} link={link} activeCase={activeCase} controls={null} page={filterPage}/></div>;
   }
   if (page === 'workload') return <Workload activeCase={activeCase} params={params}/>;
+  if (page === 'pod-diff') return <PodDiff params={params}/>;
   if (page === 'cfg') return <CfgRoute activeCase={activeCase} params={params}/>;
   if (page === 'indicators') return <Indicators params={params}/>;
   if (page === 'network') {

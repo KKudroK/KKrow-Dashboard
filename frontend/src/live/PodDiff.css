@@ -1,0 +1,211 @@
+.pod-diff-tabs {
+  align-self: stretch;
+  align-items: end;
+}
+.pod-diff-tabs a {
+  border-radius: 4px 4px 0 0;
+  box-shadow: inset 0 0 0 1px transparent;
+  text-align: center;
+}
+.pod-diff-tabs a:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--selection-border); }
+.pod-diff-tabs a:active { background: var(--selection-bg); }
+.pod-diff-tabs small {
+  margin-inline-start: 2px;
+  color: inherit;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.pod-diff-screen .pod-diff-grid { min-height: max(470px, calc(var(--layout-height) - 340px)); }
+.pod-diff-selectors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.pod-diff-selectors .live-filter-trigger span { max-width: min(240px, 52vw); }
+.pod-diff-selectors .live-filter-options { max-width: min(380px, 85vw); }
+.pod-diff-screen .pod-diff-pod-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+.pod-diff-pod-card {
+  align-items: stretch;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding-block: 12px;
+}
+.pod-diff-pod-card:is(:hover, :focus-visible) { border-color: var(--selection-border); }
+.pod-diff-card-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.pod-diff-card-meta > span { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
+.pod-diff-card-meta small { overflow-wrap: anywhere; }
+.pod-diff-pod-card strong { font-size: clamp(1rem, 0.85rem + .8vw, 1.5rem); overflow-wrap: anywhere; }
+.pod-diff-screen .panel.pod-diff-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; }
+.pod-diff-stats .pg-kpi { justify-content: space-between; }
+.pod-diff-stats .pg-kpi:last-child { grid-column: auto; }
+.pod-diff-stats .pg-kpi + .pg-kpi { border-inline-start: 1px solid var(--border); }
+.pod-diff-stats .pg-kpi:hover { background: var(--metric-sheen) var(--panel); }
+.pod-diff-stats dd { margin: 0; }
+.pod-diff-category-tabs {
+  padding: 10px 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.pod-diff-controls {
+  display: flex;
+  gap: 8px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.pod-diff-search { flex: 1; max-width: 365px; min-width: min(230px, 100%); gap: 6px; }
+.pod-diff-screen .pod-diff-search .btn { min-height: 38px; padding-inline: 10px; }
+.pod-diff-pages { justify-content: center; padding: 12px 18px; }
+.pod-diff-list .network-records { flex: 1; }
+.pod-diff-table th:first-child { width: 20%; }
+.pod-diff-table th:nth-child(3) { width: 25%; }
+.pod-diff-detail-body h3, .pod-diff-detail-body dd { overflow-wrap: anywhere; }
+.pod-diff-detail-body .facts { margin-block: 16px 0; }
+.pod-diff-detail-body .bottom-actions { padding-top: 16px; justify-content: start; }
+.pod-diff-detail-body .bottom-actions .btn { flex: none; }
+.pod-diff-back { display: none; }
+
+@media (max-width: 736px) {
+  .pod-diff-screen .pod-diff-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .pod-diff-grid:not(.pod-diff-show-detail) .pod-diff-inspector,
+  .pod-diff-show-detail .pod-diff-list { display: none; }
+  .pod-diff-back { display: inline-flex; }
+  .pod-diff-screen .pod-diff-table { min-width: 0; }
+  .pod-diff-table th:first-child { width: 23%; }
+  .pod-diff-table th:nth-child(3) { width: 27%; }
+  .pod-diff-search { max-width: none; }
+  .pod-diff-stats .pg-kpi { gap: 4px; padding-inline: 6px; font-size: 11px; }
+  .pod-diff-stats .pg-kpi-label { gap: 4px; }
+}
+
+/* --- Pod Diff summary strip: fixed & responsive (don't collapse/clip on zoom) --- */
+.pod-diff-screen .panel.pod-diff-stats {
+  flex: none;                                        /* never get squeezed away in the flex column */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));  /* wrap instead of vanishing when narrow */
+}
+.pod-diff-stats .pg-kpi {
+  min-height: 44px;
+  padding: 5px 14px;
+  gap: 4px 12px;
+  flex-wrap: wrap;                                   /* label/value stack rather than clip */
+  align-content: center;
+}
+.pod-diff-stats .pg-kpi-label { white-space: nowrap; }
+.pod-diff-stats dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pod-diff-stats dd strong { font-size: clamp(0.95rem, 0.8rem + 0.5vw, 1.25rem); }
+
+/* --- Category tabs: individual pills, matched to Provenance Graph verb chips (.pg-verb-chip) --- */
+.pod-diff-tabs.pod-diff-category-tabs {
+  display: flex;
+  align-self: start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  margin: 12px 14px 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.pod-diff-category-tabs a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg-secondary, var(--muted));
+  background: var(--surface-2, var(--panel));
+  border: 1px solid var(--border);
+  box-shadow: none;
+  white-space: nowrap;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.pod-diff-category-tabs a small {
+  margin-inline-start: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+}
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  box-shadow: none;
+}
+.pod-diff-category-tabs a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.pod-diff-category-tabs a:active {
+  background: var(--selection-hover-bg, var(--surface-hover));
+  border-color: var(--selection-border);
+  transform: translateY(0.5px);
+}
+.pod-diff-category-tabs a.active {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));
+  border-color: transparent;
+}
+.pod-diff-category-tabs a.active:hover { color: var(--blue-fg, var(--blue)); background: var(--blue-soft, var(--selection-bg)); }
+.pod-diff-category-tabs a.active small { opacity: .9; }
+
+/* --- Differences list: vertical scrollbar instead of page arrows, responsive --- */
+.pod-diff-list .network-records { flex: 1; min-height: 0; }
+.pod-diff-list .table-wrap {
+  max-height: min(58vh, max(240px, calc(var(--layout-height, 860px) - 430px)));
+  overflow-y: auto;
+}
+.pod-diff-pages { display: none; }
+
+/* --- fix: selected pill keeps its round shape; hover = blue stroke like Provenance --- */
+.pod-diff-category-tabs a.active { border-radius: 999px; }
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  border-color: var(--selection-border);
+}
+.pod-diff-category-tabs a.active:hover { border-color: var(--selection-border); }
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--selection-border);
+  box-shadow: 0 0 0 1px var(--selection-border);
+}
+
+/* --- unify hover/focus stroke to accent blue (match Provenance Graph) --- */
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-hover, var(--selection-hover-bg));
+  border-color: var(--accent-selection);
+}
+.pod-diff-category-tabs a.active:hover { border-color: var(--accent-selection); }
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--accent-selection);
+  box-shadow: 0 0 0 1px var(--accent-selection);
+}
+
+/* === FINAL state model: hover=stroke only, press=fill, selected=fill+stroke === */
+.pod-diff-category-tabs a:hover {
+  color: var(--fg);
+  background: var(--surface-2, var(--panel));   /* no fill on hover */
+  border-color: var(--accent-selection);         /* stroke only */
+}
+.pod-diff-category-tabs a:active {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));  /* fill on press */
+  border-color: var(--accent-selection);
+}
+.pod-diff-category-tabs a.active,
+.pod-diff-category-tabs a.active:hover {
+  color: var(--blue-fg, var(--blue));
+  background: var(--blue-soft, var(--selection-bg));  /* fill */
+  border-color: var(--accent-selection);             /* + stroke */
+  border-radius: 999px;
+}
+.pod-diff-category-tabs a:focus-visible {
+  outline: none;
+  border-color: var(--accent-selection);
+  box-shadow: none;
+}

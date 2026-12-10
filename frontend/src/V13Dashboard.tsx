@@ -201,8 +201,10 @@ function Detail({ section, row, english, pending = false }: {
 
 export default function V13Dashboard() {
   const { page: route, params: routeParams } = useRoute();
-  const openWorkload = route === 'evidence' || route === 'pod-diff';
-  const page = openWorkload ? 'workload' : route;
+  const openWorkload = route === 'evidence';
+  const priorDiff = route === 'network' && (routeParams.view === 'pod-diff' || routeParams.tab === 'pod-diff'
+    || (routeParams.view === 'evidence' && routeParams.tab === 'diff'));
+  const page = openWorkload ? 'workload' : priorDiff ? 'pod-diff' : route;
   const preventDrag = usePreventDrag(page === 'indicators');
   const params = openWorkload ? {} : routeParams;
   const workload = page === 'workload' || (page === 'pods' && params.view !== 'records');
@@ -215,10 +217,10 @@ export default function V13Dashboard() {
   const containerScoped = section.id === 'processes' && params.workload_scope === 'true';
   const containerId = containerScoped ? params.container_id : undefined;
   const initialSearch = (podRecords ? params.pod : params.ip) || '';
-  const live = workload || ['cfg','network','provenance','activities','indicators'].includes(page);
+  const live = workload || ['cfg','network','provenance','activities','indicators','pod-diff'].includes(page);
   const { data: workloadSummary } = useApi<CaseSummary>(!live && workloadRecords ? '/case' : null);
   const networkRecords = section.id === 'sockets' || section.id === 'conntrack';
-  const english = memoryEvidence || section.id === 'code' || networkRecords || page === 'indicators' || section.id === 'activities'
+  const english = memoryEvidence || section.id === 'code' || networkRecords || page === 'indicators' || page === 'pod-diff' || section.id === 'activities'
     || (workload && !params.evidence) || (!live && workloadRecords);
   const language = english ? 'en' : 'ko';
   useEffect(() => {
@@ -329,7 +331,7 @@ export default function V13Dashboard() {
   </nav>;
   return <div className={`app v13-app v13-${section.id}`} lang={english ? 'en' : undefined} {...preventDrag}>
     <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>{english ? 'Skip to main content' : '본문으로 이동'}</a>
-    <Sidebar current={activeNav.screen}
+    <Sidebar current={page === 'pod-diff' ? page : activeNav.screen}
       language={english ? 'en' : 'ko'}/>
     <div className="workspace">
       <header className="topbar"><span>Dashboard</span>
