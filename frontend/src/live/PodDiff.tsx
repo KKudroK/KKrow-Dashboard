@@ -7,7 +7,6 @@ import { categoryLabel, comparisonItem, comparisonRows, comparisonValue, detail,
   matchingDifferences, notObservedLabel, relatedPairs, replicaPairs, replicaSelection, sideLabel, sides,
   text, valueText, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
 import { QueryState, useAnalysisApi, usePage } from './api';
-import HelpTip from './HelpTip';
 import FilterMenu from './FilterMenu';
 import type { RouteParams, UrlParams } from './contracts';
 import '../Network.css';
@@ -291,7 +290,7 @@ export default function PodDiff({ params }: { params: UrlParams }) {
   return <div className="network-screen live-screen pod-diff-screen">
     <Title end={pair && <ComparisonSelectors pair={pair} pairs={workloadPairs} workloads={workloads}
       onWorkloadChange={workload => select({ workload })}
-      onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff <HelpTip lang="ko" text="동일한 컨트롤러에서 생성된 활성 Replica Pod들의 메모리 분석 결과를 비교하여, 각 Pod의 실행 상태 및 내부 데이터 차이를 식별하는 기능입니다."/></Title>
+      onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff</Title>
     <QueryState language="en" query={query} fallback={<div className="panel"><PanelHead title="Differences"/><LoadingRows label="Loading comparisons" count={4}/></div>}>{() => <>
       {pair && <div className="pod-diff-top-card">
         <ComparisonCards pair={pair}/>

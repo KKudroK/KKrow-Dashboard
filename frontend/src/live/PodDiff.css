@@ -335,8 +335,8 @@
 
 /* Group the pod cards and category filters. */
 .pod-diff-top-card {
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 12px; margin-bottom: 12px;
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 16px; margin-bottom: 16px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
 }
 .pod-diff-top-card .pod-diff-pod-cards { margin: 0; }
@@ -364,16 +364,13 @@
 
 /* resting stroke on the comparison pod cards (whitish, as used elsewhere) */
 .pod-diff-pod-card { border: 1px solid rgb(229 233 240 / 18%); }
-/* keep the help icon aligned next to the title */
-.pod-diff-screen .page-title h1 .help-tip { margin-left: 8px; vertical-align: middle; }
-
 /* category pills + right-aligned Provenance-style search */
 .pod-diff-top-card .pod-diff-tabs-row {
   --pod-diff-control-height: 32px;
   --pod-diff-filter-stroke: rgb(229 233 240 / 18%);
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0;
 }
-.pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; }
+.pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; align-self: center; }
 .pod-diff-tabs-row .pod-diff-search {
   flex: 0 0 auto;
   width: 280px;
