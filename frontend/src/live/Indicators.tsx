@@ -109,15 +109,18 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
   const pod = shown(record.pod_name?.trim() || record.pod_uid);
   const meta = [record.node_name || record.node_id, record.host_pid == null ? null : 'PID ' + record.host_pid]
     .filter(Boolean).join(' / ');
-  const to = record.network_evidence_id ? href('network', {
+  const networkTo = !loading && record.network_evidence_id ? href('network', {
     view: 'evidence', tab: 'evidence', kind: record.kind === 'socket' ? 'all-sockets' : record.kind,
     node: record.node_id, group: record.kind === 'session' ? 'all' : undefined,
     row: JSON.stringify([record.node_id, record.source_record_id])
   }) : null;
-  const workloadTo = !loading && record.pod_uid && record.process_key
-    ? { node: record.node_id, pod: record.pod_uid, process: record.process_key }
-    : null;
-  const content = <>
+  const processTo = !loading && record.node_id && record.pod_uid && record.process_key
+    ? href('workload', {
+      node: record.node_id,
+      pod: JSON.stringify([record.node_id, record.pod_uid]),
+      process: record.process_key,
+    }) : null;
+  return <div className="live-finding-card" aria-hidden={loading || undefined}>
     <span className="indicator-source-context">
       <strong>{loading ? <SkeletonText>{label}</SkeletonText> : label}</strong>
       <small>{loading ? <SkeletonText>{shown(meta)}</SkeletonText> : shown(meta)}</small>
@@ -125,11 +128,11 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
     <span className="indicator-source-object mono">
       <span title={record.pod_uid || undefined}>{loading ? <SkeletonText>{pod}</SkeletonText> : pod}</span>
     </span>
-    {workloadTo && <button type="button" className="btn indicator-open-process" onClick={event => { event.preventDefault(); event.stopPropagation(); go('workload', workloadTo); }}>Open process</button>}
-    {to && <ArrowRight size={16} aria-hidden="true"/>}
-  </>;
-  return to && !loading ? <a href={to}>{content}</a>
-    : <div className="live-finding-card" aria-hidden={loading || undefined}>{content}</div>;
+    {(processTo || networkTo) && <div className="indicator-source-actions">
+      {processTo && <a className="btn" href={processTo}>Open process</a>}
+      {networkTo && <a className="btn" href={networkTo}>Open network</a>}
+    </div>}
+  </div>;
 }
 
 function FindingBatch({ item, offset = 0 }: { item: IndicatorDetail; offset?: number }) {

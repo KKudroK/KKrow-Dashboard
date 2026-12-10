@@ -49,7 +49,7 @@
   overflow: auto;
 }
 .ioc-finding-list:focus-visible { outline-offset: -3px; }
-.ioc-finding-list :is(a, .live-finding-card) {
+.ioc-finding-list > :is(a, .live-finding-card) {
   display: grid;
   grid-template-columns: minmax(70px, 20%) minmax(0, 1fr) 16px;
   gap: 8px;
@@ -92,7 +92,7 @@
 .indicator-detail-panels { display: flex; flex-direction: column; flex: 1 1 0; gap: inherit; min-height: 0; }
 .indicator-detail-panels > .panel { min-height: 0; }
 .indicator-detail-panels > .panel > .panel-head { flex: none; }
-.indicator-report { max-height: 55%; }
+.indicator-report { max-height: 40%; }
 .indicator-report-body, .live-ioc-details .ioc-finding-list {
   min-height: 0;
   max-height: none;
@@ -118,10 +118,14 @@
 .indicator-report-times dd { margin: 0; font-variant-numeric: tabular-nums; }
 .indicator-engine-results { border-top: 1px solid var(--subtle); padding-top: 10px; }
 .indicator-observation-panel > .panel-head { flex-wrap: wrap; gap: 6px 16px; }
-.live-ioc-details .ioc-finding-list { gap: 0; padding-block: 0 8px; }
+.live-ioc-details .ioc-finding-list {
+  --indicator-source-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 210px);
+  gap: 0;
+  padding-block: 0 8px;
+}
 .indicator-source-head,
 .live-ioc-details .ioc-finding-list > :is(a, .live-finding-card) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 16px;
+  grid-template-columns: var(--indicator-source-columns);
 }
 .indicator-source-head {
   position: sticky;
@@ -173,26 +177,37 @@
   .ioc-value-summary > div { flex-wrap: wrap; }
   .ioc-value-summary, .ioc-details .panel-head, .ioc-report-content,
   .ioc-report-times, .ioc-finding-list, .ioc-attributes { padding-inline: 14px; }
-  .ioc-finding-list :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
+  .ioc-finding-list > :is(a, .live-finding-card) { grid-template-columns: minmax(0, 1fr) 16px; }
   .ioc-finding-id { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
   .indicator-report-summary, .indicator-report-times { padding-inline: 14px; }
-  .live-ioc-details .ioc-finding-list > :is(a, .live-finding-card) {
-    grid-template: "context arrow" auto "object arrow" auto / minmax(0, 1fr) 16px;
-    gap: 5px 8px;
-  }
-  .indicator-source-context { grid-area: context; }
-  .indicator-source-object { grid-area: object; }
-  .live-ioc-details .ioc-finding-list > a > svg { grid-area: arrow; }
 }
 
-/* --- Observation source: per-row Open process button -> Workload --- */
-.live-ioc-details .ioc-finding-list > :is(a, .live-finding-card):has(.indicator-open-process) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto 16px;
+.indicator-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
-.indicator-open-process {
-  flex: none;
+.indicator-source-actions > .btn {
   min-height: 30px;
   padding: 4px 10px;
   font-size: 12px;
   white-space: nowrap;
+}
+@media (max-width: 736px) {
+  .live-ioc-details .ioc-finding-list {
+    --indicator-source-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+  .live-ioc-details .ioc-finding-list > .live-finding-card {
+    grid-template: "context object" auto / var(--indicator-source-columns);
+  }
+  .indicator-source-context { grid-area: context; }
+  .indicator-source-object { grid-area: object; }
+  .indicator-source-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 480px) {
+  .live-ioc-details .ioc-finding-list > .live-finding-card {
+    grid-template: "context" auto "object" auto / minmax(0, 1fr);
+    gap: 5px 8px;
+  }
 }

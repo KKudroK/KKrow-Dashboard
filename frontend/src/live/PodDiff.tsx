@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
-import { apiUrl, evidenceLink, splitEndpoint } from '../networkEvidenceV13';
+import { apiUrl, evidenceLink, rowKey, splitEndpoint, tables } from '../networkEvidenceV13';
 import { Empty, Facts, Pager, PanelHead, Pending, Title, go, href, selectTableRow, type Fact } from '../ui';
 import { LoadingRows } from '../Skeleton';
-import { categoryLabel, detail, diffCategories, differenceTitle, fields, matchingDifferences, relatedPairs,
-  replicaPairs, replicaSelection, sideLabel, sides, text, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
+import { categoryLabel, comparisonItem, comparisonRows, comparisonValue, detail, diffCategories, differenceTitle, fields,
+  matchingDifferences, notObservedLabel, relatedPairs, replicaPairs, replicaSelection, sideLabel, sides,
+  text, valueText, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
 import { QueryState, useAnalysisApi, usePage } from './api';
 import HelpTip from './HelpTip';
 import FilterMenu from './FilterMenu';
@@ -14,7 +15,6 @@ import './ProvenanceGraph.css';
 import './PodDiff.css';
 
 const pageSize = 10;
-const allCategories = { id: '', name: 'All' };
 
 function useReplicaPairs() {
   const query = useAnalysisApi<PodDiffRecord[]>(apiUrl('pod-diff'), true);
@@ -41,25 +41,6 @@ function ComparisonCards({ pair }: { pair: ReplicaPair }) {
   </section>;
 }
 
-function ComparisonSummary({ pairs, records }: { pairs: number; records: readonly PodDiffRecord[] }) {
-  return <dl className="panel pg-kpi-strip pod-diff-stats" aria-label="Comparison summary">
-    {([
-      ['Replica pairs', pairs, 'blue'],
-      ['Differences', records.length, 'amber'],
-      ['Categories', `${new Set(records.map(row => row.diff_category)).size} / ${diffCategories.length}`, 'purple'],
-    ] as const).map(([label, count, tone]) => <div key={label} className="pg-kpi">
-      <dt className="pg-kpi-label"><i className={`dot ${tone}`} aria-hidden="true"/>{label}</dt>
-      <dd><strong>{count.toLocaleString('en-US')}</strong></dd>
-    </div>)}
-  </dl>;
-}
-
-function valueText(value: unknown): string | undefined {
-  if (value == null || value === '') return;
-  if (typeof value === 'object') return Array.isArray(value) ? value.map(valueText).filter(Boolean).join(', ') : JSON.stringify(value);
-  return String(value);
-}
-
 function evidenceFacts(row: PodDiffRecord): Fact[] {
   const d = detail(row);
   const peer = fields(fields(d.internal).peer);
@@ -82,30 +63,10 @@ function evidenceFacts(row: PodDiffRecord): Fact[] {
 }
 
 function evidenceAction(row: PodDiffRecord, pair: ReplicaPair) {
-  const info = detail(row);
-  const pod = info.side === 'baseline_only' ? pair.baseline : pair.candidate;
-  const scope = { node: pod.node, pod: pod.uid };
-  // Only link where we can land precisely: process -> its Workload process, network -> that connection.
-  if (row.diff_category === 'process' && info.process_key) {
-    return { label: 'Open process', url: podLink(pod, { process: String(info.process_key) }) };
-  }
-  if (row.diff_category === 'network' && info.kind === 'internal_socket') {
-    const internal = fields(info.internal);
-    const entry = Object.entries(fields(internal.sockets))[0];
-    const socket = fields(entry?.[1]);
-    if (socket.peer_ip) return { label: 'Open network', url: evidenceLink('sockets', scope, {
-      kind: 'all-sockets', peerIp: String(socket.peer_ip), peerPort: valueText(socket.peer_port),
-      row: entry ? JSON.stringify([pod.node, entry[0]]) : undefined,
-    }) };
-  }
-  if (row.diff_category === 'network' && info.kind === 'external_socket') {
-    const peer = splitEndpoint(text(info.key)?.replace(/^\S+\s+/, ''));
-    if (peer) return { label: 'Open network', url: evidenceLink('sockets', scope,
-      { kind: 'all-sockets', peerIp: peer.ip, peerPort: peer.port }) };
-  }
-  if (row.diff_category === 'network' && info.kind === 'outbound_http_client') {
-    return { label: 'Open network', url: evidenceLink('sessions', scope, { group: 'http', source: 'go_http_client' }) };
-  }
+  const pod = detail(row).side === 'baseline_only' ? pair.baseline : pair.candidate;
+  const url = rowNavLink(row, pod);
+  if (!url) return;
+  return { label: row.diff_category === 'process' ? 'Open process' : 'Open network', url };
 }
 
 function DifferenceDetail({ pair, row }: { pair: ReplicaPair; row: PodDiffRecord }) {
@@ -141,60 +102,9 @@ function ComparisonSelectors({ pair, pairs, workloads, onWorkloadChange, onPairC
   </div>;
 }
 
-function cmpItem(row: PodDiffRecord): string {
-  const d = detail(row);
-  switch (row.diff_category) {
-    case 'process': return text(d.comm) ?? 'process';
-    case 'drift': return text(d.path) ?? text(d.drift_kind) ?? 'file';
-    case 'network': return 'TCP connection';
-    case 'runtime_object': return text(d.field_path) ?? (text(d.type_name) ? `${d.type_name} object` : 'object');
-    case 'goroutine': return 'Top functions';
-    case 'secret': return text(d.key_or_label) ?? 'secret';
-  }
-  return differenceTitle(row);
-}
-
-function cmpValueText(row: PodDiffRecord, which: 'baseline' | 'candidate'): string | null {
-  const d = detail(row);
-  const s = String(d.side ?? '');
-  const present = s === 'changed' || (which === 'baseline' ? s === 'baseline_only' : s === 'candidate_only');
-  if (!present) return null;
-  if (s === 'changed') {
-    const v = which === 'baseline' ? d.baseline_value : d.candidate_value;
-    return valueText(v) ?? (which === 'baseline' ? 'Baseline value' : 'Comparison value');
-  }
-  switch (row.diff_category) {
-    case 'process': return `${text(d.comm) ?? 'process'}${d.host_pid != null ? ` (PID ${d.host_pid})` : ''}`;
-    case 'drift': return valueText(d.path) ?? 'file';
-    case 'network': {
-      const internal = fields(d.internal);
-      const peer = fields(internal.peer);
-      const name = valueText(peer.pod_name) || valueText(peer.pod_uid);
-      const ep = valueText(internal.service_endpoint) || valueText(d.key)?.replace(/^\S+\s+/, '') || valueText(d.summary);
-      return [name, ep].filter(Boolean).join('\n') || valueText(d.summary) || 'connection';
-    }
-    case 'runtime_object': {
-      if (d.candidate_count != null || d.baseline_count != null) {
-        const n = Math.abs(Number(d.candidate_count ?? 0) - Number(d.baseline_count ?? 0)) || 1;
-        return `+${n} object`;
-      }
-      return valueText(which === 'baseline' ? d.baseline_value : d.candidate_value)
-        ?? (which === 'baseline' ? 'Baseline value' : 'Comparison value');
-    }
-    case 'goroutine': {
-      const funcs = which === 'baseline' ? d.baseline_only_funcs : d.candidate_only_funcs;
-      const arr = Array.isArray(funcs) ? funcs : [];
-      const cnt = which === 'baseline' ? d.baseline_count : d.candidate_count;
-      return arr.length ? `+${arr.length} top func` : (cnt != null ? `${cnt} goroutines` : 'goroutines');
-    }
-    case 'secret': return valueText(d.secret_kind) || valueText(d.key_or_label) || 'secret';
-  }
-  return valueText(row.summary);
-}
-
 function CompareCell({ row, which }: { row: PodDiffRecord; which: 'baseline' | 'candidate' }) {
-  const value = cmpValueText(row, which);
-  if (value == null) return <span className="pod-diff-cmp-value is-absent">Not observed</span>;
+  const value = comparisonValue(row, which);
+  if (value == null) return <span className="pod-diff-cmp-value is-absent">{notObservedLabel}</span>;
   const tone = which === 'candidate' ? row.severity : 'low';
   return <span className={`pod-diff-cmp-value tone-${tone}`}>{value.split('\n').map((line, i) =>
     <span key={i} className={i === 0 ? 'cmp-line-main' : 'cmp-line-sub'}>{line}</span>)}</span>;
@@ -216,21 +126,12 @@ function CompareColumn({ role, pod, rows, selected, onPick, which }: {
         className={'pod-diff-cmp-row' + (row === selected ? ' is-selected' : '')}
         onClick={() => onPick(row)}>
         <span className="pod-diff-cmp-item"><span className="cmp-cat">{categoryLabel(row.diff_category)}</span>
-          <span className="cmp-item">{cmpItem(row)}</span></span>
+          <span className="cmp-item">{comparisonItem(row)}</span></span>
         <CompareCell row={row} which={which}/>
       </button>)}
     </div>
   </div>;
 }
-
-const CATEGORY_HELP = [
-  { heading: 'Processes : 프로세스 실행 정보', items: ['특정 복제본에서만 실행되는 프로세스 식별'] },
-  { heading: 'Files : 파일 관련 정보', items: ['특정 복제본의 파일 차이 식별'] },
-  { heading: 'Network : 네트워크 연결', items: ['특정 복제본의 통신 상대 식별'] },
-  { heading: 'Go Objects : 메모리 객체 및 복원 데이터', items: ['프로세스 내부 데이터 차이 식별'] },
-  { heading: 'Goroutines : Go 실행 단위', items: ['프로그램 실행 상태 차이 식별'] },
-  { heading: 'Secrets : 메모리 내 인증정보', items: ['인증정보 보유 및 값의 차이 확인'] },
-];
 
 function PodDiffSearch({ pair, params }: { pair: ReplicaPair; params: UrlParams }) {
   const [searchInput, setSearchInput] = useState(params.q || '');
@@ -245,7 +146,7 @@ function PodDiffSearch({ pair, params }: { pair: ReplicaPair; params: UrlParams 
     const timer = window.setTimeout(
       () => go('pod-diff', { ...params, pair: pair.id, diff: null, page: null, detail: null, q: search || null }), 200);
     return () => window.clearTimeout(timer);
-  }, [searchInput, composing]);
+  }, [searchInput, composing, params, pair.id]);
   return <div className="pg-search pod-diff-search" role="search" aria-label="Difference search">
     <Search size={14} aria-hidden="true"/>
     <input type="search" lang="en" placeholder="Search differences" value={searchInput}
@@ -259,18 +160,27 @@ function PodDiffSearch({ pair, params }: { pair: ReplicaPair; params: UrlParams 
   </div>;
 }
 
-function CategoryTabs({ pair, params }: { pair: ReplicaPair; params: UrlParams }) {
+function CategoryTabs({ pair, records, params }: {
+  pair: ReplicaPair; records: readonly PodDiffRecord[]; params: UrlParams;
+}) {
   const category = diffCategories.find(item => item.id === params.category)?.id;
-  const link = (changes: RouteParams) => href('pod-diff', { ...params, pair: pair.id, diff: null, page: null, detail: null, ...changes });
+  const allActive = !category && params.rows !== 'different';
+  const counts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { diff_category } of records) counts.set(diff_category, (counts.get(diff_category) ?? 0) + 1);
+    return counts;
+  }, [records]);
+  const route = (changes: RouteParams) => ({ ...params, pair: pair.id, diff: null, page: null, detail: null, ...changes });
   return <div className="pod-diff-tabs-row">
     <nav className="tabs pod-diff-tabs pod-diff-category-tabs" aria-label="Difference categories">
-      {[allCategories, ...diffCategories].map(item => {
-        const active = (category ?? '') === item.id;
-        const count = item.id ? pair.records.filter(row => row.diff_category === item.id).length : pair.records.length;
-        return <a key={item.id} href={link({ category: item.id })}
+      <a href={href('pod-diff', route({ rows: null, category: null }))}
+        className={allActive ? 'active' : undefined} aria-current={allActive ? 'page' : undefined}>All</a>
+      {diffCategories.map(item => {
+        const active = category === item.id;
+        const count = counts.get(item.id) ?? 0;
+        return <a key={item.id} href={href('pod-diff', route({ category: item.id }))}
           className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>{item.name} <small>{count}</small></a>;
       })}
-      <HelpTip lang="ko" text={CATEGORY_HELP} align="right"/>
     </nav>
     <PodDiffSearch pair={pair} params={params}/>
   </div>;
@@ -278,32 +188,35 @@ function CategoryTabs({ pair, params }: { pair: ReplicaPair; params: UrlParams }
 
 function rowNavLink(row: PodDiffRecord, pod: PodRef): string | null {
   const info = detail(row);
-  if (row.diff_category === 'process' && info.process_key) {
-    return href('workload', { node: pod.node, pod: pod.uid, process: String(info.process_key) });
+  if (row.diff_category === 'process') {
+    const process = text(info.process_key);
+    return process ? podLink(pod, { process }) : null;
   }
-  if (row.diff_category === 'network') {
-    const scope = { node: pod.node, pod: pod.uid };
-    if (info.kind === 'internal_socket') {
-      const internal = fields(info.internal);
-      const entry = Object.entries(fields(internal.sockets))[0];
-      const socket = fields(entry?.[1]);
-      if (socket.peer_ip) return evidenceLink('sockets', scope, { kind: 'all-sockets', peerIp: String(socket.peer_ip), peerPort: valueText(socket.peer_port), row: entry ? JSON.stringify([pod.node, entry[0]]) : undefined });
-    }
-    if (info.kind === 'external_socket') {
-      const peer = splitEndpoint(text(info.key)?.replace(/^\S+\s+/, ''));
-      if (peer) return evidenceLink('sockets', scope, { kind: 'all-sockets', peerIp: peer.ip, peerPort: peer.port });
-    }
-    if (info.kind === 'outbound_http_client') {
-      return evidenceLink('sessions', scope, { group: 'http', source: 'go_http_client' });
-    }
+  if (row.diff_category !== 'network') return null;
+  const scope = { node: pod.node, pod: pod.uid };
+  if (info.kind === 'internal_socket') {
+    const addresses = Object.keys(fields(fields(info.internal).sockets));
+    const address = addresses.find(value => /^0x[\da-f]+$/i.test(value));
+    if (address) return evidenceLink('sockets', scope, {
+      kind: 'all-sockets', row: rowKey({ node_id: pod.node, sock_addr: address }, tables.sockets),
+    });
+  }
+  if (info.kind === 'internal_socket' || info.kind === 'external_socket') {
+    const peer = text(info.key)?.trim().split(/\s+/).map(splitEndpoint).find(Boolean);
+    if (peer) return evidenceLink('sockets', scope, { kind: 'all-sockets', peerIp: peer.ip, peerPort: peer.port });
+  }
+  if (info.kind === 'outbound_http_client') {
+    const destination = text(info.key);
+    if (destination && destination !== '-') return evidenceLink('sessions', scope, {
+      group: 'http', source: 'go_http_client', search: destination,
+    });
   }
   return null;
 }
 
-function DiffRecords({ pair, params }: { pair: ReplicaPair; params: UrlParams; }) {
+function DiffRecords({ pair, records, params }: { pair: ReplicaPair; records: readonly PodDiffRecord[]; params: UrlParams }) {
   const category = diffCategories.find(item => item.id === params.category)?.id;
-  const side = sides.find(item => item.id === params.side)?.id;
-  const all = matchingDifferences(pair.records, category, side, params.q);
+  const all = useMemo(() => category ? records.filter(row => row.diff_category === category) : records, [records, category]);
   const selected = all.find(row => String(row.diff_id) === params.diff);
   useLayoutEffect(() => {
     if (!params.diff) return;
@@ -316,17 +229,19 @@ function DiffRecords({ pair, params }: { pair: ReplicaPair; params: UrlParams; }
   const change = (changes: RouteParams) => go('pod-diff', edit(changes));
   const resetRow = { diff: null, page: null, detail: null };
   const valueCell = (row: PodDiffRecord, which: 'baseline' | 'candidate') => {
-    const value = cmpValueText(row, which);
-    if (value == null) return <span className="cmp-absent">Not observed</span>;
+    const value = comparisonValue(row, which);
+    if (value == null) return <span className="cmp-absent">{notObservedLabel}</span>;
     const sev = which === 'candidate' ? row.severity : undefined;
     const nav = rowNavLink(row, which === 'baseline' ? pair.baseline : pair.candidate);
     const body = <>
       {(sev === 'high' || sev === 'medium') && <i className={`dot ${sev === 'high' ? 'danger' : 'amber'}`} aria-hidden="true"/>}
       {value.split('\n').map((line, i) => <span key={i} className="cmp-val-line">{line}</span>)}
-      {nav && <ArrowUpRight size={13} className="cmp-val-go" aria-hidden="true"/>}
     </>;
     return nav
-      ? <a className="cmp-val cmp-val-link" href={nav}>{body}</a>
+      ? <a className="cmp-val cmp-val-link" href={nav}>
+        <ArrowUpRight size={13} className="cmp-val-go" aria-hidden="true"/>
+        <span>{body}</span>
+      </a>
       : <span className="cmp-val">{body}</span>;
   };
   const sideCard = (which: 'baseline' | 'candidate') => {
@@ -338,11 +253,10 @@ function DiffRecords({ pair, params }: { pair: ReplicaPair; params: UrlParams; }
       </div>
       <div className="table-wrap dashboard-scrollbar pod-diff-card-scroll" role="region" aria-label={`${which} values`} tabIndex={0}>
         <table className="network-record-table pod-diff-table pod-diff-side-table" onClick={selectTableRow}>
-          <thead><tr><th scope="col">Category / Item</th><th scope="col">Value</th></tr></thead>
+          <thead><tr><th scope="col">Item</th><th scope="col">Value</th></tr></thead>
           <tbody>{all.map(row => <tr key={row.diff_id} className={row === selected ? 'network-selected' : undefined}>
             <td><a href={link({ diff: row.diff_id, detail: '1' })} aria-current={row === selected ? 'true' : undefined}>
-              <span className="cmp-cat">{categoryLabel(row.diff_category)}</span>
-              <small>{cmpItem(row)}</small></a></td>
+              {comparisonItem(row)}</a></td>
             <td>{valueCell(row, which)}</td>
           </tr>)}</tbody>
         </table>
@@ -358,7 +272,7 @@ function DiffRecords({ pair, params }: { pair: ReplicaPair; params: UrlParams; }
         {sideCard('candidate')}
       </div>
 
-    </> : <Empty>No differences match these filters.</Empty>}
+    </> : <Empty>No rows match these filters.</Empty>}
   </div>;
 }
 
@@ -366,8 +280,13 @@ export default function PodDiff({ params }: { params: UrlParams }) {
   const { query, pairs } = useReplicaPairs();
   const scoped = relatedPairs(pairs, params.pod, params.node);
   const { workloads, activeWorkload, workloadPairs, pair } = replicaSelection(scoped, params.workload, params.pair);
+  const differentOnly = params.rows === 'different';
+  const modeRecords = useMemo(() => comparisonRows(pair?.records ?? [], differentOnly), [pair, differentOnly]);
+  const side = sides.find(item => item.id === params.side)?.id;
+  const search = params.q;
+  const records = useMemo(() => matchingDifferences(modeRecords, undefined, side, search), [modeRecords, side, search]);
   const select = (changes: RouteParams) => go('pod-diff', {
-    node: params.node, pod: params.pod, ...changes,
+    node: params.node, pod: params.pod, rows: params.rows, ...changes,
   });
   return <div className="network-screen live-screen pod-diff-screen">
     <Title end={pair && <ComparisonSelectors pair={pair} pairs={workloadPairs} workloads={workloads}
@@ -375,11 +294,10 @@ export default function PodDiff({ params }: { params: UrlParams }) {
       onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff <HelpTip lang="ko" text="동일한 컨트롤러에서 생성된 활성 Replica Pod들의 메모리 분석 결과를 비교하여, 각 Pod의 실행 상태 및 내부 데이터 차이를 식별하는 기능입니다."/></Title>
     <QueryState language="en" query={query} fallback={<div className="panel"><PanelHead title="Differences"/><LoadingRows label="Loading comparisons" count={4}/></div>}>{() => <>
       {pair && <div className="pod-diff-top-card">
-        <ComparisonSummary pairs={workloadPairs.length} records={pair.records}/>
         <ComparisonCards pair={pair}/>
-        <CategoryTabs pair={pair} params={params}/>
+        <CategoryTabs pair={pair} records={records} params={params}/>
       </div>}
-      {pair ? <DiffRecords key={pair.id} pair={pair} params={params}/> :
+      {pair ? <DiffRecords key={pair.id} pair={pair} records={records} params={params}/> :
         <section className="panel"><PanelHead title="Differences" end={params.pod && <a className="btn" href={href('pod-diff')}>All pairs</a>}/>
           <Empty>{params.pod ? 'No recorded comparison includes this Pod.' : 'No replica comparisons were recorded in this analysis.'}</Empty>
         </section>}

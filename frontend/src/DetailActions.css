@@ -169,14 +169,21 @@
 #main.record-row-styles .network-evidence-home .network-explorer > a::before { display: none; }
 #main.record-row-styles .network-screen .btn:not(.live-filter-trigger)::before { display: none; }
 
-#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip { position: relative; }
-#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip:not(.is-on):is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"], [inert] *) {
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip {
+  --pg-verb-pressed-fill: linear-gradient(rgb(0 26 255 / 30%), rgb(0 26 255 / 30%)), var(--detail-button-fill);
+  position: relative;
+}
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip:not(.is-on, :active, :disabled, [aria-disabled="true"], [inert] *):is(:hover, :focus-visible) {
   background: var(--detail-button-fill);
   border-color: rgb(0 26 255 / 65%);
 }
-#main.record-row-styles .provenance-screen .pg-verb-rail > button.pg-verb-chip.is-on {
-  background: linear-gradient(106deg, rgb(0 26 255 / 30%) 8%, rgb(0 26 255 / 30%) 86%), var(--detail-button-fill);
-  border-color: rgb(229 233 240 / 12%);
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip:active:not(.is-on, :disabled, [aria-disabled="true"], [inert] *) {
+  background: var(--pg-verb-pressed-fill);
+  border-color: transparent;
+}
+#main.record-row-styles .provenance-screen .pg-verb-rail > .pg-verb-chip.is-on {
+  background: var(--pg-verb-pressed-fill);
+  border-color: var(--accent-selection);
 }
 #main.record-row-styles .provenance-screen .pg-kpi {
   background: var(--detail-button-fill);
