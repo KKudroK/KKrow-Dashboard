@@ -184,3 +184,15 @@
   .indicator-source-object { grid-area: object; }
   .live-ioc-details .ioc-finding-list > a > svg { grid-area: arrow; }
 }
+
+/* --- Observation source: per-row Open process button -> Workload --- */
+.live-ioc-details .ioc-finding-list > :is(a, .live-finding-card):has(.indicator-open-process) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto 16px;
+}
+.indicator-open-process {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

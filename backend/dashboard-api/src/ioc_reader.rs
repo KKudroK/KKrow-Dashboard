@@ -288,6 +288,7 @@ fn indicator_results(
                         "id": r.indicator_id, "kind": kind, "source_table": r.source_table,
                         "source_record_id": r.source_key, "network_evidence_id": link,
                         "node_id": r.node_id, "node_name": r.node_name, "pod_uid": r.pod_uid,
+                        "process_key": r.process_key,
                         "host_pid": r.host_pid, "file_path": r.file_path
                     })
                 })

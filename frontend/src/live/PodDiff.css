@@ -209,3 +209,26 @@
   border-color: var(--accent-selection);
   box-shadow: none;
 }
+
+/* === state model v2: hover=stroke only / press=fill only / selected=solid fill + bright stroke === */
+.pod-diff-category-tabs a:hover {
+  background: var(--surface-2, var(--panel));
+  border-color: var(--accent-selection);
+  color: var(--fg);
+}
+.pod-diff-category-tabs a:active {
+  background: var(--blue-soft, var(--selection-bg));
+  border-color: transparent;
+  color: var(--blue-fg, var(--fg));
+}
+.pod-diff-category-tabs a.active,
+.pod-diff-category-tabs a.active:hover {
+  background: var(--selection-bg);
+  border-color: var(--accent-selection);
+  color: var(--blue-fg, var(--fg));
+  border-radius: 999px;
+}
+
+/* --- Difference Details action button: full-width primary (match Open Network) --- */
+.pod-diff-detail-body .bottom-actions { padding-top: 16px; }
+.pod-diff-detail-body .bottom-actions .btn { flex: 1; }
