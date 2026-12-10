@@ -1157,3 +1157,21 @@ dialog.pg-classification-dialog {
   color: var(--blue-fg);
   border-color: var(--accent-selection); /* + stroke */
 }
+
+/* === state model v2: hover=stroke only / press=fill only / selected=solid fill + bright stroke === */
+.pg-verb-chip:hover {
+  background: var(--surface-2);
+  border-color: var(--accent-selection);
+  color: var(--fg);
+}
+.pg-verb-chip:active {
+  background: var(--blue-soft);
+  border-color: transparent;
+  color: var(--blue-fg);
+}
+.pg-verb-chip.is-on,
+.pg-verb-chip.is-on:hover {
+  background: var(--selection-bg);
+  border-color: var(--accent-selection);
+  color: var(--blue-fg);
+}

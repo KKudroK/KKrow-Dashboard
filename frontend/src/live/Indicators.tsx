@@ -114,6 +114,9 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
     node: record.node_id, group: record.kind === 'session' ? 'all' : undefined,
     row: JSON.stringify([record.node_id, record.source_record_id])
   }) : null;
+  const workloadTo = !loading && record.pod_uid && record.process_key
+    ? { node: record.node_id, pod: record.pod_uid, process: record.process_key }
+    : null;
   const content = <>
     <span className="indicator-source-context">
       <strong>{loading ? <SkeletonText>{label}</SkeletonText> : label}</strong>
@@ -122,6 +125,7 @@ function FindingRow({ record, loading = false }: { record: IndicatorDetail['evid
     <span className="indicator-source-object mono">
       <span title={record.pod_uid || undefined}>{loading ? <SkeletonText>{pod}</SkeletonText> : pod}</span>
     </span>
+    {workloadTo && <button type="button" className="btn indicator-open-process" onClick={event => { event.preventDefault(); event.stopPropagation(); go('workload', workloadTo); }}>Open process</button>}
     {to && <ArrowRight size={16} aria-hidden="true"/>}
   </>;
   return to && !loading ? <a href={to}>{content}</a>

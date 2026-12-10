@@ -654,6 +654,7 @@ export interface IndicatorDetail extends CaseRef, Indicator {
     node_id: string;
     node_name: string | null;
     pod_uid: string | null;
+    process_key: string | null;
     pod_name?: string | null;
     host_pid: number | null;
     file_path: string | null;

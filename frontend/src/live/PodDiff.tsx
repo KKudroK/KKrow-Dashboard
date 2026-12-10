@@ -84,6 +84,7 @@ function evidenceAction(row: PodDiffRecord, pair: ReplicaPair) {
   const info = detail(row);
   const pod = info.side === 'baseline_only' ? pair.baseline : pair.candidate;
   const scope = { node: pod.node, pod: pod.uid };
+  // Only link where we can land precisely: process -> its Workload process, network -> that connection.
   if (row.diff_category === 'process' && info.process_key) {
     return { label: 'Open process', url: podLink(pod, { process: String(info.process_key) }) };
   }
@@ -91,18 +92,18 @@ function evidenceAction(row: PodDiffRecord, pair: ReplicaPair) {
     const internal = fields(info.internal);
     const entry = Object.entries(fields(internal.sockets))[0];
     const socket = fields(entry?.[1]);
-    if (socket.peer_ip) return { label: 'View sockets', url: evidenceLink('sockets', scope, {
+    if (socket.peer_ip) return { label: 'Open network', url: evidenceLink('sockets', scope, {
       kind: 'all-sockets', peerIp: String(socket.peer_ip), peerPort: valueText(socket.peer_port),
       row: entry ? JSON.stringify([pod.node, entry[0]]) : undefined,
     }) };
   }
   if (row.diff_category === 'network' && info.kind === 'external_socket') {
     const peer = splitEndpoint(text(info.key)?.replace(/^\S+\s+/, ''));
-    if (peer) return { label: 'View sockets', url: evidenceLink('sockets', scope,
+    if (peer) return { label: 'Open network', url: evidenceLink('sockets', scope,
       { kind: 'all-sockets', peerIp: peer.ip, peerPort: peer.port }) };
   }
   if (row.diff_category === 'network' && info.kind === 'outbound_http_client') {
-    return { label: 'View sessions', url: evidenceLink('sessions', scope, { group: 'http', source: 'go_http_client' }) };
+    return { label: 'Open network', url: evidenceLink('sessions', scope, { group: 'http', source: 'go_http_client' }) };
   }
 }
 
@@ -112,7 +113,7 @@ function DifferenceDetail({ pair, row }: { pair: ReplicaPair; row: PodDiffRecord
     <h3>{differenceTitle(row)}</h3>
     <p className="muted">{[categoryLabel(row.diff_category), sideLabel(row)].filter(Boolean).join(' / ')}</p>
     <Facts items={evidenceFacts(row)}/>
-    {action && <div className="bottom-actions"><a className="btn detail-action" href={action.url}>{action.label}</a></div>}
+    {action && <div className="bottom-actions"><a className="btn primary detail-action" href={action.url}>{action.label}</a></div>}
   </div>;
 }
 
