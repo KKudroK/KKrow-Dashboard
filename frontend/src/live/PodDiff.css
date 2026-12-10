@@ -32,12 +32,6 @@
 .pod-diff-card-meta > span { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
 .pod-diff-card-meta small { overflow-wrap: anywhere; }
 .pod-diff-pod-card strong { font-size: clamp(1rem, 0.85rem + .8vw, 1.5rem); overflow-wrap: anywhere; }
-.pod-diff-screen .panel.pod-diff-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; }
-.pod-diff-stats .pg-kpi { justify-content: space-between; }
-.pod-diff-stats .pg-kpi:last-child { grid-column: auto; }
-.pod-diff-stats .pg-kpi + .pg-kpi { border-inline-start: 1px solid var(--border); }
-.pod-diff-stats .pg-kpi:hover { background: var(--metric-sheen) var(--panel); }
-.pod-diff-stats dd { margin: 0; }
 .pod-diff-category-tabs {
   padding: 10px 14px 0;
   border-bottom: 1px solid var(--border);
@@ -72,25 +66,7 @@
   .pod-diff-table th:first-child { width: 23%; }
   .pod-diff-table th:nth-child(3) { width: 27%; }
   .pod-diff-search { max-width: none; }
-  .pod-diff-stats .pg-kpi { gap: 4px; padding-inline: 6px; font-size: 11px; }
-  .pod-diff-stats .pg-kpi-label { gap: 4px; }
 }
-
-/* --- Pod Diff summary strip: fixed & responsive (don't collapse/clip on zoom) --- */
-.pod-diff-screen .panel.pod-diff-stats {
-  flex: none;                                        /* never get squeezed away in the flex column */
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));  /* wrap instead of vanishing when narrow */
-}
-.pod-diff-stats .pg-kpi {
-  min-height: 44px;
-  padding: 5px 14px;
-  gap: 4px 12px;
-  flex-wrap: wrap;                                   /* label/value stack rather than clip */
-  align-content: center;
-}
-.pod-diff-stats .pg-kpi-label { white-space: nowrap; }
-.pod-diff-stats dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pod-diff-stats dd strong { font-size: clamp(0.95rem, 0.8rem + 0.5vw, 1.25rem); }
 
 /* --- Category tabs: individual pills, matched to Provenance Graph verb chips (.pg-verb-chip) --- */
 .pod-diff-tabs.pod-diff-category-tabs {
@@ -360,11 +336,10 @@
 
 /* group summary + pod cards + category pills into one big card */
 .pod-diff-top-card {
-  display: flex; flex-direction: column; gap: 14px;
+  display: flex; flex-direction: column; gap: 16px;
   padding: 16px; margin-bottom: 16px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
 }
-.pod-diff-top-card .pod-diff-stats,
 .pod-diff-top-card .pod-diff-pod-cards { margin: 0; }
 .pod-diff-top-card .pod-diff-category-tabs { margin: 0; }
 
@@ -390,17 +365,11 @@
 
 /* resting stroke on the comparison pod cards (whitish, as used elsewhere) */
 .pod-diff-pod-card { border: 1px solid rgb(229 233 240 / 18%); }
-/* keep the help icon aligned next to the title */
-.pod-diff-screen .page-title h1 .help-tip { margin-left: 8px; vertical-align: middle; }
-
-/* category help icon aligned at the end of the pill row */
-.pod-diff-category-tabs .help-tip { margin-left: 4px; align-self: center; color: var(--muted); }
-
 /* category pills + right-aligned Provenance-style search */
 .pod-diff-top-card .pod-diff-tabs-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0;
 }
-.pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; }
+.pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; align-self: center; }
 .pod-diff-tabs-row .pod-diff-search { flex: 0 0 auto; width: 280px; min-width: 180px; max-width: 46%; }
 
 /* process/network value cells link straight to Workload / Network */

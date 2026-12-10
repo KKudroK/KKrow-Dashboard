@@ -6,7 +6,6 @@ import { LoadingRows } from '../Skeleton';
 import { categoryLabel, detail, diffCategories, differenceTitle, fields, matchingDifferences, relatedPairs,
   replicaPairs, replicaSelection, sideLabel, sides, text, type PodDiffRecord, type PodRef, type ReplicaPair } from '../podDiffModel';
 import { QueryState, useAnalysisApi, usePage } from './api';
-import HelpTip from './HelpTip';
 import FilterMenu from './FilterMenu';
 import type { RouteParams, UrlParams } from './contracts';
 import '../Network.css';
@@ -39,19 +38,6 @@ function ComparisonCards({ pair }: { pair: ReplicaPair }) {
       <strong>{pod.name}</strong>
     </a>)}
   </section>;
-}
-
-function ComparisonSummary({ pairs, records }: { pairs: number; records: readonly PodDiffRecord[] }) {
-  return <dl className="panel pg-kpi-strip pod-diff-stats" aria-label="Comparison summary">
-    {([
-      ['Replica pairs', pairs, 'blue'],
-      ['Differences', records.length, 'amber'],
-      ['Categories', `${new Set(records.map(row => row.diff_category)).size} / ${diffCategories.length}`, 'purple'],
-    ] as const).map(([label, count, tone]) => <div key={label} className="pg-kpi">
-      <dt className="pg-kpi-label"><i className={`dot ${tone}`} aria-hidden="true"/>{label}</dt>
-      <dd><strong>{count.toLocaleString('en-US')}</strong></dd>
-    </div>)}
-  </dl>;
 }
 
 function valueText(value: unknown): string | undefined {
@@ -189,7 +175,7 @@ function cmpValueText(row: PodDiffRecord, which: 'baseline' | 'candidate'): stri
     }
     case 'secret': return valueText(d.secret_kind) || valueText(d.key_or_label) || 'secret';
   }
-  return valueText(row.summary);
+  return valueText(row.summary) ?? null;
 }
 
 function CompareCell({ row, which }: { row: PodDiffRecord; which: 'baseline' | 'candidate' }) {
@@ -222,15 +208,6 @@ function CompareColumn({ role, pod, rows, selected, onPick, which }: {
     </div>
   </div>;
 }
-
-const CATEGORY_HELP = [
-  { heading: 'Processes : 프로세스 실행 정보', items: ['특정 복제본에서만 실행되는 프로세스 식별'] },
-  { heading: 'Files : 파일 관련 정보', items: ['특정 복제본의 파일 차이 식별'] },
-  { heading: 'Network : 네트워크 연결', items: ['특정 복제본의 통신 상대 식별'] },
-  { heading: 'Go Objects : 메모리 객체 및 복원 데이터', items: ['프로세스 내부 데이터 차이 식별'] },
-  { heading: 'Goroutines : Go 실행 단위', items: ['프로그램 실행 상태 차이 식별'] },
-  { heading: 'Secrets : 메모리 내 인증정보', items: ['인증정보 보유 및 값의 차이 확인'] },
-];
 
 function PodDiffSearch({ pair, params }: { pair: ReplicaPair; params: UrlParams }) {
   const [searchInput, setSearchInput] = useState(params.q || '');
@@ -270,7 +247,6 @@ function CategoryTabs({ pair, params }: { pair: ReplicaPair; params: UrlParams }
         return <a key={item.id} href={link({ category: item.id })}
           className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>{item.name} <small>{count}</small></a>;
       })}
-      <HelpTip lang="ko" text={CATEGORY_HELP} align="right"/>
     </nav>
     <PodDiffSearch pair={pair} params={params}/>
   </div>;
@@ -372,10 +348,9 @@ export default function PodDiff({ params }: { params: UrlParams }) {
   return <div className="network-screen live-screen pod-diff-screen">
     <Title end={pair && <ComparisonSelectors pair={pair} pairs={workloadPairs} workloads={workloads}
       onWorkloadChange={workload => select({ workload })}
-      onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff <HelpTip lang="ko" text="동일한 컨트롤러에서 생성된 활성 Replica Pod들의 메모리 분석 결과를 비교하여, 각 Pod의 실행 상태 및 내부 데이터 차이를 식별하는 기능입니다."/></Title>
+      onPairChange={id => select({ pair: id, workload: activeWorkload })}/>}>Pod Diff</Title>
     <QueryState language="en" query={query} fallback={<div className="panel"><PanelHead title="Differences"/><LoadingRows label="Loading comparisons" count={4}/></div>}>{() => <>
       {pair && <div className="pod-diff-top-card">
-        <ComparisonSummary pairs={workloadPairs.length} records={pair.records}/>
         <ComparisonCards pair={pair}/>
         <CategoryTabs pair={pair} params={params}/>
       </div>}

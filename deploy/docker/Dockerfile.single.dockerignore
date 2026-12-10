@@ -1,0 +1,15 @@
+.git
+.cargo
+**/node_modules
+**/dist
+**/target
+**/.env
+**/.env.*
+**/secrets
+output
+kkudrok_GUI-build
+**/*.db
+**/*.db-shm
+**/*.db-wal
+docs
+scripts/
