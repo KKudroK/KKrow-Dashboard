@@ -83,17 +83,18 @@
   background: none;
 }
 .pod-diff-category-tabs a {
+  min-height: var(--pod-diff-control-height);
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--fg-secondary, var(--muted));
   background: var(--surface-2, var(--panel));
-  border: 1px solid var(--border);
+  border: 1px solid var(--pod-diff-filter-stroke);
   box-shadow: none;
   white-space: nowrap;
   transition: background-color .14s ease, color .14s ease, border-color .14s ease;
@@ -292,9 +293,7 @@
 .pod-diff-detail-card.candidate .pod-diff-detail-card-head { color: var(--accent-comparison); }
 .pod-diff-detail-card-head small { color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
 .pod-diff-card-scroll { max-height: min(54vh, max(240px, calc(var(--layout-height, 860px) - 430px))); overflow-y: auto; }
-.pod-diff-side-table th:first-child { width: 46%; }
-.pod-diff-side-table .cmp-cat { font-weight: 500; }
-.pod-diff-side-table td small { display: block; margin-top: 3px; color: var(--muted); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.pod-diff-side-table th:first-child { width: 40%; }
 .pod-diff-side-table .cmp-val { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
 .pod-diff-side-table .cmp-val-line { display: block; overflow-wrap: anywhere; }
 .pod-diff-side-table .cmp-val-line:not(:first-child) { color: var(--muted); font-size: 11px; font-family: var(--font-mono, monospace); }
@@ -307,8 +306,8 @@
 
 /* comparison table: match app font + keep table from growing too wide */
 .pod-diff-side-table { width: 100%; table-layout: fixed; min-width: 0; }
+#main.record-row-styles .pod-diff-side-table { border-spacing: 0; }
 .pod-diff-side-table th, .pod-diff-side-table td { word-break: break-word; overflow-wrap: anywhere; }
-.pod-diff-side-table td small { font-family: inherit; }
 .pod-diff-side-table .cmp-val-line { font-family: inherit; }
 .pod-diff-side-table .cmp-val-line:not(:first-child) { font-family: inherit; font-size: 12px; }
 .pod-diff-card-scroll { overflow-x: hidden; }
@@ -334,7 +333,7 @@
 .pod-diff-pod-card:is(:hover, :focus-visible) { border-color: var(--accent-selection); background: var(--panel); }
 .pod-diff-pod-card:active { border-color: var(--accent-selection); background: var(--selection-bg); }
 
-/* group summary + pod cards + category pills into one big card */
+/* Group the pod cards and category filters. */
 .pod-diff-top-card {
   display: flex; flex-direction: column; gap: 16px;
   padding: 16px; margin-bottom: 16px;
@@ -367,13 +366,32 @@
 .pod-diff-pod-card { border: 1px solid rgb(229 233 240 / 18%); }
 /* category pills + right-aligned Provenance-style search */
 .pod-diff-top-card .pod-diff-tabs-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0;
+  --pod-diff-control-height: 32px;
+  --pod-diff-filter-stroke: rgb(229 233 240 / 18%);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0;
 }
 .pod-diff-tabs-row .pod-diff-category-tabs { margin: 0; align-self: center; }
-.pod-diff-tabs-row .pod-diff-search { flex: 0 0 auto; width: 280px; min-width: 180px; max-width: 46%; }
+.pod-diff-tabs-row .pod-diff-search {
+  flex: 0 0 auto;
+  width: 280px;
+  min-width: min(180px, 100%);
+  max-width: 46%;
+  min-height: var(--pod-diff-control-height);
+  padding-block: 2px;
+}
+.pod-diff-tabs-row .pod-diff-search input { height: 24px; line-height: 24px; }
 
-/* process/network value cells link straight to Workload / Network */
-.pod-diff-side-table a.cmp-val-link { color: inherit; cursor: pointer; }
+/* Keep the row link hit areas inside their own cells. */
+.pod-diff-side-table tbody td { position: relative; }
+.pod-diff-side-table a.cmp-val-link {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 5px;
+  max-width: 100%;
+  color: inherit;
+  cursor: pointer;
+}
 .pod-diff-side-table a.cmp-val-link:hover { text-decoration: underline; text-decoration-color: var(--accent-selection); }
-.pod-diff-side-table .cmp-val-go { opacity: .55; align-self: center; margin-left: 2px; }
+.pod-diff-side-table .cmp-val-go { margin-top: 2px; opacity: .55; }
 .pod-diff-side-table a.cmp-val-link:hover .cmp-val-go { opacity: .9; color: var(--accent-selection); }

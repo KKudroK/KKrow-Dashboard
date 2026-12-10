@@ -72,12 +72,109 @@ export function replicaSelection(pairs: readonly ReplicaPair[], workload?: strin
   return { workloads, activeWorkload, workloadPairs, pair };
 }
 
-export function matchingDifferences(rows: readonly PodDiffRecord[], category?: string, side?: string, search = '') {
-  const needle = search.trim().toLocaleLowerCase();
-  return rows.filter(row => (!category || category === row.diff_category) && (!side || side === detail(row).side) &&
-    (!needle || [row.summary, categoryLabel(row.diff_category), sideLabel(row), row.severity]
-      .some(value => value?.toLocaleLowerCase().includes(needle))));
+export function valueText(value: unknown): string | undefined {
+  if (value == null || value === '') return;
+  if (typeof value === 'object') return Array.isArray(value) ? value.map(valueText).filter(Boolean).join(', ') : JSON.stringify(value);
+  return String(value);
 }
+
+export function comparisonItem(row: PodDiffRecord): string {
+  const d = detail(row);
+  switch (row.diff_category) {
+    case 'process': return text(d.comm) ?? 'process';
+    case 'drift': return text(d.path) ?? text(d.drift_kind) ?? 'file';
+    case 'network': return 'TCP connection';
+    case 'runtime_object': {
+      const field = text(d.field_path);
+      const type = text(d.type_name);
+      if (field === 'value') {
+        const values = [d.baseline_value, d.candidate_value].filter(value => value != null);
+        const goLogPrefix = /^\d{4}\/\d{2}\/\d{2}[ \t]+\d{2}:\d{2}:\d{2}(?:\.\d+)?[ \t]+\S/;
+        if (values.length && values.every(value => typeof value === 'string' && goLogPrefix.test(value))) return 'Log message';
+      }
+      return field ?? (type ? `${type} object` : 'object');
+    }
+    case 'goroutine': return 'Top functions';
+    case 'secret': return text(d.key_or_label) ?? 'secret';
+  }
+  return differenceTitle(row);
+}
+
+export function comparisonValue(row: PodDiffRecord, which: 'baseline' | 'candidate'): string | null {
+  const d = detail(row);
+  const s = String(d.side ?? '');
+  const present = s === 'changed' || (which === 'baseline' ? s === 'baseline_only' : s === 'candidate_only');
+  if (!present) return null;
+  if (s === 'changed') {
+    const v = which === 'baseline' ? d.baseline_value : d.candidate_value;
+    return valueText(v) ?? (which === 'baseline' ? 'Baseline value' : 'Comparison value');
+  }
+  switch (row.diff_category) {
+    case 'process': return `${text(d.comm) ?? 'process'}${d.host_pid != null ? ` (PID ${d.host_pid})` : ''}`;
+    case 'drift': return valueText(d.path) ?? 'file';
+    case 'network': {
+      const internal = fields(d.internal);
+      const peer = fields(internal.peer);
+      const name = valueText(peer.pod_name) || valueText(peer.pod_uid);
+      const ep = valueText(internal.service_endpoint) || valueText(d.key)?.replace(/^\S+\s+/, '') || valueText(d.summary);
+      return [name, ep].filter(Boolean).join('\n') || valueText(d.summary) || 'connection';
+    }
+    case 'runtime_object': {
+      if (d.candidate_count != null || d.baseline_count != null) {
+        const n = Math.abs(Number(d.candidate_count ?? 0) - Number(d.baseline_count ?? 0)) || 1;
+        return `+${n} object`;
+      }
+      return valueText(which === 'baseline' ? d.baseline_value : d.candidate_value)
+        ?? (which === 'baseline' ? 'Baseline value' : 'Comparison value');
+    }
+    case 'goroutine': {
+      const funcs = which === 'baseline' ? d.baseline_only_funcs : d.candidate_only_funcs;
+      const arr = Array.isArray(funcs) ? funcs : [];
+      const cnt = which === 'baseline' ? d.baseline_count : d.candidate_count;
+      return arr.length ? `+${arr.length} top func` : (cnt != null ? `${cnt} goroutines` : 'goroutines');
+    }
+    case 'secret': return valueText(d.secret_kind) || valueText(d.key_or_label) || 'secret';
+  }
+  return valueText(row.summary) ?? null;
+}
+
+export function hasDifferentValues(row: PodDiffRecord): boolean {
+  const info = detail(row);
+  if (info.side === 'baseline_only' || info.side === 'candidate_only') return true;
+  if (info.side !== 'changed') return false;
+  const baseline = valueText(info.baseline_value);
+  const candidate = valueText(info.candidate_value);
+  return baseline !== undefined && candidate !== undefined && baseline !== candidate;
+}
+
+export function comparisonRows(rows: readonly PodDiffRecord[], differentOnly: boolean) {
+  return rows.filter(row => {
+    if (row.diff_category === 'runtime_object') {
+      const { type_name, field_path, baseline_count, candidate_count } = detail(row);
+      const byteSlice = type_name === '[]uint8' || type_name === '[]byte';
+      if (byteSlice && !text(field_path) && (baseline_count != null || candidate_count != null)) return false;
+    }
+    return !differentOnly || hasDifferentValues(row);
+  });
+}
+
+export const notObservedLabel = 'Not observed';
+
+function normalizeSearch(value: string) {
+  return value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+export function matchingDifferences(rows: readonly PodDiffRecord[], category?: string, side?: string, search = '') {
+  const needle = normalizeSearch(search);
+  const matches = (value: string) => normalizeSearch(value).includes(needle);
+  return rows.filter(row => {
+    if ((category && category !== row.diff_category) || (side && side !== detail(row).side)) return false;
+    return !needle || matches(comparisonItem(row)) ||
+      matches(comparisonValue(row, 'baseline') ?? notObservedLabel) ||
+      matches(comparisonValue(row, 'candidate') ?? notObservedLabel);
+  });
+}
+
 
 export function differenceTitle(row: PodDiffRecord) {
   const info = detail(row);
