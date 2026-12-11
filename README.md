@@ -1,4 +1,4 @@
-# KKrow 대시보드
+# KKrow Dashboard
 
 ![KKudroK 대시보드에서 Pod, 컨테이너, 프로세스의 연결 관계와 프로세스 상세를 확인하는 화면](docs/images/dashboard-overview.jpg)
 
