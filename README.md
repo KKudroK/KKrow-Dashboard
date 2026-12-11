@@ -1,8 +1,8 @@
-# KKudroK 조사 대시보드
+# KKrow 대시보드
 
 KKrow가 Kubernetes 메모리 덤프에서 복원한 분석 결과를 탐색하는 웹 대시보드입니다. 덤프 분석과 VirusTotal 조회는 KKrow에서 수행하며, 대시보드는 저장된 결과를 읽습니다.
 
-[대시보드 실행](#대시보드-실행) | [IoC 연동](#분석-및-ioc-연동) | [주요 기능](#주요-기능)
+[대시보드 실행](#대시보드-실행) | [IoC 연동](#분석-및-ioc-연동) | [주요 기능](#주요-기능) | [컨테이너 패키지](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)
 
 ![KKudroK 대시보드에서 Pod, 컨테이너, 프로세스의 연결 관계와 프로세스 상세를 확인하는 화면](docs/images/dashboard-overview.jpg)
 
@@ -17,17 +17,23 @@ KKrow가 Kubernetes 메모리 덤프에서 복원한 분석 결과를 탐색하�
 | **Pod Diff** | 같은 워크로드의 복제본 Pod 간 프로세스, 파일, 네트워크와 메모리 데이터 차이를 비교합니다. |
 | **Indicators** | 저장된 VirusTotal 악성 / 의심 판정을 우선 확인하고, 관련 Pod와 관측 근거를 추적합니다. |
 
-**Process Memory Evidence**에서는 열린 FD와 커널 자원, 스레드 실행 위치, Go 호출 스택을 확인합니다.
-
 ## 준비 사항
 
 - 대시보드 실행: Docker와 완료된 **Schema v13 분석 결과 폴더**가 필요합니다. Windows와 macOS는 Docker Desktop의 Linux 컨테이너를 사용합니다.
-- IoC 평판 연동: **KKrow**, VirusTotal 계정의 API 키, 인터넷 연결이 필요합니다.
+- IoC 평판 연동: **KKrow**, VirusTotal 계정의 API 키가 필요합니다.
 - 공개 컨테이너 이미지는 로그인 없이 받을 수 있으며 **amd64 / arm64**를 지원합니다.
 
 이미 분석과 IoC 조회를 마쳤다면 [대시보드 실행](#대시보드-실행) 단계부터 진행합니다.
 
 ## 대시보드 실행
+
+컨테이너 이미지는 [GitHub Packages의 kkudrok-dashboard](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)에서 제공합니다. 패키지 페이지에서 버전별 태그와 amd64 / arm64 이미지를 확인할 수 있습니다.
+
+이미지만 먼저 내려받으려면 다음 명령을 사용합니다.
+
+~~~sh
+docker pull ghcr.io/kkudrok/kkudrok-dashboard:2026.12.10-57a7b1f
+~~~
 
 분석 결과 폴더의 이름이 result인 경우, **result 폴더가 들어 있는 상위 폴더**에서 실행합니다. 이미지가 없으면 Docker가 자동으로 내려받습니다.
 
@@ -100,30 +106,3 @@ KKrow가 분석 결과의 네트워크 IoC 후보를 대상으로 VirusTotal 평
 - 악성 / 의심 판정이 없는 항목은 Indicators 목록에 표시되지 않습니다.
 
 대시보드에서 VirusTotal을 자동으로 재조회하지 않습니다. 추가 IoC 조회를 마친 뒤에는 대시보드를 다시 실행해 갱신된 결과를 확인합니다.
-
-## 소스에서 실행
-
-<details>
-<summary>개발 환경과 실행 명령 펼치기</summary>
-
-Node.js 22.13 이상, pnpm 11.25.0, Rust 1.89 이상, C/C++ 빌드 도구와 KKrow 저장소 읽기 권한이 필요합니다. 저장소 최상위 폴더에서 의존성을 설치합니다.
-
-~~~sh
-pnpm --dir frontend install --frozen-lockfile
-~~~
-
-**Windows PowerShell**
-
-~~~powershell
-.\scripts\Start-Dashboard.ps1 -CaseDir "[결과폴더]"
-~~~
-
-**Linux**
-
-~~~bash
-bash ./scripts/Start-Dashboard.sh "[결과폴더]"
-~~~
-
-**[결과폴더]**는 analysis.db가 있는 경로입니다. 기본 접속 주소는 [http://127.0.0.1:8765/](http://127.0.0.1:8765/)입니다. 이미지 빌드와 Compose 배포는 [Docker 문서](deploy/docker/README.md)를 참고하세요.
-
-</details>
