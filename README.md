@@ -55,7 +55,7 @@ VirusTotal API로 조회한 의심 지표의 판정 정보를 확인합니다.
 
 ## 대시보드 실행
 
-컨테이너 이미지는 [GitHub Packages의 kkudrok-dashboard](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)에서 제공합니다. 패키지 페이지에서 버전별 태그와 amd64 / arm64 이미지를 확인할 수 있습니다.
+컨테이너 이미지는 [GitHub Packages의 kkudrok-dashboard](https://github.com/orgs/KKudroK/packages/container/package/kkudrok-dashboard)에서 제공합니다.
 
 
 ### 1. 이미지 내려받기
