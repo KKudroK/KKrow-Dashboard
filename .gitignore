@@ -12,3 +12,7 @@ virustotal-key.dpapi
 virustotal-key
 .virustotal-key-*
 ioc-worker.log
+
+# Generated source archives
+/frontend.zip
+/main-src.tar.gz
